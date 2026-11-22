@@ -32,6 +32,14 @@ dependencies:
   # 文件/字幕对话框亦走 nativeapi FileDialog（2026-11 替代 file_picker，
   # Windows 由 runner 异步 STA 对话框加速，见 features/player/
   # native_file_dialog_adapters.dart）。
+  #
+  # 【drop_target.dart 暂时禁用 — 2026-11-22 实验证实】
+  # 0.6.1 的 C ABI / Dart 绑定未导出 C++ core 的 StartEventListening()：
+  # RegisterDragDrop 只在该方法里发生，故 addListener 挂在从未向 OS 注册的
+  # target 上，拖放事件永不送达（isActive 恒 false）。C++ 示例可用是因它
+  # 直接调 C++ 类。桌面拖放维持 desktop_drop 0.9。
+  # 恢复条件：上游（libnativeapi/nativeapi-core）补 native_drop_target_
+  # start/stop_event_listening 导出并重生成 Dart 绑定。
   nativeapi: ^0.6.1
   # SVG 渲染（关于页社交 logo：X/爱发电/Patreon/GitHub）
   flutter_svg: ^2.3.2

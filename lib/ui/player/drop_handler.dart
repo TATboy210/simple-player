@@ -10,6 +10,11 @@ import '../../l10n/app_localizations.dart';
 /// Flutter 原生 DragTarget 不支持 OS 级文件拖放，desktop_drop 经平台通道
 /// 监听窗口级 Drop 事件。0.9 起拖入内容为类型化 [DropItem]（密封类：
 /// file / string / directory），本地播放器只消费携带真实文件系统路径的条目。
+///
+/// 【标注】不启用 nativeapi 自带的 drop_target.dart：0.6.1 未从 C ABI 导出
+/// C++ core 的 StartEventListening，addListener 挂在从未向 OS 注册的 target
+/// 上，拖放事件永不送达（2026-11-22 实验证实，证据链见 pubspec.yaml 的
+/// nativeapi 条目注释）。上游补导出后可重启双后端实验。
 class DropHandler extends StatefulWidget {
   /// The widget subtree wrapped with drop detection.
   final Widget child;
