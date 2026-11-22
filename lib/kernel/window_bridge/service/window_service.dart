@@ -317,6 +317,7 @@ class WindowService implements WindowBridge {
     _disposed = true;
     _session.cancel();
     _bounds.dispose();
+    _modeController.dispose();
     _native?.dispose();
     mode.dispose();
     isResizing.dispose();
