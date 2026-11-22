@@ -30,8 +30,8 @@ import '../../ui/theme/tokens.dart';
 import '../../ui/dialogs/settings/settings_panel.dart';
 import '../../ui/player/player_screen.dart';
 import '../../ui/shared/empty_state.dart';
-import 'file_picker_adapters.dart';
 import 'file_picker_coordinator.dart';
+import 'native_file_dialog_adapters.dart';
 
 /// 播放器功能组件 — UI 状态管理 + PlayerScreen 组合
 ///

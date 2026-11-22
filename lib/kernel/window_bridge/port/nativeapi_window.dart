@@ -10,7 +10,9 @@ import 'window_resize_edge.dart';
 
 /// [NativeWindow] 的生产实现 — nativeapi 的 [na.Window]，**纯命令通道**。
 ///
-/// 全项目唯一直接依赖 nativeapi 的文件；其余代码只见 [NativeWindow]。
+/// nativeapi 适配器之一（窗口命令通道）；文件/字幕对话框适配器另见
+/// `features/player/native_file_dialog_adapters.dart`。其余代码只见
+/// [NativeWindow] 与 `showSystemOpenDialog`。
 ///
 /// 契约 1（CONTRACT.md）：**不注册**任何事件监听 — nativeapi 在窗口线程
 /// 按步构建 Moved/Resized 并跨语言投递，是边缘拖拽"内容追边框"的主犯

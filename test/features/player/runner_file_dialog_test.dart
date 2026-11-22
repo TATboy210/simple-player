@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:simple_player_flutter/features/player/file_picker_adapters.dart';
+import 'package:simple_player_flutter/features/player/native_file_dialog_adapters.dart';
 
 /// runner 原生对话框（SimplerPlayerShowOpenDialog）返回码映射的行为锁定。
 ///
@@ -31,20 +31,7 @@ void main() {
       );
     });
 
-    test('code=-2 → StateError（路径超出缓冲容量）', () {
-      expect(
-        () => RunnerFileDialog.mapResult(-2, ''),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            contains('buffer capacity'),
-          ),
-        ),
-      );
-    });
-
-    test('其他负数 → StateError 携带 HRESULT 十六进制', () {
+    test('其他负数（含 0x80004005 E_FAIL）→ StateError 携带 HRESULT 十六进制', () {
       // runner 以 -HRESULT 形式回传，-2147500037 = 0x80004005 (E_FAIL)。
       expect(
         () => RunnerFileDialog.mapResult(-2147500037, ''),

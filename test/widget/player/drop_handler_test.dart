@@ -8,6 +8,28 @@ import '../../helpers/l10n_delegates.dart' show l10nDelegates;
 
 void main() {
   group('DropHandler', () {
+    // desktop_drop 0.9 的 FFI 存根传输层由 test/flutter_test_config.dart
+    // 全局注入（DropTarget 挂载走 DynamicLibrary.open，测试环境无原生库）
+
+    // desktop_drop 0.9 类型化 API 的构造辅助：hover 阶段用 [DragDetails]
+    // （DropItemPreview 预览），drop 阶段用 [DropDetails]（真实 [DropItem]）。
+    // DragDetails 构造器非 const，用工厂辅助
+    DragDetails dragDetails() => DragDetails(
+      items: const [],
+      localPosition: Offset.zero,
+      globalPosition: Offset.zero,
+    );
+
+    DropDetails dropDetails(List<DropItem> items) => DropDetails(
+      items: items,
+      localPosition: Offset.zero,
+      globalPosition: Offset.zero,
+      operation: DropOperation.copy,
+    );
+
+    DropTarget dropTargetOf(WidgetTester tester) =>
+        tester.widget<DropTarget>(find.byType(DropTarget));
+
     testWidgets('renders child widget', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -22,7 +44,9 @@ void main() {
       expect(find.text('drop zone'), findsOneWidget);
     });
 
-    testWidgets('onFilesDropped is called with valid paths', (tester) async {
+    testWidgets('onFilesDropped is called with valid media paths', (
+      tester,
+    ) async {
       final dropped = <List<String>>[];
       await tester.pumpWidget(
         MaterialApp(
@@ -34,9 +58,101 @@ void main() {
           ),
         ),
       );
-      // desktop_drop 通过平台通道接收文件，widget 测试中无法直接模拟
-      // 验证 DropHandler 正确挂载 DropTarget 并暴露回调
-      expect(find.byType(DropHandler), findsOneWidget);
+      // desktop_drop 0.9 允许在 handler 层直接模拟：DropFileItem.fromPath
+      // 与 Windows 原生适配层构造常规文件条目走的是同一条路（localPath 非空）
+      await dropTargetOf(tester).onDrop(
+        dropDetails([DropFileItem.fromPath('C:/videos/a.mp4')]),
+      );
+      await tester.pump();
+
+      // PathValidator 通过 → onFilesDropped 收到路径
+      expect(dropped, [['C:/videos/a.mp4']]);
+    });
+
+    testWidgets('onDrop filters unsupported extensions via PathValidator', (
+      tester,
+    ) async {
+      final dropped = <List<String>>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DropHandler(
+              onFilesDropped: dropped.add,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+      await dropTargetOf(tester).onDrop(
+        dropDetails([
+          DropFileItem.fromPath('C:/notes/readme.txt'),
+          DropFileItem.fromPath('C:/videos/b.mkv'),
+        ]),
+      );
+      await tester.pump();
+
+      // 白名单外 (.txt) 被过滤，白名单内 (.mkv) 保留
+      expect(dropped, [['C:/videos/b.mkv']]);
+    });
+
+    testWidgets('onDrop ignores provider-backed items without localPath', (
+      tester,
+    ) async {
+      final dropped = <List<String>>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DropHandler(
+              onFilesDropped: dropped.add,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+      // provider/虚拟文件：file 有引用但 localPath 为 null（0.9 起语义），
+      // 本地播放器无法播放，应被丢弃
+      await dropTargetOf(tester).onDrop(
+        dropDetails([
+          DropFileItem(
+            file: XFile.fileSystem(path: 'C:/videos/a.mp4'),
+            name: 'a.mp4',
+            mimeType: 'video/mp4',
+          ),
+        ]),
+      );
+      await tester.pump();
+
+      expect(dropped, isEmpty);
+    });
+
+    testWidgets('onDrop filters directory items through PathValidator', (
+      tester,
+    ) async {
+      final dropped = <List<String>>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DropHandler(
+              onFilesDropped: dropped.add,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+      // 目录条目透传 localPath，由 PathValidator 扩展名白名单裁决；
+      // 无扩展名的文件夹路径按 0.8.x 行为同样被拒
+      await dropTargetOf(tester).onDrop(
+        dropDetails([
+          DropDirectoryItem(
+            directory: XDirectory.fileSystem(path: 'C:/videos'),
+            name: 'videos',
+            localPath: 'C:/videos',
+          ),
+        ]),
+      );
+      await tester.pump();
+
+      expect(dropped, isEmpty);
     });
 
     testWidgets('onHoverChanged callback is accepted', (tester) async {
@@ -93,7 +209,7 @@ void main() {
 
     // ── DropTarget callback wiring ──
 
-    testWidgets('DropTarget onDragEntered sets hovering state', (tester) async {
+    testWidgets('DropTarget onEnter sets hovering state', (tester) async {
       final hoverStates = <bool>[];
       await tester.pumpWidget(
         MaterialApp(
@@ -107,23 +223,15 @@ void main() {
         ),
       );
 
-      // 找到 DropTarget 并触发 onDragEntered 回调
-      final dropTarget = tester.widget<DropTarget>(find.byType(DropTarget));
-      dropTarget.onDragEntered?.call(
-        DropEventDetails(
-          localPosition: Offset.zero,
-          globalPosition: Offset.zero,
-        ),
-      );
+      // 找到 DropTarget 并触发 onEnter 回调
+      dropTargetOf(tester).onEnter?.call(dragDetails());
       await tester.pump();
 
       // onHoverChanged(true) 应被调用
       expect(hoverStates, contains(true));
     });
 
-    testWidgets('DropTarget onDragExited clears hovering state', (
-      tester,
-    ) async {
+    testWidgets('DropTarget onLeave clears hovering state', (tester) async {
       final hoverStates = <bool>[];
       await tester.pumpWidget(
         MaterialApp(
@@ -137,23 +245,41 @@ void main() {
         ),
       );
 
-      final dropTarget = tester.widget<DropTarget>(find.byType(DropTarget));
-      final details = DropEventDetails(
-        localPosition: Offset.zero,
-        globalPosition: Offset.zero,
-      );
-      // 先 enter 再 exit
-      dropTarget.onDragEntered?.call(details);
+      // 先 enter 再 leave（onLeave 无参数）
+      dropTargetOf(tester).onEnter?.call(dragDetails());
       await tester.pump();
-      dropTarget.onDragExited?.call(details);
+      dropTargetOf(tester).onLeave?.call();
       await tester.pump();
 
       // onHoverChanged 应收到 [true, false]
       expect(hoverStates, [true, false]);
     });
 
+    testWidgets('DropTarget onDrop clears hovering state', (tester) async {
+      final hoverStates = <bool>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DropHandler(
+              onFilesDropped: (_) {},
+              onHoverChanged: hoverStates.add,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+
+      // drop 也应清 hover（0.9 起插件只清自身 hover，本地状态手动同步）
+      dropTargetOf(tester).onEnter?.call(dragDetails());
+      await tester.pump();
+      await dropTargetOf(tester).onDrop(dropDetails([]));
+      await tester.pump();
+
+      expect(hoverStates, [true, false]);
+    });
+
     testWidgets(
-      'DropTarget onDragDone with empty list does not call onFilesDropped',
+      'DropTarget onDrop with empty items does not call onFilesDropped',
       (tester) async {
         final dropped = <List<String>>[];
         await tester.pumpWidget(
@@ -167,18 +293,11 @@ void main() {
           ),
         );
 
-        final dropTarget = tester.widget<DropTarget>(find.byType(DropTarget));
-        // 模拟拖入空文件列表
-        dropTarget.onDragDone?.call(
-          const DropDoneDetails(
-            files: [],
-            localPosition: Offset.zero,
-            globalPosition: Offset.zero,
-          ),
-        );
+        // 模拟拖入空条目列表
+        await dropTargetOf(tester).onDrop(dropDetails([]));
         await tester.pump();
 
-        // 空文件列表 → onFilesDropped 不应被调用
+        // 空条目列表 → onFilesDropped 不应被调用
         expect(dropped, isEmpty);
       },
     );
@@ -188,7 +307,7 @@ void main() {
     testWidgets('overlay visible when _hovering=true and no onHoverChanged', (
       tester,
     ) async {
-      // 覆盖 _hovering && widget.onHoverChanged == null 分支 (line 67)
+      // 覆盖 _hovering && widget.onHoverChanged == null 分支
       // overlay 内使用 AppLocalizations.of(context).dragHint，需要 l10n delegates
       await tester.pumpWidget(
         MaterialApp(
@@ -204,14 +323,8 @@ void main() {
         ),
       );
 
-      // 触发 onDragEntered → _hovering = true
-      final dropTarget = tester.widget<DropTarget>(find.byType(DropTarget));
-      dropTarget.onDragEntered?.call(
-        DropEventDetails(
-          localPosition: Offset.zero,
-          globalPosition: Offset.zero,
-        ),
-      );
+      // 触发 onEnter → _hovering = true
+      dropTargetOf(tester).onEnter?.call(dragDetails());
       await tester.pump();
 
       // _hovering=true 且 onHoverChanged=null → overlay 应显示
@@ -235,13 +348,7 @@ void main() {
         ),
       );
 
-      final dropTarget = tester.widget<DropTarget>(find.byType(DropTarget));
-      dropTarget.onDragEntered?.call(
-        DropEventDetails(
-          localPosition: Offset.zero,
-          globalPosition: Offset.zero,
-        ),
-      );
+      dropTargetOf(tester).onEnter?.call(dragDetails());
       await tester.pump();
 
       // onHoverChanged 非空 → overlay 不应显示
