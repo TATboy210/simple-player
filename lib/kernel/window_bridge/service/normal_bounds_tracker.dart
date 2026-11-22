@@ -24,8 +24,15 @@ const Duration _sampleCooldown = Duration(milliseconds: 120);
 ///   停留在冷却期内最后一次实际采样值，最多滞后约一个冷却期。
 class NormalBoundsTracker {
   /// [window] 取当前绑定的原生窗口（未绑定为 null）；[canTrack] 返回当前
-  /// 是否允许采样（未亮窗/全屏期间为 false）。
-  NormalBoundsTracker({required this.window, required this.canTrack});
+  /// 是否允许采样（未亮窗/全屏期间为 false）；[postFrameScheduler] 为首沿
+  /// 采样的调度 seam（默认同步直跑 = HEAD 行为；注入后帧内 tick 的采样
+  /// 让位当帧 build/raster，经 pending 守卫同帧只排一次）。
+  NormalBoundsTracker({
+    required this.window,
+    required this.canTrack,
+    void Function(void Function() task)? postFrameScheduler,
+  }) : _postFrameScheduler =
+           postFrameScheduler ?? ((void Function() task) => task());
 
   /// 取当前绑定的原生窗口。
   final NativeWindow? Function() window;
@@ -33,23 +40,38 @@ class NormalBoundsTracker {
   /// 当前是否允许采样。
   final bool Function() canTrack;
 
+  /// 首沿采样调度 seam（默认同步直跑）。
+  final void Function(void Function() task) _postFrameScheduler;
+
   Timer? _cooldown;
   bool _dirty = false;
+  bool _sampleQueued = false;
 
   /// 最近一次普通窗口（非最大化/全屏/最小化）矩形。
   Rect value = Offset.zero & defaultWindowSize;
 
   /// 窗口几何发生变化（resize/move 事件）— 节流后采样。
-  /// Side effect：首沿同步读取原生窗口属性并启动冷却 Timer。
+  /// Side effect：首沿读取原生窗口属性经调度 seam 排期（默认立即），
+  /// 并启动冷却 Timer。尾沿补采由 Timer 触发（天然帧外，直接采样）。
   void noteChanged() {
     if (_cooldown?.isActive ?? false) {
       _dirty = true;
       return;
     }
-    sample();
+    _scheduleSample();
     _cooldown = Timer(_sampleCooldown, () {
       if (!_dirty) return;
       _dirty = false;
+      sample();
+    });
+  }
+
+  /// 经 seam 排首沿采样 — pending 守卫保证同帧多次 tick 只排一次。
+  void _scheduleSample() {
+    if (_sampleQueued) return;
+    _sampleQueued = true;
+    _postFrameScheduler(() {
+      _sampleQueued = false;
       sample();
     });
   }
@@ -66,9 +88,10 @@ class NormalBoundsTracker {
     value = bounds;
   }
 
-  /// 取消冷却 Timer；重复调用安全。
+  /// 取消冷却 Timer 并复位 pending 采样标志；重复调用安全。
   void dispose() {
     _cooldown?.cancel();
     _cooldown = null;
+    _sampleQueued = false;
   }
 }

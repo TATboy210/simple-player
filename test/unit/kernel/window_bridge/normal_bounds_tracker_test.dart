@@ -58,6 +58,96 @@ void main() {
     });
   });
 
+  group('postFrameScheduler seam（D1 注入式采样延迟）', () {
+    test('默认构造行为与 HEAD 逐字节同义：突发合并 1 首沿 + 1 尾沿', () {
+      fakeAsync((async) {
+        for (var i = 0; i < 40; i++) {
+          window.boundsValue = Rect.fromLTWH(0, 0, 800.0 + i, 500);
+          tracker.noteChanged();
+          async.elapse(const Duration(milliseconds: 2));
+        }
+        expect(window.boundsReads, 1);
+        async.elapse(const Duration(milliseconds: 200));
+        expect(window.boundsReads, 2);
+        expect(tracker.value.width, 839);
+      });
+    });
+
+    test('注入捕获型调度器：帧内多次 tick 只排 1 个延迟采样 task（pending 守卫）',
+        () {
+      final scheduled = <void Function()>[];
+      final gated = NormalBoundsTracker(
+        window: () => window,
+        canTrack: () => canTrack,
+        postFrameScheduler: (task) => scheduled.add(task),
+      );
+      addTearDown(gated.dispose);
+      window.boundsValue = const Rect.fromLTWH(10, 20, 900, 500);
+
+      gated.noteChanged(); // 首沿：采样经 seam 排延迟 task
+      gated.noteChanged(); // 冷却内置脏
+      gated.noteChanged(); // 同帧重复 tick — pending 守卫：不重复排
+
+      expect(scheduled.length, 1);
+      expect(window.boundsReads, 0); // 尚未执行
+
+      scheduled.single(); // 帧尾手动执行延迟采样
+      expect(window.boundsReads, 1);
+      expect(gated.value, const Rect.fromLTWH(10, 20, 900, 500));
+    });
+
+    test('注入直跑型调度器：收到 task 立即执行（模拟 idle 快路径）', () {
+      final gated = NormalBoundsTracker(
+        window: () => window,
+        canTrack: () => canTrack,
+        postFrameScheduler: (task) => task(),
+      );
+      addTearDown(gated.dispose);
+      window.boundsValue = const Rect.fromLTWH(30, 40, 700, 400);
+
+      gated.noteChanged();
+      expect(window.boundsReads, 1);
+      expect(gated.value, const Rect.fromLTWH(30, 40, 700, 400));
+    });
+
+    test('注入 seam 后冷却尾沿语义不变：突发后 elapse 尾沿补采恰一次', () {
+      fakeAsync((async) {
+        final scheduled = <void Function()>[];
+        final gated = NormalBoundsTracker(
+          window: () => window,
+          canTrack: () => canTrack,
+          postFrameScheduler: (task) => scheduled.add(task),
+        );
+        addTearDown(gated.dispose);
+        for (var i = 0; i < 40; i++) {
+          window.boundsValue = Rect.fromLTWH(0, 0, 800.0 + i, 500);
+          gated.noteChanged();
+          async.elapse(const Duration(milliseconds: 2));
+        }
+        expect(scheduled.length, 1); // pending 守卫：同帧只排一次
+        scheduled.single(); // 帧尾执行
+        expect(window.boundsReads, 1);
+        async.elapse(const Duration(milliseconds: 200)); // 冷却尾沿（帧外）
+        expect(window.boundsReads, 2);
+        expect(gated.value.width, 839);
+      });
+    });
+
+    test('dispose 复位 pending 采样标志 — 后续首沿重新可排', () {
+      final scheduled = <void Function()>[];
+      final gated = NormalBoundsTracker(
+        window: () => window,
+        canTrack: () => canTrack,
+        postFrameScheduler: (task) => scheduled.add(task),
+      );
+      gated.noteChanged(); // 排 1 个 task（pending = true）
+      gated.dispose(); // pending 一并复位
+      gated.noteChanged(); // pending 已复位 → 重新可排
+      expect(scheduled.length, 2);
+      gated.dispose();
+    });
+  });
+
   group('sample', () {
     test('skips maximized, minimized and untrackable states', () {
       tracker.value = const Rect.fromLTWH(1, 2, 3, 4);
