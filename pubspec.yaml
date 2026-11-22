@@ -33,13 +33,15 @@ dependencies:
   # Windows 由 runner 异步 STA 对话框加速，见 features/player/
   # native_file_dialog_adapters.dart）。
   #
-  # 【drop_target.dart 暂时禁用 — 2026-11-22 实验证实】
-  # 0.6.1 的 C ABI / Dart 绑定未导出 C++ core 的 StartEventListening()：
-  # RegisterDragDrop 只在该方法里发生，故 addListener 挂在从未向 OS 注册的
-  # target 上，拖放事件永不送达（isActive 恒 false）。C++ 示例可用是因它
-  # 直接调 C++ 类。桌面拖放维持 desktop_drop 0.9。
-  # 恢复条件：上游（libnativeapi/nativeapi-core）补 native_drop_target_
-  # start/stop_event_listening 导出并重生成 Dart 绑定。
+  # 【drop_target.dart 暂时禁用 — 2026-11-22 实验失败，根因待定位】
+  # 初判"0.6.1 C ABI 缺 StartEventListening 导出致永不激活"已被源码核验
+  # 推翻：EventEmitter::AddListenerEntry 在首个监听器加入时经
+  # UpdateListeningState(true) 惰性激活（foundation/event_emitter.h），
+  # 无需显式 start 导出。真实失败机制未定位，候选：RegisterDragDrop
+  # 每 HWND 单一 IDropTarget 冲突（desktop_drop 先占）/ OleInitialize
+  # 失败 / 包装窗口 GetNativeObject 为 null——向上游提 issue 前需一次
+  # 插桩复现（详见 .planning/research/STACK.md §0）。桌面拖放维持
+  # desktop_drop 0.9。恢复条件：插桩定位 + 上游协作修复。
   nativeapi: ^0.6.1
   # SVG 渲染（关于页社交 logo：X/爱发电/Patreon/GitHub）
   flutter_svg: ^2.3.2
