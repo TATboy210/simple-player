@@ -3,12 +3,11 @@ import 'dart:ffi' as ffi;
 import 'dart:io' show Platform;
 
 import 'package:ffi/ffi.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter/services.dart';
+import 'package:nativeapi/nativeapi.dart' as na;
 
 import '../../kernel/bridge/win32/ime_bridge.dart';
-import '../../kernel/diagnostics/kernel_logger.dart';
 import '../../kernel/services/path_validator.dart';
 import 'file_picker_coordinator.dart';
 
@@ -16,53 +15,101 @@ const _filePickerAttentionChannel = MethodChannel(
   'com.simple_player/file_picker_attention',
 );
 
-/// 基于 file_picker 的媒体路径选择器。
+/// 系统文件对话框统一入口 — 全项目文件/字幕选择的唯一后端。
 ///
-/// 扩展名仍来自 [PathValidator]；picker 仅做 UI 层过滤，后续播放链路仍保留
-/// 原有路径校验责任。Windows 使用 `lockParentWindow` 保持对话框模态前置。
+/// Windows：优先 runner 异步 STA 对话框（预热线程，点击→对话框 ~350ms，
+/// UI isolate 不阻塞）；runner 符号缺失（旧构建产物）或
+/// `SIMPLER_PLAYER_FILE_DIALOG=legacy` 时降级 nativeapi FileDialog
+/// （同步模态 — UI isolate 在对话框存活期被阻塞，仅降级路径可接受）。
+/// macOS/Linux：nativeapi FileDialog（NSOpenPanel / GTK）。
+///
+/// 返回 `null` = 用户取消；非空 = 选中路径（当前调用点均为单选语义）。
+/// IME 恢复（v0.0.8 msctf 崩溃防御）在内部完成，调用方无需包裹。
+Future<String?> showSystemOpenDialog({
+  required List<String> extensions,
+  bool lockParentWindow = false,
+}) async {
+  if (Platform.isWindows) {
+    final result = await RunnerFileDialog.show(
+      extensionSpec: extensions.join(';'),
+      lockParentWindow: lockParentWindow,
+    );
+    if (result != RunnerFileDialog.fallback) return result;
+    // runner 符号缺失（旧构建产物）→ 落穿到 nativeapi 路径。
+  }
+  return NativeapiOpenDialog.show(extensions: extensions);
+}
+
+/// nativeapi FileDialog 的同步模态封装（所有平台的兜底实现）。
+///
+/// [na.FileDialog.open] 阻塞至对话框结束（模态语义），返回时 result 已
+/// 定型。父窗口取 [na.WindowManager.getCurrent]，隐藏态为 null 时由
+/// nativeapi 内部落到后备 owner 窗口。对话框期间临时恢复 IME — 窗口
+/// IMC 已解除（flutter_window.cpp），原生文件对话框在 NULL IMC 下触发
+/// msctf 空指针崩溃（v0.0.8 闪退）。
+abstract final class NativeapiOpenDialog {
+  /// nativeapi 结果 → 网关契约（纯函数，单元测试覆盖）。
+  ///
+  /// accepted → 首个路径；cancelled → null（用户取消）；failed / none →
+  /// [StateError]（[lastError] 入消息）。
+  @visibleForTesting
+  static String? mapResult(
+    na.FileDialogResult result,
+    List<String> paths,
+    String? lastError,
+  ) => switch (result) {
+    na.FileDialogResult.accepted => paths.firstOrNull,
+    na.FileDialogResult.cancelled => null,
+    na.FileDialogResult.failed => throw StateError(
+      'NativeapiOpenDialog: dialog failed (${lastError ?? 'no detail'})',
+    ),
+    na.FileDialogResult.none => throw StateError(
+      'NativeapiOpenDialog: dialog returned before completion',
+    ),
+  };
+
+  /// 打开 nativeapi 文件对话框（阻塞至结束）；返回 `null` = 用户取消。
+  static Future<String?> show({required List<String> extensions}) {
+    return Win32ImeBridge.withImeRestored(() async {
+      final dialog = na.FileDialog.create(na.FileDialogMode.openFile);
+      if (dialog == null) {
+        throw StateError('NativeapiOpenDialog: FileDialog.create 返回 null');
+      }
+      try {
+        dialog.setParentWindow(na.WindowManager.instance.getCurrent());
+        if (!dialog.setFileTypes(extensions)) {
+          // 过滤器被拒只影响 UI 层过滤；播放链路的路径校验仍在。
+          debugPrint('NativeapiOpenDialog: setFileTypes 被拒绝 — 用默认过滤器');
+        }
+        if (!dialog.open()) {
+          throw StateError(
+            'NativeapiOpenDialog: open 失败: ${dialog.lastError ?? 'unknown'}',
+          );
+        }
+        return mapResult(dialog.result, dialog.paths, dialog.lastError);
+      } finally {
+        dialog.dispose();
+      }
+    });
+  }
+}
+
+/// 基于 runner 原生对话框（Windows）+ nativeapi（兜底/其余平台）的
+/// 媒体路径选择器。
+///
+/// 扩展名来自 [PathValidator]；picker 仅做 UI 层过滤，播放链路仍保留
+/// 原有路径校验责任。
 class FilePickerMediaGateway implements FilePickerGateway {
   const FilePickerMediaGateway();
 
   @override
   Future<List<String>?> pickMediaPaths() async {
-    // Windows 默认走 runner 主线程直调对话框（SIMPLER_PLAYER_FILE_DIALOG=
-    // legacy 回退 file_picker 路径）：windows_file_picker 2.0.2 把
-    // IFileOpenDialog 放进 compute 辅助 isolate，每次点击都要付出新线程
-    // CoInitializeEx STA + FFI 重解析 + shell 冷启动（点击→对话框实测
-    // 6~10s）；runner 主线程 STA 已预热，同款对话框 149ms 基线。
-    if (Platform.isWindows && RunnerFileDialog._useNative) {
-      final result = await Win32ImeBridge.withImeRestored(
-        () {
-              return RunnerFileDialog.show(
-          extensionSpec: PathValidator.supportedExtensions.join(';'),
-          lockParentWindow: true,
-        ); },
-      );
-      if (result != RunnerFileDialog.fallback) {
-        // 用户取消为 null（gateway 契约的取消，与 file_picker 路径一致）。
-        return result == null ? null : <String>[result];
-      }
-      // runner 符号缺失（旧构建产物）→ 落穿到下方 file_picker 路径。
-    }
-    // 对话框期间临时恢复 IME — 窗口 IMC 已解除 (flutter_window.cpp),
-    // 原生文件对话框在 NULL IMC 下触发 msctf 空指针崩溃 (v0.0.8 闪退).
-    final result = await Win32ImeBridge.withImeRestored(
-      // file_picker 13：pickFiles 变为多选 (返回 List)；11.x 默认单选，
-      // 保持原语义改用 pickFile (单个 PlatformFile?)。
-      () => FilePicker.pickFile(
-        type: FileType.custom,
-        allowedExtensions: PathValidator.supportedExtensions,
-        // file_picker 12+：lockParentWindow 迁入平台 options，保持对话框
-        // 模态前置于 runner 窗口（Windows/Linux 各一份）。
-        windowsOptions: const WindowsOptions(lockParentWindow: true),
-        linuxOptions: const LinuxOptions(lockParentWindow: true),
-      ),
+    final path = await showSystemOpenDialog(
+      extensions: PathValidator.supportedExtensions,
+      lockParentWindow: true,
     );
-    // 用户取消为 null——即 gateway 契约的取消，上游 coordinator 语义不变；
-    // 无本地路径 (非桌面平台) 时返回空列表，与 11.x 的 whereType 过滤一致。
-    if (result == null) return null;
-    final path = result.path;
-    return path == null ? const <String>[] : [path];
+    // 用户取消为 null —— gateway 契约的取消，上游 coordinator 语义不变。
+    return path == null ? null : <String>[path];
   }
 }
 
@@ -103,8 +150,7 @@ typedef DialogResultNativeFn = ffi.Void Function(
 typedef DialogResultDartFn = void Function(int, int, ffi.Pointer<ffi.Uint16>);
 
 abstract final class RunnerFileDialog {
-  /// pickMediaPaths 降级哨兵 — runner 符号缺失时返回，调用方走
-  /// file_picker 旧路径。
+  /// 降级哨兵 — runner 符号缺失时返回，调用方走 nativeapi 路径。
   static const String fallback = '\u0000runner-dialog-fallback\u0000';
 
   static bool get _useNative =>
@@ -149,8 +195,9 @@ abstract final class RunnerFileDialog {
 
   /// 打开 runner 原生对话框（异步 — UI 不冻结）；返回 `null` = 用户取消。
   ///
-  /// 返回 [fallback] 哨兵表示 runner 未导出符号（调用方降级）；
-  /// 其他非空字符串 = 选中的媒体路径。HRESULT 错误抛 [StateError]。
+  /// 返回 [fallback] 哨兵表示 runner 未导出符号或显式 legacy 退路
+  /// （调用方降级 nativeapi 路径）；其他非空字符串 = 选中的媒体路径。
+  /// HRESULT 错误抛 [StateError]。
   static Future<String?> show({
     required String extensionSpec,
     required bool lockParentWindow,
@@ -194,7 +241,7 @@ abstract final class RunnerFileDialog {
         );
       }
     } on ArgumentError {
-      // 符号未导出（旧 runner 产物）— 降级 file_picker 路径。
+      // 符号未导出（旧 runner 产物）— 降级 nativeapi 路径。
       _pendingCompleters.remove(requestId);
       _callbackKeepalive.remove(requestId);
       callback.close();
@@ -223,59 +270,5 @@ abstract final class RunnerDialogFreeString {
 
   static void call(ffi.Pointer<ffi.Uint16> pathPtr) {
     if (pathPtr != ffi.nullptr) _free(pathPtr);
-  }
-}
-
-/// [FilePickerMediaGateway] 的 runner 直调实现 — IME 包裹保留（对话框期间
-/// 恢复 IMC，v0.0.8 msctf 崩溃防御），符号缺失时降级 file_picker 路径。
-class RunnerFileDialogGateway implements FilePickerGateway {
-  const RunnerFileDialogGateway();
-
-  @override
-  Future<List<String>?> pickMediaPaths() async {
-    // 异步模式下不能再用 withImeRestored 包裹（action 立即返回，disable
-    // 会在对话框存活期提前执行 → IMC 解除 → msctf 崩溃回归）。改为手动
-    // enable/disable：enable 同步完成（同线程投递），disable 挂在结果
-    // 之后 —— 对话框整个存活期 IMC 在位，与同步版时序等价。
-    final bridge = Win32ImeBridge(logger: KernelLogger.I);
-    bool restored = false;
-    try {
-      restored = bridge.enable();
-    } on Object catch (error, stackTrace) {
-      // 环境性失败（user32 绑定解析失败）与 withImeRestored 同义降级：
-      // 未恢复就无从禁用，绝不让 Error 冲掉对话框调用。
-      KernelLogger.I.warn(
-        'RunnerFileDialogGateway: IME enable failed — proceeding '
-        'without IME restore, closing disable skipped',
-        context: <String, Object?>{
-          'error': '$error',
-          'stackTrace': '$stackTrace',
-        },
-      );
-    }
-    try {
-      final result = await RunnerFileDialog.show(
-        extensionSpec: PathValidator.supportedExtensions.join(';'),
-        lockParentWindow: true,
-      );
-      if (result == RunnerFileDialog.fallback) {
-        // 旧 runner 产物无符号 — 降级 file_picker（仍经 IME 包裹，同步
-        // 版对话框用 withImeRestored 时序）。
-        final legacy = await Win32ImeBridge.withImeRestored(
-          () => FilePicker.pickFile(
-            type: FileType.custom,
-            allowedExtensions: PathValidator.supportedExtensions,
-            windowsOptions: const WindowsOptions(lockParentWindow: true),
-          ),
-        );
-        if (legacy == null) return null;
-        final path = legacy.path;
-        return path == null ? const <String>[] : [path];
-      }
-      if (result == null) return null;
-      return [result];
-    } finally {
-      if (restored) bridge.disable();
-    }
   }
 }

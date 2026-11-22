@@ -1,9 +1,8 @@
 import 'dart:async';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 
-import '../../kernel/bridge/win32/ime_bridge.dart';
+import '../../features/player/native_file_dialog_adapters.dart';
 import '../../kernel/window_bridge/service/window_service.dart';
 import 'panel_workspace_controller.dart';
 import 'player_actions.dart';
@@ -16,19 +15,12 @@ const List<String> _subtitleExtensions = ['srt', 'ass', 'ssa', 'sub', 'vtt'];
 
 /// 打开系统字幕选择器并返回用户选择的本地路径；取消返回 null。
 ///
-/// 对话框期间临时恢复 IME — 窗口 IMC 已解除（flutter_window.cpp），
-/// 原生文件对话框在 NULL IMC 下触发 msctf 崩溃（与打开文件同因）。
+/// 统一走 [showSystemOpenDialog]：Windows 优先 runner 异步 STA 对话框，
+/// 其余平台 nativeapi FileDialog；IME 恢复（v0.0.8 msctf 崩溃防御）在
+/// 入口内处理。
 /// Side effect: shows a native file dialog.
 Future<String?> pickSubtitleFile() async {
-  final result = await Win32ImeBridge.withImeRestored(
-    // file_picker 13：pickFiles 变为多选，单选语义改用 pickFile。
-    () => FilePicker.pickFile(
-      type: FileType.custom,
-      allowedExtensions: _subtitleExtensions,
-    ),
-  );
-  // 用户取消为 null——视为取消。
-  return result?.path;
+  return showSystemOpenDialog(extensions: _subtitleExtensions);
 }
 
 /// 构造 [PlayerScreen] 的稳定回调集合 — State 的 initState 调用一次。

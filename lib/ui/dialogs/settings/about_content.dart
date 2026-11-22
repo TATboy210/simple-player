@@ -29,7 +29,6 @@ const List<OpenSourceComponent> kOpenSourceComponents = [
   (name: 'Dart', license: 'BSD-3-Clause'),
   // ── 桌面集成 ──
   (name: 'nativeapi', license: 'MIT'),
-  (name: 'file_picker', license: 'MIT'),
   (name: 'desktop_drop', license: 'MIT'),
   // ── 数据与基础 ──
   (name: 'shared_preferences', license: 'BSD-3-Clause'),

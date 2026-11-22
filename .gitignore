@@ -99,3 +99,8 @@ dist/
 默认-workspace.code-workspace
 
 flutter_*.png
+
+# 本地工具产物（MCP/harness 代理工作树与性能基线，不进版本库）
+.harness-worktrees/
+.mimosa/
+.perf-baselines/
