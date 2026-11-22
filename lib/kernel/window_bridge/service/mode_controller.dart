@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../port/native_window.dart';
@@ -10,13 +12,25 @@ import '../window_bridge.dart';
 /// maximize/unmaximize 的实际落定由引擎指标边沿触发 [syncFromNative]
 /// 现查 `isMaximized` 收敛 — 与阶段二实机验证的行为一致。
 class ModeController {
-  ModeController({required this.mode, required this.window});
+  ModeController({
+    required this.mode,
+    required this.window,
+    this.calibrationCooldown = const Duration(milliseconds: 120),
+  });
+
+  /// 校准冷却窗 — metrics 突发期间 `isMaximized` 同步 FFI 读按窗合并：
+  /// 首沿即读 + 尾沿脏标记补读（约 2 次/120ms 窗）。默认与
+  /// NormalBoundsTracker 同拍；契约 4 与契约 9 各自独立冷却，互不共享。
+  final Duration calibrationCooldown;
 
   /// 模式单一数据源（UI 经 WindowBridge.mode 消费）。
   final ValueNotifier<WindowMode> mode;
 
   /// 取当前绑定的原生窗口（未绑定为 null）。
   final NativeWindow? Function() window;
+
+  Timer? _calibrationTimer;
+  bool _calibrationDirty = false;
 
   bool _fullscreenIntent = false;
 
@@ -57,16 +71,43 @@ class ModeController {
     }
   }
 
-  /// 现查宿主 `isMaximized` 校准 [mode]（一次轻量 FFI）。
+  /// 现查宿主 `isMaximized` 校准 [mode] — 一次轻量 FFI 读按冷却窗节流。
   ///
-  /// 全屏意图/全屏中跳过 — 全屏的原生形态不是最大化，查到 windowed 也会
-  /// 把 fullscreen 冲掉。[revealed]=false（亮窗前）不校准。
+  /// 首沿立即读并启动冷却窗；窗内到达的后续 tick 只置脏，尾沿补读一次
+  /// （突发合并为「首沿 + 尾沿」至多 2 次读/窗）。动机：native_window.dart
+  /// :15-16 热路径约束——resize/move 时几何边沿逐帧到达，逐 tick 同步 FFI
+  /// 读占用窗口线程。早退分支（全屏意图/全屏中/未亮窗/window null）发生在
+  /// 节流簿记之前：没有读就没有冷却窗。限的是每帧频率而非边沿数——每个
+  /// 几何边沿仍保有校准机会（首沿即读或尾沿补读）。
   void syncFromNative({required bool revealed}) {
     final window = this.window();
     if (window == null || !revealed) return;
     if (_fullscreenIntent || mode.value.isFullscreen) return;
+    if (_calibrationTimer?.isActive ?? false) {
+      _calibrationDirty = true;
+      return;
+    }
+    _calibrate();
+    _calibrationTimer = Timer(calibrationCooldown, () {
+      if (!_calibrationDirty) return;
+      _calibrationDirty = false;
+      _calibrate();
+    });
+  }
+
+  /// 执行一次现查校准（读 `isMaximized` 并写 [mode]）。
+  void _calibrate() {
+    final window = this.window();
+    if (window == null) return;
     mode.value = window.isMaximized
         ? WindowMode.maximized
         : WindowMode.windowed;
+  }
+
+  /// 取消冷却 Timer（清理点：WindowService.dispose）— 新增 Timer 需要清理，
+  /// 防止悬空回调在服务关闭后写 mode notifier。
+  void dispose() {
+    _calibrationTimer?.cancel();
+    _calibrationTimer = null;
   }
 }

@@ -68,7 +68,10 @@ class FakeNativeWindow implements NativeWindow {
   }
 
   @override
-  bool get isMaximized => maximized;
+  bool get isMaximized {
+    maximizedReads++;
+    return maximized;
+  }
   @override
   bool get isMinimized => minimized;
 
@@ -90,6 +93,11 @@ class FakeNativeWindow implements NativeWindow {
 
   /// bounds getter 被读取的次数 — 断言热路径同步 FFI 读取被节流。
   int boundsReads = 0;
+
+  /// isMaximized getter 被读取的次数 — 断言热路径同步 FFI 读取被节流
+  /// （镜像 boundsReads；maximizedReads 供 ModeController 校准冷却窗的
+  /// 读频断言用）。
+  int maximizedReads = 0;
 
   @override
   Rect get bounds {

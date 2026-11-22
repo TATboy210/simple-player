@@ -1,3 +1,4 @@
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
@@ -136,6 +137,95 @@ void main() {
       );
       detached.syncFromNative(revealed: true);
       expect(detached.mode.value, WindowMode.windowed);
+    });
+  });
+
+  group('ModeController.syncFromNative 校准节流（D2 冷却窗）', () {
+    test('突发合并：连续 tick < 冷却窗读仅首沿 1 次；尾沿补读 + 新窗首沿再读', () {
+      fakeAsync((async) {
+        final controller = ModeController(
+          mode: ValueNotifier(WindowMode.windowed),
+          window: () => window,
+        );
+        window.completeMaximize();
+        controller.syncFromNative(revealed: true); // 首沿即读
+        expect(window.maximizedReads, 1);
+        expect(controller.mode.value, WindowMode.maximized);
+        for (var i = 0; i < 40; i++) {
+          async.elapse(const Duration(milliseconds: 2)); // 40×2ms=80ms < 120ms
+          controller.syncFromNative(revealed: true); // 冷却内置脏
+        }
+        expect(window.maximizedReads, 1); // 突发期零额外读
+        async.elapse(const Duration(milliseconds: 120)); // 尾沿：脏 → 补读
+        expect(window.maximizedReads, 2);
+        controller.syncFromNative(revealed: true); // 新冷却窗首沿
+        expect(window.maximizedReads, 3);
+      });
+    });
+
+    test('外部模式改动落在冷却窗内（Win+↑）— 尾沿补读收敛，限频率不限边沿', () {
+      fakeAsync((async) {
+        final controller = ModeController(
+          mode: ValueNotifier(WindowMode.windowed),
+          window: () => window,
+        );
+        controller.syncFromNative(revealed: true); // 首沿（windowed）
+        expect(window.maximizedReads, 1);
+        controller.syncFromNative(revealed: true); // 冷却内 tick → 置脏
+        window.completeMaximize(); // Win+↑：原生翻转，无新 tick
+        async.elapse(const Duration(milliseconds: 120)); // 尾沿补读
+        expect(controller.mode.value, WindowMode.maximized);
+        expect(window.maximizedReads, 2);
+      });
+    });
+
+    test('全屏意图/全屏中早退 — 不读不耗冷却窗；退出后首个边沿立即校准', () {
+      fakeAsync((async) {
+        final controller = ModeController(
+          mode: ValueNotifier(WindowMode.windowed),
+          window: () => window,
+        );
+        controller.syncFromNative(revealed: true); // 首沿（windowed，启动冷却）
+        final readsAfterFirst = window.maximizedReads;
+        // 全屏态：早退发生在节流簿记之前 — 不读、不置脏、不耗窗
+        controller.mode.value = WindowMode.fullscreen;
+        controller.syncFromNative(revealed: true);
+        expect(window.maximizedReads, readsAfterFirst);
+        async.elapse(const Duration(milliseconds: 120)); // 首沿冷却尾沿：无脏 → 无读
+        expect(window.maximizedReads, readsAfterFirst);
+        // 退出全屏后，Win+↑ 的首个几何边沿立即校准（无遗留冷却延迟）
+        controller.mode.value = WindowMode.windowed;
+        window.completeMaximize();
+        controller.syncFromNative(revealed: true);
+        expect(controller.mode.value, WindowMode.maximized);
+        expect(window.maximizedReads, readsAfterFirst + 1);
+      });
+    });
+
+    test('window null / 未亮窗早退 — 零读', () {
+      fakeAsync((async) {
+        final detached = ModeController(
+          mode: ValueNotifier(WindowMode.windowed),
+          window: () => null,
+        );
+        detached.syncFromNative(revealed: true);
+        controller.syncFromNative(revealed: false);
+        expect(window.maximizedReads, 0);
+      });
+    });
+
+    test('dispose 取消冷却 Timer — 无悬空补读回调', () {
+      fakeAsync((async) {
+        final controller = ModeController(
+          mode: ValueNotifier(WindowMode.windowed),
+          window: () => window,
+        );
+        controller.syncFromNative(revealed: true); // 首沿读 + 启动冷却
+        expect(window.maximizedReads, 1);
+        controller.dispose();
+        async.elapse(const Duration(milliseconds: 120));
+        expect(window.maximizedReads, 1); // Timer 已取消，无尾沿补读
+      });
     });
   });
 }

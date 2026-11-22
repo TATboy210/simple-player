@@ -311,6 +311,8 @@ void main() {
 
       window.completeUnmaximize();
       service.noteGeometryChanged();
+      // D2 冷却窗：首沿已读，本边沿置脏 — 尾沿补读收敛（120ms 后）。
+      await Future<void>.delayed(const Duration(milliseconds: 130));
       expect(service.mode.value, WindowMode.windowed);
     });
 
@@ -564,9 +566,11 @@ void main() {
 
       // 最大化: bounds 变工作区 + isMaximized 翻真 — 几何信号到达时
       // 还原矩形已被上一次采样记住，采样守卫跳过工作区矩形。
+      // D2 冷却窗：本边沿置脏，尾沿补读校准 mode 后再关窗落盘。
       window.maximized = true;
       window.boundsValue = window.workAreasValue.first;
       service.noteGeometryChanged();
+      await Future<void>.delayed(const Duration(milliseconds: 130));
       await service.close();
 
       final saved = savedSnapshot();
