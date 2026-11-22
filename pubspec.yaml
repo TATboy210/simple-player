@@ -42,7 +42,7 @@ dependencies:
   # 失败 / 包装窗口 GetNativeObject 为 null——向上游提 issue 前需一次
   # 插桩复现（详见 .planning/research/STACK.md §0）。桌面拖放维持
   # desktop_drop 0.9。恢复条件：插桩定位 + 上游协作修复。
-  nativeapi: ^0.6.1
+  nativeapi: ^0.6.2
   # SVG 渲染（关于页社交 logo：X/爱发电/Patreon/GitHub）
   flutter_svg: ^2.3.2
   # 视频缩略图（v0.0.5 Windows 槽位 — Media Foundation 解帧 + WIC 编码）

@@ -106,7 +106,9 @@ class NativeapiWindow implements NativeWindow {
     // minimumSize setter — 后者注册 WindowMessageDispatcher handler 时对
     // 宿主窗口做 GWLP_WNDPROC 全量替换，拖拽热路径每条消息都付 dispatcher
     // 互斥锁税（事件钩子家族问题：libnativeapi/nativeapi#40；修复经
-    // nativeapi-core PR #96/#97 + Dart PR #43，发版后重估此绕行）。
+    // nativeapi-core PR #96/#97 + Dart PR #43，已随 nativeapi 0.6.2 发版
+    // 2026-11-22 落地——绕行保留，重估需 A/B 证据：按 resize-drag-ab 方法学
+    // 对比 0.6.2 setter 路径与 runner 符号路径的帧时序，达标方可简化）。
     // WM_GETMINMAXINFO 是 DefWindowProc 的既有查询点，零额外开销。
     // 符号缺失（旧 runner 产物）或平台异常时降级回 nativeapi setter，
     // 保底约束不丢。
