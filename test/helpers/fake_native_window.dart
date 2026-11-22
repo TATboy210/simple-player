@@ -140,6 +140,15 @@ class FakeNativeWindow implements NativeWindow {
     calls.add('hideTitleBar');
   }
 
+  /// applyCornerPreference 是否已被请求（null 语义见端口注释）
+  bool cornerPreferenceApplied = false;
+
+  @override
+  void applyCornerPreference() {
+    calls.add('cornerPreference');
+    cornerPreferenceApplied = true;
+  }
+
   @override
   List<Rect> get workAreas {
     final error = workAreasError;
