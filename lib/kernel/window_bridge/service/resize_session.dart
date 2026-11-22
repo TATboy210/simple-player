@@ -4,11 +4,19 @@ import 'package:flutter/foundation.dart';
 
 /// resize 会话防抖（契约 3）— 500ms 静默即会话结束。
 ///
+/// **按显示节奏锚定**：500ms 静默窗 ≈ 60Hz 下 30 帧 / 120Hz 下 15 帧 /
+/// 240Hz 下 7.5 帧——与 docs/audit/resize-drag-ab-2026-11.md 既定结算窗
+/// 可比（A/B 前后口径不变的前提）。该参数经构造器 [debounce] 表达；
+/// 机制（最后信号后静默结算 + generation 防过期）由契约 3 测试矩阵
+/// 锁定——不重写为帧回调链（需要先重立契约，见研究 Anti-Pattern 3）。
+///
 /// 检测源为引擎指标（WindowMetricsObserver → noteGeometryChanged），
 /// 频率远低于原生事件洪泛且不占窗口线程。防抖语义与旧事件源时代一致：
-/// * [isResizing] 仅在会话边沿翻转（会话内重复信号不再 notify）；
+/// * [isResizing] 仅在会话边沿翻转（会话内重复信号不再 notify——
+///   ValueNotifier 同值写入自动去重）；
 /// * [sessionId] 仅在会话开始递增（消费方以 id 变化判定新会话）；
-/// * generation 防过期 timer 结算新会话。
+/// * generation 递增与静默窗重置（每个信号重锚「最后信号」）是机制
+///   的必要构成，保留不动——重构为帧回调链需要先重立契约。
 class ResizeSession {
   ResizeSession({
     required this.isResizing,
