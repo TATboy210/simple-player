@@ -170,6 +170,9 @@ class WindowService implements WindowBridge {
     // Win10 去 DWM frame 防主题色顶线；先于 hideTitleBar，让原生只重算一次 frame。
     if (_profile.dropDwmFrame) window.hasShadow = false;
     window.hideTitleBar();
+    // Win11 圆角精确对齐（不支持平台 no-op）— 自绘 chrome 的圆角语义与
+    // 系统窗口轮廓一致；属 chrome 装配的一部分，紧随 hideTitleBar。
+    window.applyCornerPreference();
     window.minimumSize = minimumWindowSize;
     // 关门专线注册：用户发起的关窗（Alt+F4/Cmd+W/Cmd+Q/delete-event）→
     // _beginClose（hide-first persist→exit）。注册失败（旧 runner 产物/符号

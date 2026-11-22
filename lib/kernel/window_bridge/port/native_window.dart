@@ -50,6 +50,11 @@ abstract interface class NativeWindow {
   /// macOS 隐藏标题栏外观并强制 setMovable:NO（拖动走 [startDragging]）。
   void hideTitleBar();
 
+  /// Win11 圆角精确对齐 — 显式请求 DWM 标准圆角（round），使系统顶层窗口
+  /// 的圆角语义与自绘 chrome 一致；最大化/全屏时 DWM 自动回方角，无需手动
+  /// 切换。不支持圆角偏好的平台（Win10 等）实现须 no-op。
+  void applyCornerPreference();
+
   /// 各显示器的工作区（不含任务栏）。查询失败可抛 Exception，调用方降级。
   List<Rect> get workAreas;
 

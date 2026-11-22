@@ -151,6 +151,15 @@ class NativeapiWindow implements NativeWindow {
   void hideTitleBar() => _window.titleBarStyle = na.TitleBarStyle.hidden;
 
   @override
+  void applyCornerPreference() {
+    // Win11 圆角精确对齐：显式请求 DWM 标准圆角（round），自绘 chrome 的
+    // 圆角语义与系统窗口轮廓一致；最大化/全屏时 DWM 自动回方角。不支持
+    // 圆角偏好的平台（Win10、语义不同的 macOS/Linux）no-op。
+    if (!na.Window.isCornerPreferenceSupported()) return;
+    _window.setCornerPreference(na.WindowCornerPreference.round);
+  }
+
+  @override
   List<Rect> get workAreas => na.DisplayManager.instance
       .getAll()
       .map((display) => display.workArea.toRect())
