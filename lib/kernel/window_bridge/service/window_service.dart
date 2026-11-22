@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io' show exit;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../../diagnostics/kernel_logger.dart';
 import '../../persistence/window_persistence.dart';
@@ -91,6 +92,21 @@ class WindowService implements WindowBridge {
   late final NormalBoundsTracker _bounds = NormalBoundsTracker(
     window: () => _native,
     canTrack: () => _revealed && !mode.value.isFullscreen,
+    // 帧内 tick 的同步 FFI 采样让位当帧 build/raster：非 idle 相位延后到
+    // 帧尾执行（kernel 引用 SchedulerBinding 有先例：resize_frame_metrics.dart）。
+    // 防御：binding 未初始化的环境（纯 Dart 测试等）降级为立即采样 —
+    // 损失省电时机，不损正确性（与门控降级同哲学）。
+    postFrameScheduler: (task) {
+      try {
+        if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.idle) {
+          task();
+        } else {
+          SchedulerBinding.instance.addPostFrameCallback((_) => task());
+        }
+      } on Object {
+        task(); // binding 不可用 → 直跑降级
+      }
+    },
   );
 
   @override
