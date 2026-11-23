@@ -499,6 +499,7 @@ final class ErrorReporterImpl implements ErrorReporter {
   }
 
   void _publishSafely({bool? isReady}) {
+    ErrorPresentationState next;
     try {
       final prior = presentation.value;
       final ready = isReady ?? prior.isReady;
@@ -506,14 +507,41 @@ final class ErrorReporterImpl implements ErrorReporter {
       final pendingCount = ready
           ? _queue.length - (current == null ? 0 : 1)
           : _queue.length;
-      presentation.value = ErrorPresentationState(
+      next = ErrorPresentationState(
         current: current,
         pendingCount: pendingCount,
         isReady: ready,
       );
     } on Object catch (failure, stackTrace) {
       _emitLastResort(failure, stackTrace);
+      return;
     }
+    try {
+      presentation.value = next;
+    } on Object catch (failure, stackTrace) {
+      _containPresentationFailure(failure, stackTrace);
+    }
+  }
+
+  /// presentation 监听器的收容边界 — 遵循 Flutter 框架惯例：监听器抛错经
+  /// FlutterError.onError 上报（宿主的框架级处理器可见，遵循 :743 reentrancy
+  /// 先例的同路由口径），而非吞进 reporter 链的 last-resort 兜底——后者保留
+  /// 给 reporter 自身链路故障（effect 失败、reentrant 抑制等）。无 onError
+  /// 处理器的纯 Dart 环境降级回 last-resort，保底不外溢。
+  void _containPresentationFailure(Object failure, StackTrace stackTrace) {
+    final handler = FlutterError.onError;
+    if (handler == null) {
+      _emitLastResort(failure, stackTrace);
+      return;
+    }
+    handler(
+      FlutterErrorDetails(
+        exception: failure,
+        stack: stackTrace,
+        library: 'simple_player_flutter kernel/diagnostics',
+        context: ErrorDescription('presentation listener notification'),
+      ),
+    );
   }
 
   void _notifyEffects(ErrorReport report, ReportAcceptance acceptance) {
