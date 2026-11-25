@@ -86,6 +86,28 @@ class WindowService implements WindowBridge {
   @override
   bool get needsResizeHotZones => _profile.needsResizeHotZones;
 
+  @override
+  bool get isContentProtectionSupported =>
+      // 走端口成员即可，可答不抛：未绑定（降级模式）下 _native 为 null，
+      // 保守 false 是安全真值（UI 隐藏整行；降级态本就无窗口可保护）。
+      // 三平台真值（na.Window 静态查询）事实封在 adapter 层——本文件零
+      // nativeapi 形状，import 门合规。
+      _native?.isContentProtectionSupported ?? false;
+
+  @override
+  Future<ContentProtectionOutcome> setContentProtection(bool value) async {
+    // 形状对齐 setAlwaysOnTop，但刻意不要它的三连早退静默——保护命令的
+    // 未绑定必须可见：按弱真相 failed 如实上报，绝不静默 no-op、绝不冒充
+    // fullEffect（startDragging 的 _native?. 形态明令禁止复制到这里；
+    // UI-SPEC startup-replay backstop 的 kernel 半边）。不做同值去重：
+    // 重试语义要求重复应用可达（对照 setAlwaysOnTop 的 value==current 早退）。
+    final window = _native;
+    if (_disposed || window == null) {
+      return ContentProtectionOutcome.failed;
+    }
+    return window.setContentProtection(value);
+  }
+
   /// 最近一次普通窗口矩形的跟踪器 — 落盘的唯一几何来源（契约 9）。
   /// late final：初始化器需捕获 this（读 _native/_revealed/mode），惰性求值，
   /// 首次使用必在构造完成之后。
