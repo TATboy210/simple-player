@@ -17,7 +17,7 @@ import '../models/aspect_ratio_mode.dart';
 /// 应用偏好快照 — 一次 load 的不可变结果.
 ///
 /// 各字段缺省即默认值: 音量 1.0 / 非静音 / 倍速 1.0 / 记住断点开 /
-/// 硬解开 / 无延迟 / 视频效果全零.
+/// 硬解开 / 无延迟 / 视频效果全零 / 防录屏关.
 final class AppSettingsData {
   const AppSettingsData({
     this.volume = 1.0,
@@ -28,6 +28,7 @@ final class AppSettingsData {
     this.audioDelayMs = 0,
     this.subtitleDelayMs = 0,
     this.video = VideoProcessingState.defaults,
+    this.contentProtection = false,
   });
 
   /// 音量 (0.0 ~ 1.0).
@@ -53,6 +54,10 @@ final class AppSettingsData {
 
   /// 视频处理状态 (亮度/对比度/饱和度/色调/去隔行/旋转/宽高比).
   final VideoProcessingState video;
+
+  /// 防录屏捕获开关 (默认关) — CAP-01: 缺失/损坏持久值一律钳回关,
+  /// 保护状态不可被持久层伪造为开 (per-field 回退, T-2-04).
+  final bool contentProtection;
 }
 
 /// 应用偏好存储 — 纯读写, 无状态编排.
@@ -70,6 +75,11 @@ final class AppSettingsStore {
   static const _subtitleDelayKey = 'settingsSubtitleDelayMs';
   static const _videoKey = 'settingsVideoProcessing';
 
+  /// 防录屏捕获开关键 — settings* 前缀惯例. 键名
+  /// 'settingsContentProtection' 一次定名, 不加别名/版本前缀
+  /// (改名 = 用户偏好静默重置为默认关, 无迁移通道).
+  static const _contentProtectionKey = 'settingsContentProtection';
+
   final SharedPreferences? _preferences;
 
   /// 读取快照 — 任一字段损坏/缺失回退该字段默认, 绝不抛出.
@@ -85,6 +95,7 @@ final class AppSettingsStore {
         audioDelayMs: prefs.getInt(_audioDelayKey) ?? 0,
         subtitleDelayMs: prefs.getInt(_subtitleDelayKey) ?? 0,
         video: _parseVideo(prefs.getString(_videoKey)),
+        contentProtection: prefs.getBool(_contentProtectionKey) ?? false,
       );
     } on Exception {
       // 存储不可用视作无历史 — 默认值不阻断启动.
@@ -120,6 +131,10 @@ final class AppSettingsStore {
       'aspectRatioMode': v.aspectRatioMode.name,
     }),
   );
+
+  /// 防录屏捕获开关 — per-key 独立即时写 (低频, 调用方免防抖).
+  Future<void> saveContentProtection(bool v) =>
+      _write(_contentProtectionKey, v);
 
   Future<void> _write(String key, Object value) async {
     try {

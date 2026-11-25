@@ -21,6 +21,7 @@ import '../../features/player/models/video_processing_state.dart';
 import '../diagnostics/kernel_logger.dart';
 import '../engine/engine_state.dart';
 import '../persistence/settings_store.dart';
+import '../window_bridge/port/native_window.dart';
 import 'video_processing_service.dart';
 
 /// re-export 便于 UI 侧单一 import (视频效果枚举随引擎 API 出现).
@@ -73,6 +74,16 @@ class AppSettingsService {
 
   /// 硬解开关 — 设置 UI 消费 (ValueNotifier 体系).
   final ValueNotifier<bool> hardwareDecoding = ValueNotifier(true);
+
+  /// 防录屏捕获开关 — CAP-01 默认关 (与 resumeEnabled 的默认开刻意不同:
+  /// 保护状态默认不启用, 缺失/损坏持久值亦钳回关).
+  final ValueNotifier<bool> contentProtection = ValueNotifier(false);
+
+  /// 最近一次内容保护应用的真实结果 — null = 从未应用 (02-03 UI caption
+  /// 数据源). 只写 facade [WindowService.setContentProtection] 的真实返回
+  /// 值, 绝不写请求回声 — 「静默无保护态」威胁 (T-2-03) 的可观察面.
+  final ValueNotifier<ContentProtectionOutcome?> contentProtectionOutcome =
+      ValueNotifier(null);
 
   /// 音频延迟 (毫秒) — 当前生效值 (内存镜像, UI 读取).
   int _audioDelayMs = 0;
@@ -139,6 +150,15 @@ class AppSettingsService {
     if (_disposed) return;
     resumeEnabled.value = v;
     unawaited(store.saveResumeEnabled(v));
+  }
+
+  /// 设置防录屏捕获开关 — 立即落盘 (低频, 无需防抖).
+  ///
+  /// 同帧翻 notifier + fire-and-forget 落盘 (「请求-落盘」链路).
+  void setContentProtection(bool v) {
+    if (_disposed) return;
+    contentProtection.value = v;
+    unawaited(store.saveContentProtection(v));
   }
 
   /// 设置音频延迟 (毫秒) — 引擎生效 + 落盘.
@@ -251,6 +271,8 @@ class AppSettingsService {
     if (video != null) unawaited(store.saveVideo(video));
     resumeEnabled.dispose();
     hardwareDecoding.dispose();
+    contentProtection.dispose();
+    contentProtectionOutcome.dispose();
     _delayRevision.dispose();
   }
 }
