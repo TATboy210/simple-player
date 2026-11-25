@@ -16,6 +16,9 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
+          # 与 ci.yml 同钉 3.50.1 — 发布产物 SDK 与测试门一致可复现
+          # (2026-11-25 前此处浮动, 随 action 默认版本漂移)
+          flutter-version: 3.50.1
           cache: true
 
       - name: Build Windows
