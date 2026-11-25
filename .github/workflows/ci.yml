@@ -63,9 +63,11 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-          # 固定版本: 三平台可复现; 3.47.6 是附带 Dart >=3.13.5 的最低
-          # stable (3.47.0 只带 Dart 3.13.0, 不满足 pubspec ^3.13.5)
-          flutter-version: 3.47.6
+          # 固定版本: 三平台可复现。3.50.1 = 本地全绿基线 (全量 2230/0,
+          # 2026-11-25)。旧钉版 3.47.6 已双重不满足解析: pubspec 要求
+          # Dart ^3.14.0 (3.47.6 只带 Dart 3.13.5), desktop_drop 0.9.2
+          # 要求 Flutter >=3.47.7 (pubspec.lock sdks 实证)。
+          flutter-version: 3.50.1
           architecture: ${{ matrix.flutter-arch }}
           git-source: ${{ matrix.git-source }}
           cache: true
@@ -88,6 +90,20 @@ jobs:
       # Quality Gate 1: Static analysis (fatal-infos = treat info-level as errors)
       - name: Analyze
         run: flutter analyze --fatal-infos
+
+      # Quality Gate 1.5: kernel 日志纪律 — debugPrint 只允许出现在日志设施
+      # 自身 (kernel_logger.dart 的 DebugPrintSink 与文档注释), 其余 kernel
+      # 代码必须走 KernelLogger。analysis_options.yaml 闸门文档的 CI 实装
+      # (2026-11-25 执行卫生仪式)。
+      - name: Kernel logging gate
+        shell: bash
+        run: |
+          if grep -rn "debugPrint(" lib/kernel --include='*.dart' | grep -v 'kernel_logger.dart' | grep -q .; then
+            echo "lib/kernel/ 出现非日志设施的 debugPrint 调用:"
+            grep -rn "debugPrint(" lib/kernel --include='*.dart' | grep -v 'kernel_logger.dart'
+            exit 1
+          fi
+          echo "kernel debugPrint 纪律通过"
 
       # Quality Gate 2: Unit + widget tests — 90s/用例 (默认 30s 对 WoA
       # x64 仿真的 windows-11-arm 过紧, 曾致 P-Thumb 时序组整组超时)
