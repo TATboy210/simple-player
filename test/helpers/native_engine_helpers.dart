@@ -38,16 +38,40 @@ File wavFile(Directory dir, String name, {int ms = 600}) {
     ..writeAsBytesSync(b.buffer.asUint8List());
 }
 
-/// 等待 notifier 满足条件 (先查当前值; 10s 超时).
+/// 等待 notifier 满足条件 (监听 + 周期复查双通道; 10s 超时).
+///
+/// 先查当前值; 然后同时挂监听与周期轮询——「状态过渡落在挂监听前的同步
+/// 缝隙、且此后再无通知」的竞态由轮询通道兜底 (曾经的挂死根因, 2026-11-25
+/// 修复): mpv 属性/事件驱动的 notifier 不保证过渡后必有新通知, 只靠监听
+/// 会在负载下间歇性空等到 10s 超时。
 Future<T> untilValue<T>(ValueListenable<T> n, bool Function(T) ok) {
   if (ok(n.value)) return Future.value(n.value);
   final c = Completer<T>();
-  void l() {
-    if (ok(n.value) && !c.isCompleted) c.complete(n.value);
+  void check() {
+    if (!c.isCompleted && ok(n.value)) c.complete(n.value);
   }
 
+  void l() => check();
   n.addListener(l);
-  return c.future
-      .timeout(const Duration(seconds: 10))
-      .whenComplete(() => n.removeListener(l));
+  // 轮询兜底: 每 100ms 重跑一次谓词, 任何已落定的状态最迟 100ms 内被察觉;
+  // 满足路径仍以监听为主 (零延迟), 轮询只补缝隙.
+  final poll = Timer.periodic(
+    const Duration(milliseconds: 100),
+    (_) => check(),
+  );
+  final timeout = Timer(const Duration(seconds: 10), () {
+    if (!c.isCompleted) {
+      c.completeError(
+        TimeoutException(
+          'untilValue: 条件 10s 内未满足',
+          const Duration(seconds: 10),
+        ),
+      );
+    }
+  });
+  return c.future.whenComplete(() {
+    poll.cancel();
+    timeout.cancel();
+    n.removeListener(l);
+  });
 }

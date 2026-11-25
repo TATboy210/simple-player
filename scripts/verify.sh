@@ -16,5 +16,7 @@ echo "==> flutter analyze --fatal-infos"
 flutter analyze --no-pub --fatal-infos
 
 echo "==> flutter test ${*:-(all)}"
-# --timeout 90s 与 CI 一致；时序类用例在高负载下可能抖动，失败后先单文件复跑再判断。
+# --timeout 90s 与 CI 一致（WoA x64 仿真仍需余量）。untilValue 已改
+# 监听+轮询双通道（2026-11-25 修复竞态），旧「失败先单文件复跑再判断」
+# 的豁免口径不再适用——测试失败按真实回归排查。
 flutter test --no-pub --timeout 90s "$@"
