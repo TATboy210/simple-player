@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
 import 'package:simple_player_flutter/kernel/persistence/window_persistence.dart';
 import 'package:simple_player_flutter/kernel/window_bridge/platform/platform_profile.dart';
+import 'package:simple_player_flutter/kernel/window_bridge/port/native_window.dart';
 import 'package:simple_player_flutter/kernel/window_bridge/service/window_geometry.dart';
 import 'package:simple_player_flutter/kernel/window_bridge/service/window_service.dart';
 
@@ -798,6 +799,79 @@ void main() {
       await service.close();
 
       expect(exitCodes, [0]);
+    });
+  });
+
+  group('content protection (CAP-01 三态转发)', () {
+    test('绑定态: 注入三态原样穿透,每次调用恰转发一次', () async {
+      final service = await startedService();
+      addTearDown(service.dispose);
+
+      for (final outcome in ContentProtectionOutcome.values) {
+        window.contentProtectionCallCount = 0;
+        window.contentProtectionOutcome = outcome;
+        expect(
+          await service.setContentProtection(true),
+          outcome,
+          reason: '注入 $outcome 须原样穿透 facade(不加工不回声)',
+        );
+        expect(window.contentProtectionCallCount, 1);
+      }
+    });
+
+    test('OFF 方向注入 failed → facade 返回 failed(观察位,不吞)', () async {
+      final service = await startedService();
+      addTearDown(service.dispose);
+      window.contentProtectionOutcome = ContentProtectionOutcome.failed;
+
+      expect(
+        await service.setContentProtection(false),
+        ContentProtectionOutcome.failed,
+      );
+      // OFF 请求如实到达底层 — 无同值去重拦截(重试语义)。
+      expect(window.contentProtectionValue, isFalse);
+    });
+
+    test('未绑定(degraded mode): setContentProtection → failed,不静默', () async {
+      final service = createService();
+      addTearDown(service.dispose);
+
+      expect(
+        await service.setContentProtection(true),
+        ContentProtectionOutcome.failed,
+      );
+      // 失败可见且底层从未被触碰 — startDragging 的静默 no-op 形态
+      // 明令禁止复制到保护命令上。
+      expect(window.calls, isEmpty);
+    });
+
+    test('disposed 后调用 → failed,底层不再被触碰', () async {
+      final service = await startedService();
+      service.dispose();
+
+      expect(
+        await service.setContentProtection(true),
+        ContentProtectionOutcome.failed,
+      );
+      expect(window.contentProtectionCallCount, 0);
+    });
+
+    test('supported 门未 bind 恒 false(保守真值,可答不抛)', () {
+      final service = createService();
+      addTearDown(service.dispose);
+
+      // 没有绑定窗口就没有 adapter 可问 — 保守 false(UI 隐藏整行),
+      // 但 getter 可答,绝不抛 StateError。
+      expect(service.isContentProtectionSupported, isFalse);
+    });
+
+    test('supported 门 bind 后穿透端口真值(fake 可翻)', () async {
+      final service = await startedService();
+      addTearDown(service.dispose);
+
+      expect(service.isContentProtectionSupported, isTrue);
+      window.contentProtectionSupportedValue = false;
+      expect(service.isContentProtectionSupported, isFalse);
     });
   });
 

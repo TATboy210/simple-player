@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'port/native_window.dart';
 import 'port/window_resize_edge.dart';
 
 /// 窗口模式：普通窗口、最大化或全屏。
@@ -39,6 +40,19 @@ abstract interface class WindowBridge {
   /// Linux frameless 无系统 resize 边缘 → true；Windows（sizing frame
   /// 保留）/macOS（hidden 保留 frame）→ false。
   bool get needsResizeHotZones;
+
+  /// 内容保护 UI 隐藏门 — 当前平台能否真实把窗口从录屏/截屏画面排除
+  /// （CAP-02：不支持 = UI 隐藏整行，绝不置灰）。可答不抛：绑定前/
+  /// 降级模式下保守 false（三平台真值事实封在 adapter 的静态查询，
+  /// 本接口零 nativeapi 形状）。
+  bool get isContentProtectionSupported;
+
+  /// 应用/清除内容保护 — 返回三态真实结果（CAP-01 如实上报；
+  /// [ContentProtectionOutcome] 语义见端口枚举文档，类型来自端口文件，
+  /// nativeapi 类型不出适配层）。异步命令语法对齐 [setAlwaysOnTop]；
+  /// 无事件成员（契约 1）。未绑定/已销毁 → failed，绝不静默 no-op、
+  /// 绝不冒充 fullEffect（UI-SPEC 重放 backstop 的 kernel 半边）。
+  Future<ContentProtectionOutcome> setContentProtection(bool value);
 
   /// 切换窗口模式（普通 / 最大化 / 全屏）。
   ///

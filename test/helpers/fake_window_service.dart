@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'package:simple_player_flutter/kernel/window_bridge/port/native_window.dart';
 import 'package:simple_player_flutter/kernel/window_bridge/port/window_resize_edge.dart';
 import 'package:simple_player_flutter/kernel/window_bridge/service/window_service.dart';
 
@@ -38,6 +39,30 @@ class FakeWindowService implements WindowBridge {
   /// 测试可翻 true 以驱动热区挂载分支（默认 false = Windows/macOS 形态）。
   @override
   bool needsResizeHotZones = false;
+
+  /// 内容保护 supported 门 — 测试可翻 false 驱动 UI 隐藏门分支（Linux stub
+  /// 形态）；无 bind 概念，字段恒可答（widget 测试任意生命周期可读）。
+  bool contentProtectionSupportedValue = true;
+
+  /// 注入的内容保护三态 — setContentProtection 原样返回，驱动三态穿透
+  /// 与 OFF 方向失败观察位（默认 fullEffect）。
+  ContentProtectionOutcome contentProtectionOutcome =
+      ContentProtectionOutcome.fullEffect;
+
+  int contentProtectionCallCount = 0;
+  bool? lastContentProtectionValue;
+
+  @override
+  bool get isContentProtectionSupported => contentProtectionSupportedValue;
+
+  @override
+  Future<ContentProtectionOutcome> setContentProtection(bool value) async {
+    // disposed 与真实 service 同语义 — 按弱真相 failed，不触碰记录。
+    if (_disposed) return ContentProtectionOutcome.failed;
+    contentProtectionCallCount++;
+    lastContentProtectionValue = value;
+    return contentProtectionOutcome;
+  }
 
   // ─── WindowBridge implementation ───
 
