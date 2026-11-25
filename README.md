@@ -5,14 +5,14 @@
 <h1 align="center">Simple Player</h1>
 
 <p align="center">
-  基于 Flutter 与 media_kit (libmpv) 的桌面媒体播放器<br/>
-  <sub>A Flutter + media_kit (libmpv) desktop media player</sub>
+  基于 Flutter 与 mpv_kit (libmpv) 的桌面媒体播放器<br/>
+  <sub>A Flutter + mpv_kit (libmpv) desktop media player</sub>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Flutter-3.11-02569B?logo=flutter&logoColor=white" alt="Flutter 3.13.2" />
-  <img src="https://img.shields.io/badge/Dart-3-0175C2?logo=dart&logoColor=white" alt="Dart 3" />
-  <img src="https://img.shields.io/badge/engine-media__kit_(libmpv)-00B4D8" alt="media_kit" />
+  <img src="https://img.shields.io/badge/Flutter-3.50-02569B?logo=flutter&logoColor=white" alt="Flutter 3.50" />
+  <img src="https://img.shields.io/badge/Dart-3.14-0175C2?logo=dart&logoColor=white" alt="Dart 3.14" />
+  <img src="https://img.shields.io/badge/engine-mpv__kit_(libmpv)-00B4D8" alt="mpv_kit" />
   <img src="https://img.shields.io/badge/platform-Windows_10%2F11-0078D6?logo=windows&logoColor=white" alt="Windows" />
   <img src="https://img.shields.io/badge/license-Apache_2.0-blue.svg" alt="Apache 2.0" />
 </p>
@@ -48,9 +48,9 @@
 
 ## 概述 / Overview
 
-**中文：** Simple Player 是一款使用 Flutter 构建的桌面媒体播放器，播放后端基于 [media_kit](https://pub.dev/packages/media_kit)（封装 libmpv / FFmpeg），支持主流视频与音频格式。项目采用 `ValueNotifier` + `ValueListenableBuilder` 响应式状态管理（无 Provider / Riverpod / Bloc），单一 Midnight 毛玻璃设计系统，全部视觉值经 `Tokens.*` 语义化访问。
+**中文：** Simple Player 是一款使用 Flutter 构建的桌面媒体播放器，播放后端基于自研的 [mpv_kit](https://github.com/TATboy210/mpv_kit)（libmpv / FFmpeg FFI 绑定，构建钩子按 sha256 校验打包 libmpv），支持主流视频与音频格式。项目采用 `ValueNotifier` + `ValueListenableBuilder` 响应式状态管理（无 Provider / Riverpod / Bloc），单一 Midnight 毛玻璃设计系统，全部视觉值经 `Tokens.*` 语义化访问。
 
-**English:** Simple Player is a desktop media player built with Flutter, powered by [media_kit](https://pub.dev/packages/media_kit) (libmpv / FFmpeg) for playback of all common video and audio formats. It uses `ValueNotifier` + `ValueListenableBuilder` for reactive state (no Provider / Riverpod / Bloc), a single Midnight glassmorphism design system, and semantic design tokens (`Tokens.*`).
+**English:** Simple Player is a desktop media player built with Flutter, powered by the self-developed [mpv_kit](https://github.com/TATboy210/mpv_kit) (libmpv / FFmpeg FFI bindings; libmpv is bundled by a sha256-verified build hook) for playback of all common video and audio formats. It uses `ValueNotifier` + `ValueListenableBuilder` for reactive state (no Provider / Riverpod / Bloc), a single Midnight glassmorphism design system, and semantic design tokens (`Tokens.*`).
 
 patreon  https://www.patreon.com/cw/SimplePlayerTeam
 
@@ -94,10 +94,10 @@ zenmux   https://zenmux.ai/invite/B2Y66E
 
 ```
 lib/
-├── main.dart                    # 入口（media_kit 初始化 + 窗口配置）
+├── main.dart                    # 入口（mpv_kit 初始化 + 窗口配置）
 ├── app.dart                     # MaterialApp 外壳
 ├── kernel/                      # 核心逻辑（无 UI 依赖）
-│   ├── engine/                  # media_kit (libmpv) 引擎 — ISP 多接口
+│   ├── engine/                  # mpv_kit (libmpv) 引擎 — ISP 多接口
 │   ├── window_bridge/           # 窗口控制抽象与实现
 │   ├── models/                  # 数据类（播放列表项 / 媒体状态 / 播放模式 / 媒体信息）
 │   ├── persistence/             # 播放列表与设置存储
@@ -176,15 +176,14 @@ flutter test          # 单元与组件测试
 flutter analyze       # 静态分析（strict-casts / inference / raw-types 全开）
 ```
 
-86 个测试文件覆盖核心逻辑。
+186 个测试文件覆盖核心逻辑（2026-11-25 口径）。
 
 ## 依赖 / Dependencies
 
 | 包 / Package | 用途 / Purpose |
 |--------------|-----------------|
 | [mpv_kit_video](https://pub.dev/packages/mpv_kit_video) | libmpv 0.41 播放引擎 + Vulkan 零拷贝视频纹理（随包 libmpv） |
-| [nativeapi](https://pub.dev/packages/nativeapi) | 窗口 frame / 尺寸 / 全屏 / 置顶 / 关闭拦截（Dart FFI，构建钩子源码编译；Linux 构建需 `libgtk-3-dev libx11-dev libxi-dev`） |
-| [file_picker](https://pub.dev/packages/file_picker) | 文件选择对话框 |
+| [nativeapi](https://pub.dev/packages/nativeapi) | 窗口 frame / 尺寸 / 全屏 / 置顶 / 关闭拦截 + 原生文件对话框（Dart FFI，构建钩子源码编译；Linux 构建需 `libgtk-3-dev libx11-dev libxi-dev`） |
 | [desktop_drop](https://pub.dev/packages/desktop_drop) | 拖放文件 |
 | [shared_preferences](https://pub.dev/packages/shared_preferences) | 设置持久化 |
 | [path_provider](https://pub.dev/packages/path_provider) | 应用数据目录 |
@@ -195,8 +194,8 @@ flutter analyze       # 静态分析（strict-casts / inference / raw-types 全�
 
 本项目源代码基于 **[Apache License 2.0](LICENSE)** 授权。
 
-> **第三方 LGPL 组件声明 / Third-party LGPL components:** 本应用动态链接并分发由 [media_kit](https://github.com/media-kit/media-kit) 打包的 **libmpv** 与 **FFmpeg** 二进制，二者以 **LGPLv2.1+** 授权。依据 LGPL 条款：
-> - libmpv / FFmpeg 源码可从上游项目获取（[FFmpeg](https://ffmpeg.org)、[mpv](https://mpv.io)、[media_kit libs builds](https://github.com/media-kit/libmpv-win32-video-build)）
+> **第三方 LGPL 组件声明 / Third-party LGPL components:** 本应用动态链接并分发由自研 mpv_kit_libs 构建钩子下载（sha256 校验）的 **libmpv** 与 **FFmpeg** 二进制，二者以 **LGPLv2.1+** 授权。依据 LGPL 条款：
+> - libmpv / FFmpeg 源码可从上游项目获取（[FFmpeg](https://ffmpeg.org)、[mpv](https://mpv.io)）
 > - 用户可替换随应用分发的 libmpv 二进制（动态链接）
 > - 相关源码获取与重链接信息见 [`NOTICE`](NOTICE)
 
@@ -211,4 +210,4 @@ flutter analyze       # 静态分析（strict-casts / inference / raw-types 全�
 
 ---
 
-<sub>Built with Flutter · Powered by media_kit (libmpv)</sub>
+<sub>Built with Flutter · Powered by mpv_kit (libmpv)</sub>

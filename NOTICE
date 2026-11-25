@@ -17,9 +17,9 @@ Public License v2.1 or later (LGPL-2.1-or-later).
    License:  LGPL-2.1-or-later
    Source:   https://ffmpeg.org/download.html
 
-These native binaries are bundled by the media_kit library packages:
-   https://github.com/media-kit/media-kit
-   https://github.com/media-kit/libmpv-win32-video-build
+These native binaries are downloaded, SHA-256-verified and bundled by the
+self-developed mpv_kit_libs build hook:
+   https://github.com/TATboy210/mpv_kit
 
 
 LGPL Compliance
