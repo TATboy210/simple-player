@@ -114,6 +114,20 @@ void main() {
       expect(prefs.getBool('settingsResumeEnabled'), isFalse);
     });
 
+    test('setContentProtection — notifier + 落盘 (CAP-01 默认关)', () async {
+      await service.initialize();
+
+      // 缺省关 — 与 resumeEnabled 的默认 true 刻意不同 (CAP-01).
+      expect(service.contentProtection.value, isFalse);
+
+      service.setContentProtection(true);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(service.contentProtection.value, isTrue);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('settingsContentProtection'), isTrue);
+    });
+
     test('setAudioDelayMs / setSubtitleDelayMs — 引擎生效 + 落盘', () async {
       await service.initialize();
 
@@ -214,8 +228,13 @@ void main() {
 
       service.setResumeEnabled(false);
       service.setAudioDelayMs(50);
+      service.setContentProtection(false);
 
       expect(service.audioDelayMs, 0); // 未生效
+      expect(service.contentProtection.value, isFalse); // notifier 未动
+      await Future<void>.delayed(Duration.zero);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('settingsContentProtection'), isNull); // 未落盘
     });
   });
 }

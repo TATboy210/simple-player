@@ -25,6 +25,7 @@ void main() {
       expect(data.audioDelayMs, 0);
       expect(data.subtitleDelayMs, 0);
       expect(data.video, VideoProcessingState.defaults);
+      expect(data.contentProtection, isFalse); // CAP-01 默认关
     });
 
     test('save → load 往返保真', () async {
@@ -38,6 +39,7 @@ void main() {
       await store.saveHardwareDecoding(false);
       await store.saveAudioDelayMs(200);
       await store.saveSubtitleDelayMs(-300);
+      await store.saveContentProtection(true);
       await store.saveVideo(
         const VideoProcessingState(
           brightness: 0.2,
@@ -66,6 +68,14 @@ void main() {
       expect(data.video.deinterlaceEnabled, isTrue);
       expect(data.video.rotation, 90);
       expect(data.video.aspectRatioMode, AspectRatioMode.ratio16_9);
+      expect(data.contentProtection, isTrue);
+
+      // 落盘直证 — 键值写 SharedPreferences 本体, 再存 false 覆盖
+      // (T-2-04 round-trip pin: per-key 独立写, 无别名键).
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('settingsContentProtection'), isTrue);
+      await store.saveContentProtection(false);
+      expect(prefs.getBool('settingsContentProtection'), isFalse);
     });
 
     test('逐字段容错 — 损坏视频 JSON 回退默认, 其余字段保留', () async {
