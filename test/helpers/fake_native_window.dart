@@ -72,6 +72,7 @@ class FakeNativeWindow implements NativeWindow {
     maximizedReads++;
     return maximized;
   }
+
   @override
   bool get isMinimized => minimized;
 
@@ -157,6 +158,30 @@ class FakeNativeWindow implements NativeWindow {
     cornerPreferenceApplied = true;
   }
 
+  /// 内容保护 supported 门 — 测试可翻 false 驱动 UI 隐藏门（Linux stub 形态）。
+  bool contentProtectionSupportedValue = true;
+
+  /// 注入的内容保护三态 — setContentProtection 原样返回，驱动三态穿透与
+  /// OFF 方向失败观察位（默认 fullEffect）。
+  ContentProtectionOutcome contentProtectionOutcome =
+      ContentProtectionOutcome.fullEffect;
+
+  /// 末次请求态记录 — 断言重复应用可达（无同值去重）与末值语义。
+  bool? contentProtectionValue;
+
+  /// setContentProtection 调用计数 — 断言转发恰一次/重复应用次数。
+  int contentProtectionCallCount = 0;
+
+  @override
+  bool get isContentProtectionSupported => contentProtectionSupportedValue;
+  @override
+  ContentProtectionOutcome setContentProtection(bool enabled) {
+    calls.add('contentProtection=$enabled');
+    contentProtectionCallCount++;
+    contentProtectionValue = enabled;
+    return contentProtectionOutcome;
+  }
+
   @override
   List<Rect> get workAreas {
     final error = workAreasError;
@@ -168,8 +193,7 @@ class FakeNativeWindow implements NativeWindow {
   void startDragging() => calls.add('startDragging');
 
   @override
-  void startResizing(WindowResizeEdge edge) =>
-      calls.add('startResizing=$edge');
+  void startResizing(WindowResizeEdge edge) => calls.add('startResizing=$edge');
 
   @override
   void performTitleBarDoubleClick() => calls.add('titleBarDoubleClick');

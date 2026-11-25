@@ -55,6 +55,20 @@ abstract interface class NativeWindow {
   /// 切换。不支持圆角偏好的平台（Win10 等）实现须 no-op。
   void applyCornerPreference();
 
+  /// 内容保护 UI 隐藏门 — 当前平台能否真实把窗口从录屏/截屏画面排除。
+  ///
+  /// 三平台真值：Windows = DWM 组合开启（Win8+ 恒真）；macOS = 恒 true
+  /// （sharingType 自校验）；Linux = stub false。bind 前可答（静态平台
+  /// 查询，不依赖窗口绑定）。不支持的平台上 UI 须整行隐藏而非置灰
+  /// （CAP-02）。
+  bool get isContentProtectionSupported;
+
+  /// 应用/清除内容保护 — 同步 FFI marshal，返回三态真实结果（[CAP-01]
+  /// 如实上报；无事件成员，契约 1）。不支持的平台上实现须返回
+  /// [ContentProtectionOutcome.failed] 且不触底层调用；OFF 方向的清除
+  /// 失败同样如实上报 failed，绝不静默 no-op。
+  ContentProtectionOutcome setContentProtection(bool enabled);
+
   /// 各显示器的工作区（不含任务栏）。查询失败可抛 Exception，调用方降级。
   List<Rect> get workAreas;
 
@@ -71,3 +85,37 @@ abstract interface class NativeWindow {
   /// 释放资源；重复调用安全。
   void dispose();
 }
+
+/// 内容保护全效门槛 — Windows 10 2004（build 19041）起，WDA_EXCLUDEFROMCAPTURE
+/// 才能真实把窗口从录屏/截屏画面排除；此前的 WDA_MONITOR 只在捕获画面中呈现
+/// 黑块（内容不泄露、窗口不可见），属降级而非全效。与 platform_profile 的
+/// `kWindows11Build` 同风格：比较用整型常量。
+const int kContentProtectionFullBuild = 19041;
+
+/// 内容保护应用结果 — 三态如实上报（CAP-01：弱真相绝不冒充全效）。
+///
+/// 应用域枚举，定义于端口文件而非 adapter——契约 1 的 import 门只放行
+/// `nativeapi_window.dart` 内的 nativeapi 类型。
+enum ContentProtectionOutcome {
+  /// 平台真实排除（Windows build ≥ [kContentProtectionFullBuild] =
+  /// WDA_EXCLUDEFROMCAPTURE；macOS = NSWindowSharingNone 自校验）。
+  fullEffect,
+
+  /// 降级生效（pre-19041 Windows = WDA_MONITOR：录屏/截屏画面中为黑块，
+  /// 内容不泄露但窗口不可见）。
+  degraded,
+
+  /// 应用失败（平台 API 拒绝 / BOOL false / 平台不支持）。
+  failed,
+}
+
+/// Windows 侧内容保护三态分类 — 纯函数（FFI-free，CI 可跑）。
+///
+/// 仅在 Windows 上下文调用（非 Windows 由 adapter 提前短路为全效/失败）。
+/// [build] 为 Windows build 号；null/0/不可解析一律按
+/// [ContentProtectionOutcome.degraded] 弱真相上报 —— 精度 backstop：
+/// 不可解析的 build 字符串在任何路径都分类不出 fullEffect。
+ContentProtectionOutcome classifyContentProtectionOnWindows(int? build) =>
+    build != null && build >= kContentProtectionFullBuild
+    ? ContentProtectionOutcome.fullEffect
+    : ContentProtectionOutcome.degraded;
