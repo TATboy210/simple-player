@@ -210,10 +210,13 @@ class PlayerServices {
       _throwIfDisposed();
       // v0.0.6: 偏好回放先于 controller/coordinator — 后者构造时
       // resumeEnabled 已是持久值 (依赖单向: settings 只依赖 engine/videoProcessing).
+      // 防录屏 apply/重放走 windowService 桥 (D4) — 生产时序上本容器在
+      // 组合根 WindowService.init() 之后才创建, bridge-dep 重放天然晚于绑定.
       _settings = AppSettingsService(
         engine: engine,
         videoProcessing: videoProcessing,
         store: AppSettingsStore(),
+        windowService: windowService,
       );
       await _settings!.initialize();
 

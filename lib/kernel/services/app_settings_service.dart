@@ -22,6 +22,7 @@ import '../diagnostics/kernel_logger.dart';
 import '../engine/engine_state.dart';
 import '../persistence/settings_store.dart';
 import '../window_bridge/port/native_window.dart';
+import '../window_bridge/window_bridge.dart';
 import 'video_processing_service.dart';
 
 /// re-export 便于 UI 侧单一 import (视频效果枚举随引擎 API 出现).
@@ -42,6 +43,7 @@ class AppSettingsService {
     required this.engine,
     required this.videoProcessing,
     required this.store,
+    this.windowService,
     this.engineWriteDebounce = _defaultEngineWriteDebounce,
     this.videoWriteDebounce = _defaultVideoWriteDebounce,
   });
@@ -49,6 +51,11 @@ class AppSettingsService {
   final MediaEngine engine;
   final VideoProcessingService videoProcessing;
   final AppSettingsStore store;
+
+  /// 窗口桥 — 防录屏 apply 通道 (D4: service dep + 显式时序). 生产组合根
+  /// (PlayerServices) 在 WindowService.init() 之后才构造本服务, bridge-dep
+  /// 启动重放天然晚于窗口绑定; null = 测试退路, 不应用、不宣称.
+  final WindowBridge? windowService;
 
   /// 防抖窗口 — 可注入 (测试零窗口即事件循环下一轮落盘).
   final Duration engineWriteDebounce;
@@ -112,6 +119,9 @@ class AppSettingsService {
     try {
       resumeEnabled.value = data.resumeEnabled;
       hardwareDecoding.value = data.hardwareDecoding;
+      // 防录屏回放读值走 _restoring 回声抑制 — 与 resumeEnabled 回放同形,
+      // 绝不绕道 setter (二次落盘/二次应用).
+      contentProtection.value = data.contentProtection;
       _audioDelayMs = data.audioDelayMs;
       _subtitleDelayMs = data.subtitleDelayMs;
 
@@ -129,6 +139,11 @@ class AppSettingsService {
     } finally {
       _restoring = false;
     }
+
+    // 启动重放 apply — 持久化 true 时经桥应用一次并记录真实结果 (未绑定
+    // → facade failed 如实上报); 持久化 false 跳过 (新窗口本就无保护,
+    // 无需清除, 省一次启动 FFI).
+    if (data.contentProtection) unawaited(_applyContentProtection(true));
 
     _attachListeners();
     _log.i(
@@ -154,11 +169,31 @@ class AppSettingsService {
 
   /// 设置防录屏捕获开关 — 立即落盘 (低频, 无需防抖).
   ///
-  /// 同帧翻 notifier + fire-and-forget 落盘 (「请求-落盘」链路).
+  /// 同帧翻 notifier + fire-and-forget 落盘 + fire-and-forget 经桥下发
+  /// (apply 真实结果回写见 [_applyContentProtection]).
   void setContentProtection(bool v) {
     if (_disposed) return;
     contentProtection.value = v;
     unawaited(store.saveContentProtection(v));
+    unawaited(_applyContentProtection(v));
+  }
+
+  /// 防录屏 apply — 经 facade 命令通道下发并记录三态真实结果 (CAP-01).
+  ///
+  /// 「静默无保护态」威胁 (T-2-03) 的服务侧解: outcome notifier 只写
+  /// facade 的真实返回值, 绝不写请求回声 — 未绑定/降级时 facade 返回
+  /// failed 如实上报, UI caption 永不把无保护窗口宣称为 fullEffect.
+  /// 桥为 null (测试退路) 时不应用、不宣称、notifier 不动.
+  Future<void> _applyContentProtection(bool v) async {
+    final bridge = windowService;
+    if (bridge == null) {
+      debugPrint('AppSettingsService: 防录屏 apply 无窗口桥依赖 — 不应用不宣称');
+      return;
+    }
+    final outcome = await bridge.setContentProtection(v);
+    // await 期间可能已 dispose — disposed notifier 写入在 debug 模式断言.
+    if (_disposed) return;
+    contentProtectionOutcome.value = outcome;
   }
 
   /// 设置音频延迟 (毫秒) — 引擎生效 + 落盘.
