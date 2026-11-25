@@ -4,6 +4,7 @@ import 'dart:ui';
 
 import 'package:nativeapi/nativeapi.dart' as na;
 
+import '../platform/platform_profile.dart';
 import '../platform/window_handle_locator.dart';
 import 'native_window.dart';
 import 'window_resize_edge.dart';
@@ -20,7 +21,7 @@ import 'window_resize_edge.dart';
 /// 几何变化检测走 WindowMetricsObserver（引擎指标），关门走
 /// CloseNotifierBridge（runner 专线），模式落定用现查校准。
 class NativeapiWindow implements NativeWindow {
-  NativeapiWindow._(this._window);
+  NativeapiWindow._(this._window, this._windowsBuildNumber);
 
   /// 绑定当前 runner 窗口。
   ///
@@ -30,8 +31,12 @@ class NativeapiWindow implements NativeWindow {
   /// getCurrent/getAll — 注意 getCurrent 在隐藏态/非属主线程可能为 null，
   /// 因此仅作符号缺失时的降级）。找不到窗口抛 [StateError]。
   ///
-  /// [locateHandle] 为测试 seam（生产为 null → 默认策略链）。
-  factory NativeapiWindow.bind({int? Function()? locateHandle}) {
+  /// [locateHandle]/[windowsBuildNumber] 均为测试 seam（生产为 null → 默认
+  /// 策略链/默认探针；后者供内容保护三态分类注入 build 号）。
+  factory NativeapiWindow.bind({
+    int? Function()? locateHandle,
+    int? Function()? windowsBuildNumber,
+  }) {
     final locate =
         locateHandle ??
         WindowHandleLocator(
@@ -41,7 +46,10 @@ class NativeapiWindow implements NativeWindow {
     if (window == null) {
       throw StateError('window: Flutter host window not found');
     }
-    return NativeapiWindow._(window);
+    return NativeapiWindow._(
+      window,
+      windowsBuildNumber ?? _defaultWindowsBuildNumber,
+    );
   }
 
   static na.Window? _wrap(int? handle) {
@@ -61,6 +69,19 @@ class NativeapiWindow implements NativeWindow {
 
   /// 必须长期持有同一个 [na.Window]：最小尺寸 handler 与其寿命绑定。
   final na.Window _window;
+
+  /// Windows build 号探针（恒非空；bind 内以默认链兜底）— 内容保护三态
+  /// 分类的唯一输入：BOOL 只作应用成败证据，全效与否只认 build 号
+  /// （CAP-01，pre-19041 的 BOOL true 实为 WDA_MONITOR 降级）。
+  final int? Function() _windowsBuildNumber;
+
+  /// 生产默认 build 探针 — 仅 Windows 解析 Platform.operatingSystemVersion
+  /// （`Build (\d+)` 正则的单一格式假设源在
+  /// [WindowPlatformProfile.parseWindowsBuild]）；非 Windows / 解析失败
+  /// 返回 null（null 在分类器处按 degraded 弱真相兜底，fail-safe）。
+  static int? _defaultWindowsBuildNumber() => Platform.isWindows
+      ? WindowPlatformProfile.parseWindowsBuild(Platform.operatingSystemVersion)
+      : null;
 
   @override
   void show() => _window.show();
@@ -126,8 +147,8 @@ class NativeapiWindow implements NativeWindow {
   static bool _setRunnerMinSize(Size value) {
     for (final lib in _lookupLibraries()) {
       try {
-        final setMinSize =
-            lib.lookupFunction<
+        final setMinSize = lib
+            .lookupFunction<
               ffi.Void Function(ffi.Int32, ffi.Int32),
               void Function(int, int)
             >('SimplerPlayerSetMinWindowSize');
@@ -161,6 +182,31 @@ class NativeapiWindow implements NativeWindow {
     // 圆角偏好的平台（Win10、语义不同的 macOS/Linux）no-op。
     if (!na.Window.isCornerPreferenceSupported()) return;
     _window.setCornerPreference(na.WindowCornerPreference.round);
+  }
+
+  @override
+  bool get isContentProtectionSupported =>
+      na.Window.isContentProtectionSupported();
+
+  @override
+  ContentProtectionOutcome setContentProtection(bool enabled) {
+    // 三态如实上报（CAP-01）：nativeapi 的 BOOL 在 pre-19041 Windows 也返回
+    // true（WDA_MONITOR 黑块降级，RESEARCH §0.6.2 源码核实）——BOOL 一律不
+    // 作全效证据，全效与否由 build 号分类，不可解析按 degraded 弱真相兜底。
+    if (!na.Window.isContentProtectionSupported()) {
+      // 防御性收口（理论不可达：不支持的平台上 UI 已隐藏开关）。
+      return ContentProtectionOutcome.failed;
+    }
+    final applied = _window.setContentProtection(enabled);
+    // OFF 方向的清除失败同样如实 failed——research sketch 的 !enabled 早退
+    // 会吞掉这个失败（checker 建议 3）；保护命令上不存在静默 no-op 形态。
+    if (!applied) return ContentProtectionOutcome.failed;
+    // 关闭成功即全效——清除无降级语义（WDA_NONE 没有弱真相形态）。
+    if (!enabled) return ContentProtectionOutcome.fullEffect;
+    // macOS 结构性全效（sharingType 写入自校验）；Linux 由上面的 supported
+    // 门拦（stub false），不会走到这里。
+    if (!Platform.isWindows) return ContentProtectionOutcome.fullEffect;
+    return classifyContentProtectionOnWindows(_windowsBuildNumber());
   }
 
   @override

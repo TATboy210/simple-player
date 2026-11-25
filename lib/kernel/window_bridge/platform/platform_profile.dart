@@ -39,9 +39,11 @@ class WindowPlatformProfile {
     final isLinux = os == 'linux';
     final env = (environment ?? () => Platform.environment)();
     return WindowPlatformProfile(
-      dropDwmFrame: isWindows &&
+      dropDwmFrame:
+          isWindows &&
           _isWindows10((osVersion ?? () => Platform.operatingSystemVersion)()),
-      supportsWindowPositioning: !(isLinux && env.containsKey('WAYLAND_DISPLAY')),
+      supportsWindowPositioning:
+          !(isLinux && env.containsKey('WAYLAND_DISPLAY')),
       needsResizeHotZones: isLinux,
     );
   }
@@ -54,9 +56,19 @@ class WindowPlatformProfile {
   );
 
   /// operatingSystemVersion 形如 '"Windows 10 Pro" 10.0 (Build 19045)'。
-  static bool _isWindows10(String version) {
+  ///
+  /// Windows build 号解析的单一格式假设源（`Build (\d+)` 正则全仓仅此处，
+  /// Pitfall 8）：[WindowPlatformProfile._isWindows10] 与内容保护 build 探针
+  /// （nativeapi_window 的 [kContentProtectionFullBuild] 分类）共用。解析
+  /// 失败返回 null，调用方按各自 fail-safe 方向处理（本类：不当 Win10；
+  /// 分类器：degraded 弱真相）。
+  static int? parseWindowsBuild(String version) {
     final match = RegExp(r'Build (\d+)').firstMatch(version);
-    final build = int.tryParse(match?.group(1) ?? '');
+    return int.tryParse(match?.group(1) ?? '');
+  }
+
+  static bool _isWindows10(String version) {
+    final build = parseWindowsBuild(version);
     return build != null && build < kWindows11Build;
   }
 }
