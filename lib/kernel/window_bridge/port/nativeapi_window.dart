@@ -4,6 +4,7 @@ import 'dart:ui';
 
 import 'package:nativeapi/nativeapi.dart' as na;
 
+import '../../bridge/win32/dwm_frame_bridge.dart';
 import '../platform/platform_profile.dart';
 import '../platform/window_handle_locator.dart';
 import 'native_window.dart';
@@ -21,7 +22,7 @@ import 'window_resize_edge.dart';
 /// 几何变化检测走 WindowMetricsObserver（引擎指标），关门走
 /// CloseNotifierBridge（runner 专线），模式落定用现查校准。
 class NativeapiWindow implements NativeWindow {
-  NativeapiWindow._(this._window, this._windowsBuildNumber);
+  NativeapiWindow._(this._window, this._windowsBuildNumber, this._hwnd);
 
   /// 绑定当前 runner 窗口。
   ///
@@ -42,13 +43,17 @@ class NativeapiWindow implements NativeWindow {
         WindowHandleLocator(
           defaultHandleStrategies(managerFallback: _managerFallbackHandle),
         ).locate;
-    final window = _wrap(locate());
-    if (window == null) {
+    // 保留定位到的原始 HWND：DWM 属性 API 需要真实窗口句柄，而 nativeapi
+    // 包装对象的 nativeHandle 并非 HWND（实测 DwmSetWindowAttribute 返回 E_HANDLE）。
+    final handle = locate();
+    final window = _wrap(handle);
+    if (window == null || handle == null) {
       throw StateError('window: Flutter host window not found');
     }
     return NativeapiWindow._(
       window,
       windowsBuildNumber ?? _defaultWindowsBuildNumber,
+      handle,
     );
   }
 
@@ -69,6 +74,9 @@ class NativeapiWindow implements NativeWindow {
 
   /// 必须长期持有同一个 [na.Window]：最小尺寸 handler 与其寿命绑定。
   final na.Window _window;
+
+  /// bind 时定位到的原生 HWND（DWM 属性 API 用；非 nativeapi 包装对象句柄）。
+  final int _hwnd;
 
   /// Windows build 号探针（恒非空；bind 内以默认链兜底）— 内容保护三态
   /// 分类的唯一输入：BOOL 只作应用成败证据，全效与否只认 build 号
@@ -182,6 +190,14 @@ class NativeapiWindow implements NativeWindow {
     // 圆角偏好的平台（Win10、语义不同的 macOS/Linux）no-op。
     if (!na.Window.isCornerPreferenceSupported()) return;
     _window.setCornerPreference(na.WindowCornerPreference.round);
+  }
+
+  @override
+  void setFullscreenFrameSuppressed(bool suppressed) {
+    // 仅 Windows 有 DWM 非客户框架；无构建号（非 Windows 或解析失败）时 no-op，
+    // 与 platform_profile 的 fail-safe 方向一致。[_hwnd] 为 bind 时定位的 HWND。
+    if (_windowsBuildNumber() == null) return;
+    setDwmFrameSuppressed(_hwnd, suppressed: suppressed);
   }
 
   @override

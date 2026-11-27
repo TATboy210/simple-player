@@ -49,6 +49,8 @@ class ModeController {
       // 原生全屏。全屏属性经窗口线程同步执行，返回即落定。
       _fullscreenIntent = true;
       mode.value = WindowMode.fullscreen;
+      // 先抑制 DWM 框架，再进入原生全屏：否则进入瞬间边框线仍会露出一帧。
+      window.setFullscreenFrameSuppressed(true);
       window.isFullScreen = true;
       return;
     }
@@ -59,6 +61,8 @@ class ModeController {
       // 退出全屏原生已还原进入前几何（含最大化）；目标 windowed 但宿主实际
       // 是最大化时落回 maximized。
       window.isFullScreen = false;
+      // 原生全屏还原后再恢复 DWM 框架，窗口化时边框线与系统一致。
+      window.setFullscreenFrameSuppressed(false);
       if (target.isWindowed && window.isMaximized) {
         mode.value = WindowMode.maximized;
       }
