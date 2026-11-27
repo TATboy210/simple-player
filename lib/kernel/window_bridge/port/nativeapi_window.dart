@@ -194,9 +194,14 @@ class NativeapiWindow implements NativeWindow {
 
   @override
   void setFullscreenFrameSuppressed(bool suppressed) {
-    // 仅 Windows 有 DWM 非客户框架；无构建号（非 Windows 或解析失败）时 no-op，
-    // 与 platform_profile 的 fail-safe 方向一致。[_hwnd] 为 bind 时定位的 HWND。
-    if (_windowsBuildNumber() == null) return;
+    // FS-01③ 门控加固（D-03，FULLSCREEN-GAP-PROBE §7.3）：门控 =
+    // 「Platform.isWindows + 桥内 HRESULT 判定」。旧的构建号解析门控
+    // （_windowsBuildNumber() == null → 静默 no-op）在 build 号解析失败时
+    // 会让全屏抑制整个静默失效（缝隙复发且无任何信号），故移除 — 失败
+    // 语义由 setDwmFrameSuppressed 桥内如实上报（失败记日志返回 false）。
+    // Platform.isWindows 在 adapter 层是既准例外（上方 minimumSize 分支
+    // 先例），不扩散到 service/port 其他文件。[_hwnd] 为 bind 时定位的 HWND。
+    if (!Platform.isWindows) return;
     setDwmFrameSuppressed(_hwnd, suppressed: suppressed);
   }
 

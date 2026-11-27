@@ -10,6 +10,8 @@
 /// 常量逐一核对 Windows SDK `dwmapi.h`（勿凭记忆改）：
 /// - `DWMWA_NCRENDERING_POLICY` = 2，`DWMNCRP_USEWINDOWSTYLE` = 0，`DWMNCRP_DISABLED` = 1
 /// - `DWMWA_BORDER_COLOR` = 34，`DWMWA_COLOR_DEFAULT` = 0xFFFFFFFF，`DWMWA_COLOR_NONE` = 0xFFFFFFFE
+/// - `DWMWA_WINDOW_CORNER_PREFERENCE` = 33，`DWMWCP_DONOTROUND` = 1，`DWMWCP_ROUND` = 2
+///   （同族备查：`DWMWCP_DEFAULT` = 0，`DWMWCP_ROUNDSMALL` = 3）
 ///
 /// 副作用：调用 `DwmSetWindowAttribute` 改写目标 HWND 的 DWM 属性（进程内生效）。
 library;
@@ -38,6 +40,20 @@ const int _dwmwaColorDefault = 0xFFFFFFFF;
 /// `DWMWA_COLOR_NONE`：不画边框线。
 const int _dwmwaColorNone = 0xFFFFFFFE;
 
+/// `DWMWA_WINDOW_CORNER_PREFERENCE`（dwmapi.h 枚举值 33）。
+const int _dwmwaWindowCornerPreference = 33;
+
+/// `DWMWCP_DONOTROUND`：方角 — 全屏期间禁用 DWM 圆角。非最大化式全屏
+/// （nativeapi SetFullScreen 保留非最大化形态，IsZoomed=false）下 ROUND
+/// 仍生效，DWM 会按圆角剪裁四角露出缺口 — 进入全屏须同事务切方角
+/// （847cb5cf 四角缝隙根因，FULLSCREEN-GAP-PROBE 候选②）。
+const int _dwmwcpDoNotRound = 1;
+
+/// `DWMWCP_ROUND`：标准圆角 — 退出全屏恢复，与 init 装配
+/// `applyCornerPreference(ROUND)` 语义一致（window_service.dart 装配点）。
+/// 同族对照备查（SDK dwmapi.h）：`DWMWCP_DEFAULT` = 0 / `DWMWCP_ROUNDSMALL` = 3。
+const int _dwmwcpRound = 2;
+
 @Native<Int32 Function(IntPtr, Uint32, Pointer<Uint32>, Uint32)>(
   symbol: 'DwmSetWindowAttribute',
   assetId: 'dwmapi',
@@ -50,10 +66,15 @@ external int _dwmSetWindowAttribute(
 );
 
 /// 全屏时抑制（[suppressed] = true）或恢复系统默认（false）指定 HWND 的
-/// DWM 框架绘制。
+/// DWM 框架绘制 — 三属性同事务（D-02 路线 A）：NCRENDERING_POLICY +
+/// BORDER_COLOR + CORNER_PREFERENCE 在同一调用序列一次切换，消灭
+/// 「边框已抑制但圆角还在」的中间态一帧风险。
 ///
-/// 返回两次 `DwmSetWindowAttribute` 是否都成功（HRESULT == 0）。失败只记日志并
-/// 返回 false，不抛出 — 缝隙是视觉问题，不应中断全屏切换。
+/// 返回两次核心属性写（框架渲染策略 / 边框色）是否都成功（HRESULT == 0）；
+/// corner preference 写为 best-effort — 不支持平台（Win10 等）对属性 33
+/// 返回失败 HRESULT，仅记日志不并入整体 ok 判定（守卫降级 no-op 语义，
+/// 不中断全屏切换）。失败只记日志并返回 false，不抛出 — 缝隙是视觉问题，
+/// 不应中断全屏切换。
 /// 调用方负责平台门控（仅 Windows）；[hwnd] 为 0 时直接返回 false。
 bool setDwmFrameSuppressed(int hwnd, {required bool suppressed}) {
   if (hwnd == 0) return false;
@@ -75,6 +96,23 @@ bool setDwmFrameSuppressed(int hwnd, {required bool suppressed}) {
       border,
       sizeOf<Uint32>(),
     );
+    // corner preference 同事务第三写（进入方角 / 退出恢复圆角）；best-effort：
+    // 失败仅记日志（HRESULT 十六进制），不影响返回值 — Win10 等不支持平台
+    // 自然 no-op 降级（D-10 守卫语义），不产生失败噪音级联。
+    final corner = arena<Uint32>()
+      ..value = suppressed ? _dwmwcpDoNotRound : _dwmwcpRound;
+    final cornerHr = _dwmSetWindowAttribute(
+      hwnd,
+      _dwmwaWindowCornerPreference,
+      corner,
+      sizeOf<Uint32>(),
+    );
+    if (cornerHr != 0) {
+      KernelLogger.I.w(
+        '[DwmFrameBridge] corner preference write failed (best-effort) '
+        'hr=0x${cornerHr.toRadixString(16)} suppressed=$suppressed',
+      );
+    }
     final ok = policyHr == 0 && borderHr == 0;
     if (!ok) {
       KernelLogger.I.w(
