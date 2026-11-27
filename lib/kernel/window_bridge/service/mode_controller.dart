@@ -54,19 +54,44 @@ class ModeController {
       window.isFullScreen = true;
       return;
     }
+    // FS-01④ 全屏意图残留兜底（D-03，调查报告 §7.4）：异常落定（全屏中崩溃/
+    // 直接关窗）后校准回写把 mode notifier 写回非全屏，但上文置位的全屏意图
+    // 未走正常退出清抑制路径 — 残留的 suppressed=true 会让后续窗口化形态缺
+    // DWM 边框。在早退检查之前捕获（早退与非早退两路都要据此分派），随后
+    // 清零保持原行原序。hide-first 关窗发生在全屏时窗口已隐藏无视觉影响，
+    // 下次会话 init 重设属性，风险可控 — 按 §7.4「已知边角」口径落兜底。
+    // 注意：正常退出路径 residue 恒为 true（意图先置、退出分支内恢复），
+    // 兜底恢复绝不可在此无条件发出，否则会在 fullScreen=false 之前多发一次
+    // 恢复，打红既有顺序契约（fullScreen=false 先于 frameSuppressed=false）。
+    final hasSuppressionResidue = _fullscreenIntent;
     _fullscreenIntent = false;
-    if (mode.value == target) return;
+    if (mode.value == target) {
+      // 残留兜底 a) 早退分支（此分支 wasFullscreen 恒为 false）：异常落定后
+      // 用户再提交同模式 setMode — 恢复 suppressed=false 恰一次。
+      if (hasSuppressionResidue) {
+        window.setFullscreenFrameSuppressed(false);
+      }
+      return;
+    }
     mode.value = target;
     if (wasFullscreen) {
       // 退出全屏原生已还原进入前几何（含最大化）；目标 windowed 但宿主实际
       // 是最大化时落回 maximized。
       window.isFullScreen = false;
       // 原生全屏还原后再恢复 DWM 框架，窗口化时边框线与系统一致。
+      // 残留兜底 c) 正常退出（wasFullscreen=true）不发兜底 — 此处是唯一
+      // 恢复点，多发会破坏「fullScreen=false 先于 frameSuppressed=false」
+      // 顺序契约。
       window.setFullscreenFrameSuppressed(false);
       if (target.isWindowed && window.isMaximized) {
         mode.value = WindowMode.maximized;
       }
       return;
+    }
+    // 残留兜底 b) 非早退且非全屏退出（windowed→maximized/unmaximize 尾段）：
+    // 异常残留下切 maximized 同样清抑制，先于原生命令下发。
+    if (hasSuppressionResidue) {
+      window.setFullscreenFrameSuppressed(false);
     }
     if (target.isMaximized) {
       window.maximize();

@@ -118,6 +118,37 @@ void main() {
     });
   });
 
+  group('ModeController.setMode 全屏意图残留兜底（FS-01④）', () {
+    // 异常落定路径：全屏中崩溃/直接关窗后，校准回写把 mode notifier 写回
+    // windowed，但 :50 置位的全屏意图未走正常退出清抑制路径 — 残留的
+    // suppressed=true 会让后续窗口化形态缺 DWM 边框。windowed 路径兜底
+    // 恢复（调查报告 §7.4 生命周期兜底口径）。
+    test('全屏意图残留进入 windowed — 兜底恢复 suppressed=false', () async {
+      await controller.setMode(WindowMode.fullscreen);
+      // 异常落定：抑制已发出（意图残留），模式被直接写回 windowed。
+      controller.mode.value = WindowMode.windowed;
+      await controller.setMode(WindowMode.windowed);
+      expect(window.calls.last, 'frameSuppressed=false');
+    });
+
+    test('全屏意图残留时 windowed→maximized — 兜底恢复先于 maximize 下发', () async {
+      await controller.setMode(WindowMode.fullscreen);
+      controller.mode.value = WindowMode.windowed;
+      window.calls.clear();
+      await controller.setMode(WindowMode.maximized);
+      expect(window.calls, contains('frameSuppressed=false'));
+      expect(
+        window.calls.indexOf('frameSuppressed=false'),
+        lessThan(window.calls.indexOf('maximize')),
+      );
+    });
+
+    test('无残留时 windowed→windowed 早退不发任何端口调用', () async {
+      await controller.setMode(WindowMode.windowed);
+      expect(window.calls, isEmpty);
+    });
+  });
+
   group('ModeController.syncFromNative（几何边沿现查校准）', () {
     test('引擎指标说最大化 → 校准为 maximized', () {
       window.completeMaximize();
