@@ -55,6 +55,13 @@ abstract interface class NativeWindow {
   /// 切换。不支持圆角偏好的平台（Win10 等）实现须 no-op。
   void applyCornerPreference();
 
+  /// 全屏时抑制 / 恢复 DWM 非客户区框架（消除全屏四周细缝）。
+  ///
+  /// Windows 上 DWM 会在窗口四边画灰色边框线，全屏时线落在屏幕边缘形成缝隙；
+  /// 抑制后边缘与内容一致。只应由 [ModeController] 在全屏切换时调用：进入全屏
+  /// 先于原生全屏抑制，退出全屏后再恢复。非 Windows 或无 DWM 的平台实现须 no-op。
+  void setFullscreenFrameSuppressed(bool suppressed);
+
   /// 内容保护 UI 隐藏门 — 当前平台能否真实把窗口从录屏/截屏画面排除。
   ///
   /// 三平台真值：Windows = DWM 组合开启（Win8+ 恒真）；macOS = 恒 true

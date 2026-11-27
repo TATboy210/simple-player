@@ -158,6 +158,15 @@ class FakeNativeWindow implements NativeWindow {
     cornerPreferenceApplied = true;
   }
 
+  /// 最近一次全屏 DWM 框架抑制请求（null = 从未请求）；calls 中同步记录顺序。
+  bool? frameSuppressed;
+
+  @override
+  void setFullscreenFrameSuppressed(bool suppressed) {
+    calls.add('frameSuppressed=$suppressed');
+    frameSuppressed = suppressed;
+  }
+
   /// 内容保护 supported 门 — 测试可翻 false 驱动 UI 隐藏门（Linux stub 形态）。
   bool contentProtectionSupportedValue = true;
 

@@ -39,12 +39,12 @@ void main() {
       expect(window.calls, isEmpty);
     });
 
-    test('fullscreen：意图先置 + 模式先写，再执行原生全屏（同步落定）',
-        () async {
+    test('fullscreen：意图先置 + 模式先写，再执行原生全屏（同步落定）', () async {
       await controller.setMode(WindowMode.fullscreen);
       expect(controller.fullscreenIntent, isTrue);
       expect(controller.mode.value, WindowMode.fullscreen);
-      expect(window.calls, ['fullScreen=true']);
+      // 契约：DWM 框架抑制先于原生全屏（见下方专门用例）。
+      expect(window.calls, ['frameSuppressed=true', 'fullScreen=true']);
       expect(window.isFullScreen, isTrue);
     });
 
@@ -61,7 +61,8 @@ void main() {
       await controller.setMode(WindowMode.windowed);
       expect(controller.fullscreenIntent, isFalse);
       expect(controller.mode.value, WindowMode.windowed);
-      expect(window.calls, ['fullScreen=false']);
+      // 契约：原生全屏还原后才恢复 DWM 框架（见下方专门用例）。
+      expect(window.calls, ['fullScreen=false', 'frameSuppressed=false']);
     });
 
     test('退出全屏到 windowed 但宿主实际是最大化 — 落回 maximized', () async {
@@ -70,6 +71,32 @@ void main() {
       window.maximized = true;
       await controller.setMode(WindowMode.windowed);
       expect(controller.mode.value, WindowMode.maximized);
+    });
+
+    // 全屏边缘缝隙根因：DWM 在全屏窗口四边画的非客户边框线（2026-11-27 实测）。
+    // 抑制必须先于原生全屏（否则进入瞬间仍露出边框），恢复必须后于退出全屏。
+    test('fullscreen 进入：先抑制 DWM 框架，再执行原生全屏', () async {
+      await controller.setMode(WindowMode.fullscreen);
+      expect(window.calls, ['frameSuppressed=true', 'fullScreen=true']);
+    });
+
+    test('fullscreen 退出：原生全屏还原后再恢复 DWM 框架', () async {
+      await controller.setMode(WindowMode.fullscreen);
+      window.calls.clear();
+      await controller.setMode(WindowMode.windowed);
+      expect(window.calls.first, 'fullScreen=false');
+      expect(window.calls, contains('frameSuppressed=false'));
+      expect(
+        window.calls.indexOf('frameSuppressed=false'),
+        greaterThan(window.calls.indexOf('fullScreen=false')),
+      );
+    });
+
+    test('fullscreen 中重复进入不重复抑制', () async {
+      await controller.setMode(WindowMode.fullscreen);
+      window.calls.clear();
+      await controller.setMode(WindowMode.fullscreen);
+      expect(window.calls, isEmpty);
     });
 
     test('maximize → unmaximize：命令即返，模式意图值立即更新', () async {
@@ -114,8 +141,7 @@ void main() {
       expect(controller.mode.value, WindowMode.maximized);
     });
 
-    test('全屏意图期间校准让位 — 原生中间态不把 fullscreen 冲成 windowed',
-        () async {
+    test('全屏意图期间校准让位 — 原生中间态不把 fullscreen 冲成 windowed', () async {
       await controller.setMode(WindowMode.fullscreen);
       // 全屏的原生形态不是最大化：现查 isMaximized=false，但意图让位。
       window.maximized = false;
