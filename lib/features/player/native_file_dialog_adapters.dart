@@ -10,18 +10,27 @@ import 'package:nativeapi/nativeapi.dart' as na;
 import '../../kernel/bridge/win32/ime_bridge.dart';
 import '../../kernel/services/path_validator.dart';
 import 'file_picker_coordinator.dart';
+import 'file_picker_open_dialog.dart';
 
 const _filePickerAttentionChannel = MethodChannel(
   'com.simple_player/file_picker_attention',
 );
 
+/// [showSystemOpenDialog] 的平台判定注入点（测试专用 seam — 沿仓内
+/// @visibleForTesting seam 惯例）：非 null 时以其返回值替代
+/// `Platform.isWindows`，使 Windows / 非 Windows 两路路由分支在任意测试
+/// 主机上可驱动；生产恒 null。
+@visibleForTesting
+bool Function()? systemOpenDialogIsWindowsOverride;
+
 /// 系统文件对话框统一入口 — 全项目文件/字幕选择的唯一后端。
 ///
 /// Windows：优先 runner 异步 STA 对话框（预热线程，点击→对话框 ~350ms，
 /// UI isolate 不阻塞）；runner 符号缺失（旧构建产物）或
-/// `SIMPLER_PLAYER_FILE_DIALOG=legacy` 时降级 nativeapi FileDialog
-/// （同步模态 — UI isolate 在对话框存活期被阻塞，仅降级路径可接受）。
-/// macOS/Linux：nativeapi FileDialog（NSOpenPanel / GTK）。
+/// `SIMPLER_PLAYER_FILE_DIALOG=legacy` 时兜底切 file_picker
+/// （候选 1 笔 2 切换 — 02-RULING D-03 闭环；file_picker 慢弹窗可接受，
+/// 几乎不被触发的第二保险）。nativeapi 落穿分支已裁掉。
+/// macOS/Linux：nativeapi FileDialog 主路径不动（NSOpenPanel / GTK）。
 ///
 /// 返回 `null` = 用户取消；非空 = 选中路径（当前调用点均为单选语义）。
 /// IME 恢复（v0.0.8 msctf 崩溃防御）在内部完成，调用方无需包裹。
@@ -29,18 +38,26 @@ Future<String?> showSystemOpenDialog({
   required List<String> extensions,
   bool lockParentWindow = false,
 }) async {
-  if (Platform.isWindows) {
+  final isWindows =
+      systemOpenDialogIsWindowsOverride?.call() ?? Platform.isWindows;
+  if (isWindows) {
     final result = await RunnerFileDialog.show(
       extensionSpec: extensions.join(';'),
       lockParentWindow: lockParentWindow,
     );
     if (result != RunnerFileDialog.fallback) return result;
-    // runner 符号缺失（旧构建产物）→ 落穿到 nativeapi 路径。
+    // runner 符号缺失（旧构建产物）/ legacy → 兜底接底人 = file_picker
+    // （候选 1 笔 2：nativeapi 落穿分支裁掉，D-03）。
+    return FilePickerOpenDialog.show(extensions: extensions);
   }
   return NativeapiOpenDialog.show(extensions: extensions);
 }
 
-/// nativeapi FileDialog 的同步模态封装（所有平台的兜底实现）。
+/// nativeapi FileDialog 的同步模态封装（macOS/Linux 主路径）。
+///
+/// 候选 1 笔 2（02-RULING D-03）后不再充当 Windows 兜底 —— Windows 落穿
+/// 分支已切 file_picker（[FilePickerOpenDialog]）；本类全体成员保留，
+/// mac/Linux 主路径形态不变（D-03 边界；RULING §三承重墙纪律）。
 ///
 /// [na.FileDialog.open] 阻塞至对话框结束（模态语义），返回时 result 已
 /// 定型。父窗口取 [na.WindowManager.getCurrent]，隐藏态为 null 时由
@@ -48,6 +65,13 @@ Future<String?> showSystemOpenDialog({
 /// IMC 已解除（flutter_window.cpp），原生文件对话框在 NULL IMC 下触发
 /// msctf 空指针崩溃（v0.0.8 闪退）。
 abstract final class NativeapiOpenDialog {
+  /// [show] 注入 seam（测试专用 — 路由测试驱动「非 Windows → nativeapi
+  /// 主路径」分支；真实 show 需 nativeapi 原生库，测试主机不可得）；
+  /// 生产恒 null。
+  @visibleForTesting
+  static Future<String?> Function({required List<String> extensions})?
+  showDelegate;
+
   /// nativeapi 结果 → 网关契约（纯函数，单元测试覆盖）。
   ///
   /// accepted → 首个路径；cancelled → null（用户取消）；failed / none →
@@ -70,6 +94,8 @@ abstract final class NativeapiOpenDialog {
 
   /// 打开 nativeapi 文件对话框（阻塞至结束）；返回 `null` = 用户取消。
   static Future<String?> show({required List<String> extensions}) {
+    final delegate = showDelegate;
+    if (delegate != null) return delegate(extensions: extensions);
     return Win32ImeBridge.withImeRestored(() async {
       final dialog = na.FileDialog.create(na.FileDialogMode.openFile);
       if (dialog == null) {
@@ -143,15 +169,27 @@ class MethodChannelFilePickerAttention implements FilePickerAttention {
 ///
 /// 返回码协议（runner 侧）：1=选中（path 含完整路径）、0=取消、
 /// -1=参数错误、其他负数=HRESULT。
-/// 符号缺失（旧 runner 产物）→ 返回 [fallback] 触发调用方降级。
+/// 符号缺失（旧 runner 产物）→ 返回 [fallback] 触发调用方切 file_picker
+/// 兜底（候选 1 笔 2，D-03）。
 /// runner 结果回调签名（NativeCallable.listener 持有）。
 typedef DialogResultNativeFn = ffi.Void Function(
     ffi.Int32, ffi.Int32, ffi.Pointer<ffi.Uint16>);
 typedef DialogResultDartFn = void Function(int, int, ffi.Pointer<ffi.Uint16>);
 
 abstract final class RunnerFileDialog {
-  /// 降级哨兵 — runner 符号缺失时返回，调用方走 nativeapi 路径。
+  /// 降级哨兵 — runner 符号缺失时返回，调用方切 file_picker 兜底路径
+  /// （候选 1 笔 2，D-03）。
   static const String fallback = '\u0000runner-dialog-fallback\u0000';
+
+  /// [show] 注入 seam（测试专用 — 路由测试驱动「runner 正常返回 / fallback
+  /// 哨兵」两分支；真实 show 需 runner 导出符号，测试主机不可得）；
+  /// 生产恒 null。
+  @visibleForTesting
+  static Future<String?> Function({
+    required String extensionSpec,
+    required bool lockParentWindow,
+  })?
+  showDelegate;
 
   static bool get _useNative =>
       Platform.environment['SIMPLER_PLAYER_FILE_DIALOG'] != 'legacy';
@@ -196,12 +234,19 @@ abstract final class RunnerFileDialog {
   /// 打开 runner 原生对话框（异步 — UI 不冻结）；返回 `null` = 用户取消。
   ///
   /// 返回 [fallback] 哨兵表示 runner 未导出符号或显式 legacy 退路
-  /// （调用方降级 nativeapi 路径）；其他非空字符串 = 选中的媒体路径。
-  /// HRESULT 错误抛 [StateError]。
+  /// （调用方切 file_picker 兜底路径 — 候选 1 笔 2，D-03）；其他非空
+  /// 字符串 = 选中的媒体路径。HRESULT 错误抛 [StateError]。
   static Future<String?> show({
     required String extensionSpec,
     required bool lockParentWindow,
   }) async {
+    final delegate = showDelegate;
+    if (delegate != null) {
+      return delegate(
+        extensionSpec: extensionSpec,
+        lockParentWindow: lockParentWindow,
+      );
+    }
     if (!_useNative) return fallback;
     final process = _process;
     final showAsync = process.lookupFunction<
@@ -241,7 +286,7 @@ abstract final class RunnerFileDialog {
         );
       }
     } on ArgumentError {
-      // 符号未导出（旧 runner 产物）— 降级 nativeapi 路径。
+      // 符号未导出（旧 runner 产物）— 返回哨兵，调用方切 file_picker 兜底。
       _pendingCompleters.remove(requestId);
       _callbackKeepalive.remove(requestId);
       callback.close();
