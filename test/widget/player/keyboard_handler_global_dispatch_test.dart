@@ -15,7 +15,7 @@ import 'package:simple_player_flutter/l10n/app_localizations.dart';
 
 import '../../helpers/fake_engine.dart';
 import '../../helpers/fake_video_controls.dart';
-import '../../helpers/fake_window_service.dart';
+import '../../helpers/window_service_test_kit.dart';
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
 
 /// G-03-3 全局回退分发回归 —— dead-keyboard 修复 + 守卫判定矩阵。
@@ -67,7 +67,7 @@ void main() {
       KernelLoggerImpl.init();
       final engine = FakeEngine();
       final controller = PlaybackController(engine: engine);
-      final window = FakeWindowService();
+      final window = makeTestWindowService();
       final video = FakeVideoControlsPort();
       final external = FocusNode(debugLabel: 'screen-external');
       var openFiles = 0;
