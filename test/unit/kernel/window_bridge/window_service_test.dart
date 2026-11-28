@@ -37,20 +37,32 @@ void main() {
   /// 关门专线 seam 捕获位 — 测试用它模拟 runner 的 WM_CLOSE 通知。
   void Function()? hostClose;
 
-  WindowService createService({
-    bool dropDwmFrame = false,
-    WindowPlatformProfile? profile,
-  }) => WindowService(
-    persistence: WindowPersistence(preferences: preferences),
-    bindWindow: () => window,
-    exitOnClose: exitCodes.add,
-    dropDwmFrame: dropDwmFrame,
-    profile: profile,
-    installCloseNotifier: (callback) {
-      hostClose = callback;
-      return true;
-    },
+  /// Win10 画像 — detect 测试 seam 注入（R3 删兼容参数后，Win10 行为经
+  /// profile 显式进入；osVersion 闭包即 ARCHITECTURE §8 R3 行的测试姿势）。
+  final win10Profile = WindowPlatformProfile.detect(
+    operatingSystem: () => 'windows',
+    osVersion: () => '"Windows 10 Pro" 10.0 (Build 19045)',
+    environment: () => const <String, String>{},
   );
+
+  /// Wayland 画像 — detect seam 推导（Linux + WAYLAND_DISPLAY → 定位语义
+  /// 不可用，需 UI resize 热区），与旧 const 构造逐字段等价。
+  final waylandProfile = WindowPlatformProfile.detect(
+    operatingSystem: () => 'linux',
+    environment: () => const <String, String>{'WAYLAND_DISPLAY': 'wayland-0'},
+  );
+
+  WindowService createService({WindowPlatformProfile? profile}) =>
+      WindowService(
+        persistence: WindowPersistence(preferences: preferences),
+        bindWindow: () => window,
+        exitOnClose: exitCodes.add,
+        profile: profile ?? WindowPlatformProfile.fullSupport,
+        installCloseNotifier: (callback) {
+          hostClose = callback;
+          return true;
+        },
+      );
 
   Map<String, dynamic> savedSnapshot() {
     final raw = preferences.getString(_snapshotKey);
@@ -62,11 +74,8 @@ void main() {
       WindowPersistence(preferences: preferences).save(state);
 
   /// 初始化并亮窗 — 多数用例的公共前置。
-  Future<WindowService> startedService({
-    bool dropDwmFrame = false,
-    WindowPlatformProfile? profile,
-  }) async {
-    final service = createService(dropDwmFrame: dropDwmFrame, profile: profile);
+  Future<WindowService> startedService({WindowPlatformProfile? profile}) async {
+    final service = createService(profile: profile);
     await service.init();
     await service.reveal();
     return service;
@@ -84,13 +93,6 @@ void main() {
     return service;
   }
 
-  /// Wayland 画像 — 定位语义不可用（x/y 恒 0），需要 UI resize 热区。
-  const waylandProfile = WindowPlatformProfile(
-    dropDwmFrame: false,
-    supportsWindowPositioning: false,
-    needsResizeHotZones: true,
-  );
-
   group('init', () {
     test('configures the frame before restoring geometry', () async {
       final service = createService();
@@ -106,7 +108,7 @@ void main() {
     test(
       'drops the DWM frame before hiding the title bar on Windows 10',
       () async {
-        final service = createService(dropDwmFrame: true);
+        final service = createService(profile: win10Profile);
         addTearDown(service.dispose);
 
         await service.init();
@@ -221,7 +223,7 @@ void main() {
           return window;
         },
         exitOnClose: exitCodes.add,
-        dropDwmFrame: false,
+        profile: WindowPlatformProfile.fullSupport,
       );
       addTearDown(service.dispose);
 
@@ -243,7 +245,7 @@ void main() {
           return window;
         },
         exitOnClose: exitCodes.add,
-        dropDwmFrame: false,
+        profile: WindowPlatformProfile.fullSupport,
       );
       addTearDown(service.dispose);
 
@@ -698,7 +700,7 @@ void main() {
           persistence: WindowPersistence(preferences: preferences),
           bindWindow: () => window,
           exitOnClose: exitCodes.add,
-          dropDwmFrame: false,
+          profile: WindowPlatformProfile.fullSupport,
           installCloseNotifier: (_) => false,
         );
         addTearDown(service.dispose);
