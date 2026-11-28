@@ -10,10 +10,11 @@ import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
 import 'package:simple_player_flutter/kernel/persistence/settings_store.dart';
 import 'package:simple_player_flutter/kernel/services/app_settings_service.dart';
 import 'package:simple_player_flutter/kernel/services/video_processing_service.dart';
-import 'package:simple_player_flutter/kernel/window_bridge/window_bridge.dart';
+import 'package:simple_player_flutter/kernel/window_bridge/service/window_service.dart';
 
 import '../../helpers/fake_engine.dart';
-import '../../helpers/fake_window_service.dart';
+import '../../helpers/fake_native_window.dart';
+import '../../helpers/window_service_test_kit.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -26,14 +27,21 @@ void main() {
 
   late FakeEngine engine;
   late VideoProcessingService videoProcessing;
-  late FakeWindowService windowService;
+  late WindowService windowService;
+  late FakeNativeWindow native;
   late AppSettingsService service;
 
-  setUp(() {
+  setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     engine = FakeEngine();
     videoProcessing = VideoProcessingService(engine);
-    windowService = FakeWindowService();
+    native = FakeNativeWindow();
+    windowService = makeTestWindowService(nativeWindow: native);
+    // 陷阱 R5 绑定前提（INVENTORY §3.3）：真实现未绑定时 setContentProtection
+    // 恒 failed 且不触底层——内容保护 apply/重放断言需已绑定语义（init 即
+    // 绑定，几何恢复走 mock persistence，零真实 FFI；与 window_service_test
+    // 范式一致）。
+    await windowService.init();
     service = AppSettingsService(
       engine: engine,
       videoProcessing: videoProcessing,
@@ -184,7 +192,7 @@ void main() {
       await service.initialize();
 
       for (final outcome in ContentProtectionOutcome.values) {
-        windowService.contentProtectionOutcome = outcome;
+        native.contentProtectionOutcome = outcome;
         // 翻转当前请求态驱动 apply — 保证每次都调桥.
         service.setContentProtection(!service.contentProtection.value);
         await Future<void>.delayed(Duration.zero);
@@ -195,7 +203,9 @@ void main() {
           reason: 'outcome notifier 必须等于 facade 真实返回值 ($outcome)',
         );
       }
-      expect(windowService.contentProtectionCallCount, 3);
+      // contentProtectionCallCount 计数面 → FakeNativeWindow 同名计数等价
+      // 承接（真实现每次调用恰转发一次绑定端口——INVENTORY §2.3 #19）。
+      expect(native.contentProtectionCallCount, 3);
     });
 
     test('OFF 方向 apply — 清除也走桥并记录注入 outcome (failed 可观察)', () async {
@@ -203,11 +213,13 @@ void main() {
 
       service.setContentProtection(true);
       await Future<void>.delayed(Duration.zero);
-      windowService.contentProtectionOutcome = ContentProtectionOutcome.failed;
+      native.contentProtectionOutcome = ContentProtectionOutcome.failed;
       service.setContentProtection(false);
       await Future<void>.delayed(Duration.zero);
 
-      expect(windowService.lastContentProtectionValue, isFalse);
+      // lastContentProtectionValue 末值记录（真实现无对应观察位）→
+      // FakeNativeWindow.contentProtectionValue 等价承接（末次请求态）。
+      expect(native.contentProtectionValue, isFalse);
       expect(service.contentProtection.value, isFalse); // 请求态同步
       expect(
         service.contentProtectionOutcome.value,
@@ -216,11 +228,21 @@ void main() {
     });
 
     test('重放 agreement — 持久化 true 时 initialize 后桥被调且记录真实结果', () async {
+      final replayNative = FakeNativeWindow();
+      // 三态注入经装配旋钮参数（装配时恒覆盖实例现值——注入语义的唯一入口；
+      // 测试中段的状态翻转才直改实例字段）。
+      final replayWindow = makeTestWindowService(
+        nativeWindow: replayNative,
+        contentProtectionOutcome: ContentProtectionOutcome.degraded,
+      );
+      // 装配默认 mock persistence 会重置 mock 存储（setMockInitialValues 幂等
+      // 覆盖）——设置种子必须落在装配之后，否则回放读到空存储。
       SharedPreferences.setMockInitialValues(<String, Object>{
         'settingsContentProtection': true,
       });
-      final replayWindow = FakeWindowService()
-        ..contentProtectionOutcome = ContentProtectionOutcome.degraded;
+      // 陷阱 R5：桥断言需已绑定语义——init 即绑定（未绑定时桥恒 failed 且
+      // 计数恒 0，断言退化为空证）。
+      await replayWindow.init();
       final replayService = buildService(windowService: replayWindow);
       addTearDown(replayService.dispose);
 
@@ -228,7 +250,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(replayService.contentProtection.value, isTrue); // 回放读值
-      expect(replayWindow.contentProtectionCallCount, 1);
+      expect(replayNative.contentProtectionCallCount, 1);
       expect(
         replayService.contentProtectionOutcome.value,
         ContentProtectionOutcome.degraded,
@@ -239,23 +261,38 @@ void main() {
     });
 
     test('重放跳过 — 持久化 false 时桥零调用 (省启动 FFI)', () async {
+      final replayNative = FakeNativeWindow();
+      final replayWindow = makeTestWindowService(nativeWindow: replayNative);
+      // 装配默认 mock persistence 会重置 mock 存储——设置种子必须落在装配
+      // 之后（同「重放 agreement」注记）。
       SharedPreferences.setMockInitialValues(<String, Object>{
         'settingsContentProtection': false,
       });
-      final replayWindow = FakeWindowService();
+      // 同上绑定前提——「桥零调用」证明要求绑定后仍未被触碰（非未绑定态
+      // 的恒 0 空证）。
+      await replayWindow.init();
       final replayService = buildService(windowService: replayWindow);
       addTearDown(replayService.dispose);
 
       await replayService.initialize();
 
       expect(replayService.contentProtection.value, isFalse);
-      expect(replayWindow.contentProtectionCallCount, 0);
+      expect(replayNative.contentProtectionCallCount, 0);
     });
 
     test('null bridge — 翻 notifier + 落盘, 不调桥不宣称 (outcome 不动)', () async {
-      final bareWindow = FakeWindowService(); // 存在但未注入 — 证明不走任何桥
+      // 存在但未注入 — 证明不走任何桥；bindNative:false = 显式未绑定装配
+      // （假体在绑定外，未注入则设置服务无从触达任何桥）。
+      final bareNative = FakeNativeWindow();
+      final bareWindow = makeTestWindowService(
+        bindNative: false,
+        nativeWindow: bareNative,
+      );
       final bareService = buildService(); // windowService: null (测试退路)
       addTearDown(bareService.dispose);
+      // bareWindow 在位但未注入——陷阱 R5 未绑定语义观察：supported 门恒
+      // false（真实现未绑定保守真值），佐证「不走任何桥」的装配前提。
+      expect(bareWindow.isContentProtectionSupported, isFalse);
 
       await bareService.initialize();
 
@@ -265,7 +302,7 @@ void main() {
       expect(bareService.contentProtection.value, isTrue); // 请求态照常
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('settingsContentProtection'), isTrue); // 照常落盘
-      expect(bareWindow.contentProtectionCallCount, 0); // 无桥调用
+      expect(bareNative.contentProtectionCallCount, 0); // 无桥调用
       expect(bareService.contentProtectionOutcome.value, isNull); // 不宣称
     });
 
