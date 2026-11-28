@@ -1,21 +1,40 @@
-import 'package:desktop_drop/desktop_drop.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/tokens.dart';
 import '../../kernel/services/path_validator.dart';
 import '../../l10n/app_localizations.dart';
 
-/// 文件拖放处理器 — 使用 desktop_drop 0.9 类型化 API 接收 OS 级文件拖拽
+/// 纯 Dart 拖放事件源抽象 — DropHandler 的注入面（零原生形状）。
 ///
-/// Flutter 原生 DragTarget 不支持 OS 级文件拖放，desktop_drop 经平台通道
-/// 监听窗口级 Drop 事件。0.9 起拖入内容为类型化 [DropItem]（密封类：
-/// file / string / directory），本地播放器只消费携带真实文件系统路径的条目。
+/// 语义三态：enter（拖入悬停）/ exit（拖离）/ dropped（落下，携带原始路径列表）。
+/// 启停生命周期：[start] 注册底层监听（幂等），[stop] 解除（幂等）；实现自管
+/// 原生资源，事件必须投递回注册 isolate（UI isolate，setState 安全）。
 ///
-/// 【标注】不启用 nativeapi 自带的 drop_target.dart：2026-11-22 实验失败，
-/// 根因待定位——初判"缺 StartEventListening 导出"已被源码核验推翻
-/// （EventEmitter::AddListenerEntry 惰性激活，证据链见 pubspec.yaml
-/// nativeapi 条目注释）；候选机制为 RegisterDragDrop 单 HWND 冲突 /
-/// OLE 初始化失败 / 包装窗口句柄无效。插桩复现定位后可重启双后端实验。
+/// 生产实现：`lib/features/player/drop_target_adapters.dart`（nativeapi
+/// DropTarget 适配器）；测试假体：FakeDropEventSource（widget 测试零 FFI）。
+/// 注入链：PlayerFeature → PlayerScreen → DropHandler（组合根构造，UI 侧透传）。
+abstract interface class DropEventSource {
+  /// 开始监听底层拖放事件（幂等——重复调用零副作用）。
+  void start({
+    required void Function() onEnter,
+    required void Function() onExit,
+    required void Function(List<String> filePaths) onDropped,
+  });
+
+  /// 停止监听并释放底层资源（幂等——未 start 或已 stop 时零副作用）。
+  void stop();
+}
+
+/// 文件拖放处理器 — 接收 OS 级文件拖拽（nativeapi DropTarget 后端，D-01 切换）
+///
+/// Flutter 原生 DragTarget 不支持 OS 级文件拖放；桌面拖放后端自 2026-11-28
+/// 依赖块起为 nativeapi DropTarget（desktop_drop 注释化移除，cross_file 互斥
+/// 消除）。本组件只消费纯 Dart [DropEventSource] 事件：后端适配（nativeapi
+/// 类型转换、原生路径提取）住在 drop_target_adapters.dart，UI 侧零原生形状。
+///
+/// 事件管道：enter/exit 驱动悬停态；dropped 携带的原始路径列表经
+/// [PathValidator.validate] 白名单过滤（单一校验门不变）后才回调
+/// [onFilesDropped]——非白名单文件不入播、无错误噪音（S-W28）。
 class DropHandler extends StatefulWidget {
   /// The widget subtree wrapped with drop detection.
   final Widget child;
@@ -31,11 +50,19 @@ class DropHandler extends StatefulWidget {
   /// 由子组件（如 EmptyState）自行处理拖拽视觉反馈。
   final void Function(bool hovering)? onHoverChanged;
 
+  /// 可空拖放事件源注入 — null = 惰性不监听（零 FFI）。
+  ///
+  /// widget 测试默认省略（测试经 FakeDropEventSource 驱动事件）；生产由组合根
+  /// 传入（PlayerFeature 构造 NativeapiDropEventSource）。源实例（identity）
+  /// 替换时旧源停听、新源重启（[DropEventSource] 幂等语义保证安全）。
+  final DropEventSource? dropSource;
+
   const DropHandler({
     super.key,
     required this.child,
     required this.onFilesDropped,
     this.onHoverChanged,
+    this.dropSource,
   });
 
   @override
@@ -45,21 +72,48 @@ class DropHandler extends StatefulWidget {
 class _DropHandlerState extends State<DropHandler> {
   bool _hovering = false;
 
-  /// 从类型化 drop items 提取本地文件系统路径
-  ///
-  /// 0.9 起 [DropItem] 不再继承 XFile：常规文件条目经 [DropFileItem.fromPath]
-  /// 构造（localPath 非空）；provider/虚拟文件（[DropFileItem.file] 有引用但
-  /// 无落地路径）localPath 为 null，本地播放器无法播放，直接丢弃。目录条目
-  /// 同样取 localPath 透传，最终是否可播由 PathValidator 扩展名白名单裁决，
-  /// 与 0.8.x 行为一致。
-  static List<String> _extractLocalPaths(List<DropItem> items) => [
-    for (final item in items)
-      switch (item) {
-        DropFileItem(:final localPath) => localPath,
-        DropDirectoryItem(:final localPath) => localPath,
-        DropStringItem() => null,
-      },
-  ].whereType<String>().toList();
+  @override
+  void initState() {
+    super.initState();
+    _startListening(widget.dropSource);
+  }
+
+  @override
+  void didUpdateWidget(DropHandler oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 事件源替换（identity 变化）→ 旧源停听、新源重启；悬停态复位——
+    // 旧源的悬停断言对新源无意义，新源从静默态起步。
+    if (!identical(oldWidget.dropSource, widget.dropSource)) {
+      oldWidget.dropSource?.stop();
+      if (_hovering) _setHovering(false);
+      _startListening(widget.dropSource);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.dropSource?.stop();
+    super.dispose();
+  }
+
+  /// 向事件源注册三态回调（null 源 = 惰性不监听，零 FFI）。
+  void _startListening(DropEventSource? source) {
+    source?.start(
+      onEnter: () => _setHovering(true),
+      onExit: () => _setHovering(false),
+      onDropped: _handleDropped,
+    );
+  }
+
+  /// dropped 事件管道 — drop 后手动同步 hover（后端不保证先发 exit），再经
+  /// PathValidator 过滤：validate() 返回 null 表示通过，非 null 表示错误原因。
+  void _handleDropped(List<String> rawPaths) {
+    _setHovering(false);
+    final paths = rawPaths
+        .where((p) => PathValidator.validate(p) == null)
+        .toList();
+    if (paths.isNotEmpty) widget.onFilesDropped(paths);
+  }
 
   void _setHovering(bool hovering) {
     setState(() => _hovering = hovering);
@@ -68,64 +122,48 @@ class _DropHandlerState extends State<DropHandler> {
 
   @override
   Widget build(BuildContext context) {
-    return DropTarget(
-      // 只接受文件/目录；文本拖放（string kind）不响应，与 0.8.x 行为一致
-      acceptedKinds: const {DropItemKind.file, DropItemKind.directory},
-      onEnter: (_) => _setHovering(true),
-      onLeave: () => _setHovering(false),
-      onDrop: (details) {
-        // 插件在 drop 后只清自身 hover 状态，本地 hover 需手动同步
-        _setHovering(false);
-        // PathValidator 过滤逻辑：路径长度检查、空字节检查、合法字符验证
-        // validate() 返回 null 表示通过，非 null 表示错误原因
-        final paths = _extractLocalPaths(
-          details.items,
-        ).where((p) => PathValidator.validate(p) == null).toList();
-        if (paths.isNotEmpty) widget.onFilesDropped(paths);
-      },
-      child: Stack(
-        children: [
-          widget.child,
-          // 有 onHoverChanged 时不显示 overlay（子组件自行处理）
-          if (_hovering && widget.onHoverChanged == null)
-            Positioned.fill(
-              child: Container(
-                margin: const EdgeInsets.all(Tokens.spMd),
-                decoration: BoxDecoration(
-                  color: Tokens.bgGlass,
-                  borderRadius: BorderRadius.circular(Tokens.radiusLarge),
-                  border: Border.all(
-                    color: Tokens.accent.withValues(
-                      alpha: Tokens.dropHintBorderAlpha,
-                    ),
-                    width: Tokens.dropHintBorderWidth,
+    return Stack(
+      children: [
+        widget.child,
+        // 有 onHoverChanged 时不显示 overlay（子组件自行处理）
+        if (_hovering && widget.onHoverChanged == null)
+          Positioned.fill(
+            child: Container(
+              margin: const EdgeInsets.all(Tokens.spMd),
+              decoration: BoxDecoration(
+                color: Tokens.bgGlass,
+                borderRadius: BorderRadius.circular(Tokens.radiusLarge),
+                border: Border.all(
+                  color: Tokens.accent.withValues(
+                    alpha: Tokens.dropHintBorderAlpha,
                   ),
+                  width: Tokens.dropHintBorderWidth,
                 ),
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.file_download_outlined,
-                        size: Tokens.dropHintIconSize,
-                        color: Tokens.accent,
+              ),
+              child: Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.file_download_outlined,
+                      size: Tokens.dropHintIconSize,
+                      color: Tokens.accent,
+                    ),
+                    const SizedBox(height: Tokens.spMd),
+                    Text(
+                      AppLocalizations.of(context).dragHint,
+                      style: const TextStyle(
+                        color: Tokens.textPrimary,
+                        fontSize: Tokens.fontBody,
+                        fontWeight: Tokens.weightMedium,
                       ),
-                      const SizedBox(height: Tokens.spMd),
-                      Text(
-                        AppLocalizations.of(context).dragHint,
-                        style: const TextStyle(
-                          color: Tokens.textPrimary,
-                          fontSize: Tokens.fontBody,
-                          fontWeight: Tokens.weightMedium,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }

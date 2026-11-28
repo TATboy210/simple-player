@@ -21,7 +21,10 @@ dependencies:
   # native_file_dialog_adapters.dart — Windows 优先 runner 异步 STA 对话框
   # （~350ms），兜底与其余平台用 nativeapi FileDialog（见 nativeapi 条目）。
   shared_preferences: ^2.5.6
-  desktop_drop: ^0.9.2
+  # desktop_drop: ^0.8.0  ← 2026-11-28 依赖块注释化（D-01/D-02 重开裁决：drop_target
+  # 升级为依赖冲突解法首选；desktop_drop 移除后 file_picker 13.4.1 × desktop_drop
+  # 的 cross_file 互斥自动消失。回退痕迹保留——恢复本行 + 还原 drop_handler 适配
+  # 即回 desktop_drop 后端，见 04-CONTEXT D-01 Reversibility）。
   path: ^1.9.1
   crypto: ^3.0.8
   ffi: ^2.2.0
@@ -33,16 +36,17 @@ dependencies:
   # Windows 由 runner 异步 STA 对话框加速，见 features/player/
   # native_file_dialog_adapters.dart）。
   #
-  # 【drop_target.dart 暂时禁用 — 2026-11-22 实验失败，根因待定位】
-  # 初判"0.6.1 C ABI 缺 StartEventListening 导出致永不激活"已被源码核验
-  # 推翻：EventEmitter::AddListenerEntry 在首个监听器加入时经
-  # UpdateListeningState(true) 惰性激活（foundation/event_emitter.h），
-  # 无需显式 start 导出。真实失败机制未定位，候选：RegisterDragDrop
-  # 每 HWND 单一 IDropTarget 冲突（desktop_drop 先占）/ OleInitialize
-  # 失败 / 包装窗口 GetNativeObject 为 null——向上游提 issue 前需一次
-  # 插桩复现（详见 .planning/research/STACK.md §0）。桌面拖放维持
-  # desktop_drop 0.9。恢复条件：插桩定位 + 上游协作修复。
+  # 【drop_target.dart 激活 — 2026-11-28 依赖块切换（D-01/D-02 重开裁决）】
+  # 史实：2026-11-22 实验失败禁用（根因三候选：RegisterDragDrop 每 HWND 单一
+  # IDropTarget 冲突 / OleInitialize 失败 / 包装窗口 GetNativeObject 为 null；
+  # 详见 .planning/research/STACK.md §0）→ 2026-11-27 Out of Scope 排除 →
+  # 2026-11-28 重开（新事实：file_picker 13.4.1 × desktop_drop 的 cross_file
+  # 互斥使 drop_target 升级为依赖冲突解法首选——移除 desktop_drop 一举两得）。
+  # 单变量隔离：desktop_drop 移除后 RegisterDragDrop 冲突候选天然排除，
+  # 失败候选收敛为 OleInitialize 失败 / 包装窗口 GetNativeObject 为 null
+  # 两候选。实机验证收口归 04-01 Task 3（D-03 失败分支 = 回退 + 三包对比取证）。
   nativeapi: ^0.6.2
+  file_picker: ^13.4.1
   # SVG 渲染（关于页社交 logo：X/爱发电/Patreon/GitHub）
   flutter_svg: ^2.3.2
   # 视频缩略图（v0.0.5 Windows 槽位 — Media Foundation 解帧 + WIC 编码）
@@ -63,9 +67,6 @@ dev_dependencies:
   msix: ^3.18.0
   fake_async: ^1.3.3
   lints: ^6.1.0
-  # desktop_drop 0.9 测试态注册 CrossFilePlatform（生产由 plugin registrant
-  # 经 dartPluginClass 自动注册，仅 widget 测试需要显式调用）
-  cross_file_io: ^1.0.0
 
 flutter:
   generate: true
