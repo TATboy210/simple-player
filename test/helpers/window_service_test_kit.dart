@@ -1,6 +1,6 @@
 /// makeTestWindowService() 测试基建（R4 笔 1，REFA-02）— 真实 [WindowService] +
 /// [FakeNativeWindow] 端口假体的标准装配缝，从零新建（04-FAKE-INVENTORY §1：
-/// test/helpers/ 下无现成等价物）。取代 FakeWindowService（D-07/D-08：1 实现
+/// test/helpers/ 下无现成等价物）。取代旧测试假体（D-07/D-08：1 实现
 /// 1 fake 的接口是纯同步债——测试假体不再与接口同步演化）。
 ///
 /// 观察面 = FakeNativeWindow.calls/状态位（经 [makeTestWindowService.nativeWindow]

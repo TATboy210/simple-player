@@ -4,7 +4,7 @@ import '../../kernel/window_bridge/window_bridge.dart';
 
 /// frameless 窗口的边缘 resize 热区（不可见交互层，CONTRACT.md D7）。
 ///
-/// 仅 [WindowBridge.needsResizeHotZones] 为真时挂载（Linux frameless 无
+/// 仅 [WindowService.needsResizeHotZones] 为真时挂载（Linux frameless 无
 /// 系统 resize 边缘）；Windows（sizing frame 保留）/macOS（hidden 保留
 /// frame）有系统边缘，本组件不上树。
 ///
@@ -15,7 +15,7 @@ import '../../kernel/window_bridge/window_bridge.dart';
 class ResizeHotZones extends StatelessWidget {
   const ResizeHotZones({required this.windowService, super.key});
 
-  final WindowBridge windowService;
+  final WindowService windowService;
 
   /// 边带宽 — 交互命中区常量（非视觉 token）。
   static const double edgeWidth = 6;
@@ -31,11 +31,14 @@ class ResizeHotZones extends StatelessWidget {
       children: <Widget>[
         // 先边带后四角 — Stack 命中测试自上而下，角块覆盖边带端点。
         for (final edge in _edges)
-          _positioned(edge, Listener(
-            behavior: HitTestBehavior.opaque,
-            onPointerDown: (_) => windowService.startResizing(edge),
-            child: const SizedBox.expand(),
-          )),
+          _positioned(
+            edge,
+            Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: (_) => windowService.startResizing(edge),
+              child: const SizedBox.expand(),
+            ),
+          ),
       ],
     );
   }
@@ -44,32 +47,59 @@ class ResizeHotZones extends StatelessWidget {
   static Positioned _positioned(WindowResizeEdge edge, Widget child) {
     return switch (edge) {
       WindowResizeEdge.topLeft => Positioned(
-        left: 0, top: 0, width: cornerSize, height: cornerSize, child: child,
+        left: 0,
+        top: 0,
+        width: cornerSize,
+        height: cornerSize,
+        child: child,
       ),
       WindowResizeEdge.top => Positioned(
-        left: cornerSize, right: cornerSize, top: 0, height: edgeWidth,
+        left: cornerSize,
+        right: cornerSize,
+        top: 0,
+        height: edgeWidth,
         child: child,
       ),
       WindowResizeEdge.topRight => Positioned(
-        right: 0, top: 0, width: cornerSize, height: cornerSize, child: child,
+        right: 0,
+        top: 0,
+        width: cornerSize,
+        height: cornerSize,
+        child: child,
       ),
       WindowResizeEdge.left => Positioned(
-        left: 0, top: cornerSize, bottom: cornerSize, width: edgeWidth,
+        left: 0,
+        top: cornerSize,
+        bottom: cornerSize,
+        width: edgeWidth,
         child: child,
       ),
       WindowResizeEdge.right => Positioned(
-        right: 0, top: cornerSize, bottom: cornerSize, width: edgeWidth,
+        right: 0,
+        top: cornerSize,
+        bottom: cornerSize,
+        width: edgeWidth,
         child: child,
       ),
       WindowResizeEdge.bottomLeft => Positioned(
-        left: 0, bottom: 0, width: cornerSize, height: cornerSize, child: child,
+        left: 0,
+        bottom: 0,
+        width: cornerSize,
+        height: cornerSize,
+        child: child,
       ),
       WindowResizeEdge.bottom => Positioned(
-        left: cornerSize, right: cornerSize, bottom: 0, height: edgeWidth,
+        left: cornerSize,
+        right: cornerSize,
+        bottom: 0,
+        height: edgeWidth,
         child: child,
       ),
       WindowResizeEdge.bottomRight => Positioned(
-        right: 0, bottom: 0, width: cornerSize, height: cornerSize,
+        right: 0,
+        bottom: 0,
+        width: cornerSize,
+        height: cornerSize,
         child: child,
       ),
     };

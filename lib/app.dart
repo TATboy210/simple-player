@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart' as mui;
 import 'features/player/player_feature.dart';
 import 'kernel/diagnostics/startup_timeline.dart';
 import 'kernel/window_bridge/service/window_service.dart';
+import 'kernel/window_bridge/window_mode.dart';
 import 'l10n/app_localizations.dart';
 import 'ui/dialogs/settings/error_feedback_settings.dart';
 import 'ui/player/error_card_host.dart';
@@ -23,7 +24,7 @@ class App extends StatelessWidget {
   /// 启动计时器 — 由 [PlayerFeature] 在服务初始化完成后输出 Timeline 日志。
   final StartupTimeline startupTimeline;
 
-  final WindowBridge windowService;
+  final WindowService windowService;
 
   /// 窗口初始化失败信息 — 非 null 时以文字态呈现，不阻断 App 构建。
   final String? windowInitError;

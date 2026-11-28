@@ -16,7 +16,7 @@ import '../theme/tokens.dart';
 // 保守保留 StatefulWidget (转换风险 > 风格收益).
 // ignore: avoid-unnecessary-stateful-widgets
 class CustomTitleBar extends StatefulWidget {
-  final WindowBridge windowService;
+  final WindowService windowService;
 
   const CustomTitleBar({super.key, required this.windowService});
 
@@ -45,7 +45,7 @@ class _CustomTitleBarState extends State<CustomTitleBar> {
 
 /// 标题栏的可重绘内容：左侧标题/拖动区与右侧窗口控制组。
 class _TitleBarContent extends StatelessWidget {
-  final WindowBridge windowService;
+  final WindowService windowService;
 
   const _TitleBarContent({required this.windowService});
 
@@ -123,7 +123,7 @@ class _TitleBarAnimatedShell extends StatelessWidget {
 /// 用 GestureDetector，不要用 Listener(onPointerDown)：
 /// startDragging 的 WM_NCLBUTTONDOWN 会吞掉 up，破坏双击检测。
 class _TitleBarDragArea extends StatelessWidget {
-  final WindowBridge windowService;
+  final WindowService windowService;
 
   const _TitleBarDragArea({required this.windowService});
 
@@ -166,7 +166,7 @@ class _TitleBarTitle extends StatelessWidget {
 
 /// 标题栏右侧控制组，按置顶、最小化、最大化/还原、关闭排列。
 class _TitleBarWindowControls extends StatelessWidget {
-  final WindowBridge windowService;
+  final WindowService windowService;
   final bool showPin;
 
   const _TitleBarWindowControls({

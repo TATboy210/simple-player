@@ -10,7 +10,8 @@ import '../platform/close_notifier_bridge.dart';
 import '../platform/platform_profile.dart';
 import '../port/native_window.dart';
 import '../port/nativeapi_window.dart';
-import '../window_bridge.dart';
+import '../port/window_resize_edge.dart';
+import '../window_mode.dart';
 import 'close_sequence.dart';
 import 'geometry_restore.dart';
 import 'mode_controller.dart';
@@ -18,8 +19,6 @@ import 'normal_bounds_tracker.dart';
 import 'persist_queue.dart';
 import 'resize_session.dart';
 import '../../models/window_geometry.dart';
-
-export '../window_bridge.dart';
 
 /// 窗口服务 — 门面组合根，行为规格见 ../CONTRACT.md（十条契约）。
 ///
@@ -32,7 +31,7 @@ export '../window_bridge.dart';
 /// [ResizeSession]（契约 3）、[ModeController]（契约 4）、[GeometryRestore]
 /// （契约 5/10）、[PersistQueue]（契约 8）、[CloseSequence]（契约 7）、
 /// [NormalBoundsTracker]（契约 9）。
-class WindowService implements WindowBridge {
+class WindowService {
   /// 创建窗口服务。[bindWindow]/[exitOnClose]/[installCloseNotifier] 为测试
   /// seam：生产分别绑定 [NativeapiWindow.bind]、dart:io exit、
   /// [CloseNotifierBridge.install]。[profile] 缺省生产探测。
@@ -66,10 +65,8 @@ class WindowService implements WindowBridge {
   /// 平台画像 — 诊断/测试观察位（UI 经 [needsResizeHotZones] 消费门控）。
   WindowPlatformProfile get platformProfile => _profile;
 
-  @override
   bool get needsResizeHotZones => _profile.needsResizeHotZones;
 
-  @override
   bool get isContentProtectionSupported =>
       // 走端口成员即可，可答不抛：未绑定（降级模式）下 _native 为 null，
       // 保守 false 是安全真值（UI 隐藏整行；降级态本就无窗口可保护）。
@@ -77,7 +74,6 @@ class WindowService implements WindowBridge {
       // nativeapi 形状，import 门合规。
       _native?.isContentProtectionSupported ?? false;
 
-  @override
   Future<ContentProtectionOutcome> setContentProtection(bool value) async {
     // 形状对齐 setAlwaysOnTop，但刻意不要它的三连早退静默——保护命令的
     // 未绑定必须可见：按弱真相 failed 如实上报，绝不静默 no-op、绝不冒充
@@ -114,13 +110,9 @@ class WindowService implements WindowBridge {
     },
   );
 
-  @override
   final ValueNotifier<WindowMode> mode = ValueNotifier(WindowMode.windowed);
-  @override
   final ValueNotifier<bool> isResizing = ValueNotifier(false);
-  @override
   final ValueNotifier<int> resizeSessionId = ValueNotifier(0);
-  @override
   final ValueNotifier<bool> isAlwaysOnTop = ValueNotifier(false);
 
   late final ResizeSession _session = ResizeSession(
@@ -260,15 +252,13 @@ class WindowService implements WindowBridge {
     if (!mode.value.isFullscreen) _persistQueue.schedule();
   }
 
-  // --- 模式切换 / 置顶 / 最小化 / 拖动（WindowBridge 转发） ---
+  // --- 模式切换 / 置顶 / 最小化 / 拖动（端口命令转发） ---
 
-  @override
   Future<void> setMode(WindowMode target) async {
     if (_disposed) return;
     await _modeController.setMode(target);
   }
 
-  @override
   Future<void> setAlwaysOnTop(bool value) async {
     final window = _native;
     if (_disposed || window == null || value == isAlwaysOnTop.value) return;
@@ -277,31 +267,26 @@ class WindowService implements WindowBridge {
     _persistQueue.schedule();
   }
 
-  @override
   Future<void> minimize() async {
     if (_disposed) return;
     _native?.minimize();
   }
 
-  @override
   Future<void> startDragging() async {
     // 降级模式（init 失败）下窗口未绑定 — 手势回调静默无效，不抛。
     if (!_disposed) _native?.startDragging();
   }
 
-  @override
   void startResizing(WindowResizeEdge edge) {
     if (!_disposed) _native?.startResizing(edge);
   }
 
-  @override
   void titleBarDoubleClick() {
     if (!_disposed) _native?.performTitleBarDoubleClick();
   }
 
   // --- 关窗时序（hide-first，契约 7） ---
 
-  @override
   Future<void> close() async {
     if (_disposed) return;
     await _beginClose();
@@ -313,7 +298,6 @@ class WindowService implements WindowBridge {
     return _closeSequence.begin();
   }
 
-  @override
   void Function() addClosingListener(Future<void> Function() listener) {
     _closingListeners.add(listener);
     // 移除函数幂等 — remove 对不存在元素是 no-op，重复调用安全。
@@ -329,6 +313,16 @@ class WindowService implements WindowBridge {
   /// 关窗序列的执行体 — 测试等待关窗完成用。
   @visibleForTesting
   Future<void>? get closeOperation => _closeSequence.operation;
+
+  /// 关窗监听注册表快照 — 测试观察位（R4 陷阱 R3：注册表私有无观察位时
+  /// DI 接线类断言失据；照 pendingPersist/closeOperation 先例形态补最小
+  /// 观察面）。只读副本（按注册序）：长度 = 注册计数；调用元素 = 按序手动
+  /// 触发（模拟关窗序列第 3 步）；dispose 后长度归零 = 幂等移除证据。
+  /// 不改变注册表语义——注册/触发/移除仍走生产路径（[addClosingListener] /
+  /// [CloseSequence] / 返回的移除函数）。
+  @visibleForTesting
+  List<Future<void> Function()> get closingListeners =>
+      List.of(_closingListeners);
 
   // --- 释放 ---
 

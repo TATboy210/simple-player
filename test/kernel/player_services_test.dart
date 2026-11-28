@@ -11,9 +11,10 @@ import 'package:simple_player_flutter/kernel/diagnostics/error_reporter.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
 import 'package:simple_player_flutter/kernel/engine/models/audio_track_info.dart';
 import 'package:simple_player_flutter/kernel/player_services.dart';
+import 'package:simple_player_flutter/kernel/window_bridge/service/window_service.dart';
 
 import '../helpers/fake_engine.dart';
-import '../helpers/fake_window_service.dart';
+import '../helpers/window_service_test_kit.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -27,7 +28,7 @@ void main() {
     group('construction', () {
       test('windowService is assigned from constructor', () {
         // Arrange
-        final windowService = FakeWindowService();
+        final windowService = makeTestWindowService();
         final services = PlayerServices(windowService: windowService);
 
         // Assert
@@ -41,7 +42,7 @@ void main() {
         'dispose before init is safe and does not dispose borrowed window',
         () {
           // Arrange
-          final windowService = FakeWindowService();
+          final windowService = makeTestWindowService();
           final services = PlayerServices(windowService: windowService);
 
           // Act and assert
@@ -55,7 +56,7 @@ void main() {
         'owns one bridge and detaches it before fake engine disposal',
         () async {
           // Arrange
-          final windowService = FakeWindowService();
+          final windowService = makeTestWindowService();
           final engine = FakeEngine();
           final reporter = _reporter();
           final services = PlayerServices(
@@ -87,13 +88,13 @@ void main() {
       // 偏好恢复在生产里是空操作. 以 FakeEngine (不依赖 libmpv) 证明接线后
       // 两条链路真实生效.
       late Directory mediaDir;
-      late FakeWindowService windowService;
+      late WindowService windowService;
       late FakeEngine engine;
       late PlayerServices services;
 
       setUp(() async {
         mediaDir = await Directory.systemTemp.createTemp('ps_wiring_');
-        windowService = FakeWindowService();
+        windowService = makeTestWindowService();
         engine = FakeEngine();
         services = PlayerServices(
           windowService: windowService,
@@ -152,7 +153,7 @@ void main() {
 
     group('closing listener wiring (v0.0.6.2)', () {
       test('init 注册 flushForExit 到关窗链; 触发即落盘不抛', () async {
-        final windowService = FakeWindowService();
+        final windowService = makeTestWindowService();
         final services = PlayerServices(
           windowService: windowService,
           testingDependencies: PlayerServicesDependencies(
@@ -162,7 +163,9 @@ void main() {
         );
         await services.init();
 
-        // init 后关窗链上恰好一个监听 (flushForExit).
+        // init 后关窗链上恰好一个监听 (flushForExit) — 注册表观察位快照
+        // （R4 陷阱 R3 承接：真实现注册表私有，经 @visibleForTesting
+        // closingListeners 观察位断言，行为语义与旧假体等价）。
         expect(windowService.closingListeners, hasLength(1));
 
         // 触发监听 = 关窗链第 2.5 步 — 完成即落盘, 不抛.
@@ -173,7 +176,7 @@ void main() {
       });
 
       test('dispose 先摘除关窗监听再销毁 coordinator', () async {
-        final windowService = FakeWindowService();
+        final windowService = makeTestWindowService();
         final services = PlayerServices(
           windowService: windowService,
           testingDependencies: PlayerServicesDependencies(
@@ -186,8 +189,9 @@ void main() {
 
         services.dispose();
 
-        // 摘除被调用; 再次手动触发监听 → coordinator 已销毁 → no-op 不抛.
-        expect(windowService.removeClosingListenerCallCount, 1);
+        // 摘除被调用且注册表归零（removeClosingListenerCallCount 计数面 →
+        // 长度 1→0 转移等价承接）；再次手动触发监听 → coordinator 已销毁
+        // → no-op 不抛.
         expect(windowService.closingListeners, isEmpty);
         await expectLater(listener(), completes);
         windowService.dispose();

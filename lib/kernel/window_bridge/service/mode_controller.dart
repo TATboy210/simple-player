@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../port/native_window.dart';
-import '../window_bridge.dart';
+import '../window_mode.dart';
 
 /// 窗口模式控制（契约 4）— 意图先落 + 几何边沿现查校准。
 ///
@@ -23,7 +23,7 @@ class ModeController {
   /// NormalBoundsTracker 同拍；契约 4 与契约 9 各自独立冷却，互不共享。
   final Duration calibrationCooldown;
 
-  /// 模式单一数据源（UI 经 WindowBridge.mode 消费）。
+  /// 模式单一数据源（UI 经 WindowService.mode 消费）。
   final ValueNotifier<WindowMode> mode;
 
   /// 取当前绑定的原生窗口（未绑定为 null）。
