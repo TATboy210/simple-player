@@ -65,13 +65,6 @@ class PlayerScreen extends StatefulWidget {
   /// 拖拽悬停状态回调，转发给 [DropHandler] 驱动空状态视觉反馈。
   final void Function(bool hovering)? onDragHoverChanged;
 
-  /// 可空拖放事件源 — 透传给 [DropHandler]（null = 惰性不监听，零 FFI）。
-  ///
-  /// 生产由 PlayerFeature 构造传入；widget 测试省略（FakeDropEventSource 走
-  /// DropHandler 直测）。源 identity 替换触发视频子树重建（见
-  /// [_videoContentDepsMatch]）。
-  final DropEventSource? dropSource;
-
   /// 测试可注入字幕选择器，避免 widget test 依赖原生 FilePicker 平台通道。
   ///
   /// `null` 表示用户取消选择；生产路径省略时由 [_pickSubtitlePath] 打开系统选择器。
@@ -98,7 +91,6 @@ class PlayerScreen extends StatefulWidget {
     this.onOpenFile,
     this.onFilesDropped,
     this.onDragHoverChanged,
-    this.dropSource,
     this.pickSubtitlePath,
     this.emptyState,
     this.debugOnBuild,
@@ -289,7 +281,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
     return oldWidget.windowService == widget.windowService &&
         oldWidget.onFilesDropped == widget.onFilesDropped &&
         oldWidget.onDragHoverChanged == widget.onDragHoverChanged &&
-        oldWidget.dropSource == widget.dropSource &&
         oldWidget.mpvKitEngine == widget.mpvKitEngine &&
         oldWidget.videoSurfaceBuilder == widget.videoSurfaceBuilder &&
         oldWidget.testVideoControls == widget.testVideoControls;
@@ -412,7 +403,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
           child: DropHandler(
             onFilesDropped: onFilesDropped,
             onHoverChanged: onHoverChanged,
-            dropSource: widget.dropSource,
             child: Stack(
               fit: StackFit.expand,
               children: [

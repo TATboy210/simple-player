@@ -30,7 +30,6 @@ import '../../ui/theme/tokens.dart';
 import '../../ui/dialogs/settings/settings_panel.dart';
 import '../../ui/player/player_screen.dart';
 import '../../ui/shared/empty_state.dart';
-import 'drop_target_adapters.dart';
 import 'file_picker_coordinator.dart';
 import 'native_file_dialog_adapters.dart';
 
@@ -67,13 +66,6 @@ class _PlayerFeatureState extends State<PlayerFeature> {
 
   /// 单开系统文件选择器会话及其 attention 协调器。
   late final FilePickerCoordinator _filePickerCoordinator;
-
-  /// 桌面拖放事件源 — nativeapi DropTarget 适配器（D-01 依赖块切换）。
-  ///
-  /// 组合根（本 State）持有并经 PlayerScreen 透传给 DropHandler；dispose 与
-  /// 服务容器同生命周期收口。惰性创建：原生 DropTarget 资源在 DropHandler
-  /// 挂载（start）时才分配，创建失败降级为无拖放（不崩溃）。
-  late final NativeapiDropEventSource _dropSource = NativeapiDropEventSource();
 
   /// 设置面板控制器 — 由组合根构造，传入 PlayerScreen 挂载覆盖层壳（D-02）
 
@@ -209,7 +201,6 @@ class _PlayerFeatureState extends State<PlayerFeature> {
   @override
   void dispose() {
     _filePickerCoordinator.dispose();
-    _dropSource.dispose();
     _services.dispose();
     _dragHovering.dispose();
     super.dispose();
@@ -282,9 +273,6 @@ class _PlayerFeatureState extends State<PlayerFeature> {
       // hover 直写 notifier（不 setState）— PlayerFeature.build 仅在
       // _ready/_error 翻转时运行，拖拽悬停零上层重建。
       onDragHoverChanged: _onDragHoverChanged,
-      // 桌面拖放事件源注入（nativeapi DropTarget 适配，D-01）— 经
-      // PlayerScreen 透传给 DropHandler；null 语义留给测试（零 FFI）。
-      dropSource: _dropSource,
       emptyState: _emptyState,
     );
   }
