@@ -35,13 +35,11 @@ export '../window_bridge.dart';
 class WindowService implements WindowBridge {
   /// 创建窗口服务。[bindWindow]/[exitOnClose]/[installCloseNotifier] 为测试
   /// seam：生产分别绑定 [NativeapiWindow.bind]、dart:io exit、
-  /// [CloseNotifierBridge.install]。[profile] 缺省生产探测；[dropDwmFrame]
-  /// 为向后兼容 seam，显式传入时覆盖 profile 的同名判定。
+  /// [CloseNotifierBridge.install]。[profile] 缺省生产探测。
   WindowService({
     WindowPersistence? persistence,
     NativeWindow Function()? bindWindow,
     void Function(int code)? exitOnClose,
-    bool? dropDwmFrame,
     WindowPlatformProfile? profile,
     bool Function(void Function() onHostClose)? installCloseNotifier,
   }) : _persistence = persistence ?? WindowPersistence(),
@@ -49,21 +47,7 @@ class WindowService implements WindowBridge {
            installCloseNotifier ?? CloseNotifierBridge.install,
        _bindWindow = bindWindow ?? NativeapiWindow.bind,
        _exitOnClose = exitOnClose ?? exit,
-       _profile = _resolveProfile(profile, dropDwmFrame);
-
-  /// seam 合并：显式 dropDwmFrame 覆盖探测值，其余沿用 profile。
-  static WindowPlatformProfile _resolveProfile(
-    WindowPlatformProfile? profile,
-    bool? dropDwmFrame,
-  ) {
-    final base = profile ?? WindowPlatformProfile.detect();
-    if (dropDwmFrame == null) return base;
-    return WindowPlatformProfile(
-      dropDwmFrame: dropDwmFrame,
-      supportsWindowPositioning: base.supportsWindowPositioning,
-      needsResizeHotZones: base.needsResizeHotZones,
-    );
-  }
+       _profile = profile ?? WindowPlatformProfile.detect();
 
   final WindowPersistence _persistence;
   final NativeWindow Function() _bindWindow;
