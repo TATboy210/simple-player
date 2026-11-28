@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../../features/player/native_file_dialog_adapters.dart';
-import '../../kernel/window_bridge/service/window_service.dart';
+import '../../kernel/window_bridge/window_bridge.dart';
 import 'panel_workspace_controller.dart';
 import 'player_actions.dart';
 import 'player_screen.dart';

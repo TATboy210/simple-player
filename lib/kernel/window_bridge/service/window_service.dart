@@ -10,7 +10,6 @@ import '../platform/close_notifier_bridge.dart';
 import '../platform/platform_profile.dart';
 import '../port/native_window.dart';
 import '../port/nativeapi_window.dart';
-import '../port/window_resize_edge.dart';
 import '../window_bridge.dart';
 import 'close_sequence.dart';
 import 'geometry_restore.dart';

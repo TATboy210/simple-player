@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
 
-import '../../kernel/window_bridge/port/window_resize_edge.dart';
 import '../../kernel/window_bridge/window_bridge.dart';
 
 /// frameless 窗口的边缘 resize 热区（不可见交互层，CONTRACT.md D7）。

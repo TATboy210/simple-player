@@ -1,7 +1,5 @@
 import 'package:flutter/foundation.dart';
 
-import 'package:simple_player_flutter/kernel/window_bridge/port/native_window.dart';
-import 'package:simple_player_flutter/kernel/window_bridge/port/window_resize_edge.dart';
 import 'package:simple_player_flutter/kernel/window_bridge/service/window_service.dart';
 
 /// 测试替身 — 实现 WindowBridge 接口，无 nativeapi 依赖。

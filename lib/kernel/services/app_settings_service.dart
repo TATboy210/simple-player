@@ -21,7 +21,6 @@ import '../../features/player/models/video_processing_state.dart';
 import '../diagnostics/kernel_logger.dart';
 import '../engine/engine_state.dart';
 import '../persistence/settings_store.dart';
-import '../window_bridge/port/native_window.dart';
 import '../window_bridge/window_bridge.dart';
 import 'video_processing_service.dart';
 

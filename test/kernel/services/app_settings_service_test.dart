@@ -10,7 +10,6 @@ import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
 import 'package:simple_player_flutter/kernel/persistence/settings_store.dart';
 import 'package:simple_player_flutter/kernel/services/app_settings_service.dart';
 import 'package:simple_player_flutter/kernel/services/video_processing_service.dart';
-import 'package:simple_player_flutter/kernel/window_bridge/port/native_window.dart';
 import 'package:simple_player_flutter/kernel/window_bridge/window_bridge.dart';
 
 import '../../helpers/fake_engine.dart';
