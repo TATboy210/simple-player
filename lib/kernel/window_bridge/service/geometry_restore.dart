@@ -3,7 +3,7 @@ import 'dart:ui';
 import '../../diagnostics/kernel_logger.dart';
 import '../../persistence/window_persistence.dart';
 import '../port/native_window.dart';
-import 'window_geometry.dart';
+import '../../models/window_geometry.dart';
 
 /// 隐藏态几何恢复（契约 5/10 + Wayland 降级）。
 ///

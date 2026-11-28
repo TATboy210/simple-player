@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:ui';
 
 import '../port/native_window.dart';
-import 'window_geometry.dart';
+import '../../models/window_geometry.dart';
 
 /// 采样冷却期 — 拖拽 resize/move 时原生事件逐帧到达，窗口属性读取是同步 FFI，
 /// 不能逐事件读。冷却期内的事件只置脏，到期补一次尾沿采样。

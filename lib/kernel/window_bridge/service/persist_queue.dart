@@ -8,7 +8,7 @@ import '../../diagnostics/kernel_logger.dart';
 import '../../persistence/window_persistence.dart';
 import '../window_bridge.dart';
 import 'normal_bounds_tracker.dart';
-import 'window_geometry.dart';
+import '../../models/window_geometry.dart';
 
 /// 几何落盘串行队列（契约 8）。
 ///
