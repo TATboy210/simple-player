@@ -9,7 +9,7 @@ import 'package:simple_player_flutter/ui/shared/osd_overlay.dart';
 import 'package:simple_player_flutter/ui/theme/tokens.dart';
 
 import '../../helpers/fake_engine.dart';
-import '../../helpers/fake_window_service.dart';
+import '../../helpers/window_service_test_kit.dart';
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
 
 void main() {
@@ -26,7 +26,7 @@ void main() {
     VoidCallback? openFile,
   }) async {
     final controller = PlaybackController(engine: engine);
-    final windowService = FakeWindowService();
+    final windowService = makeTestWindowService();
     addTearDown(() {
       controller.dispose();
       windowService.dispose();
@@ -59,7 +59,7 @@ void main() {
     (tester) async {
       final engine = FakeEngine();
       final controller = PlaybackController(engine: engine);
-      final windowService = FakeWindowService();
+      final windowService = makeTestWindowService();
       var playPauseCount = 0;
       final seekBackValues = <int>[];
       final seekForwardValues = <int>[];

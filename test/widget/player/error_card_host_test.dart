@@ -19,7 +19,7 @@ import 'package:simple_player_flutter/ui/player/error_capture_snapshot.dart';
 import 'package:simple_player_flutter/ui/shared/osd_overlay.dart';
 import 'package:simple_player_flutter/ui/theme/tokens.dart';
 
-import '../../helpers/fake_window_service.dart';
+import '../../helpers/window_service_test_kit.dart';
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
 
 void main() {
@@ -75,7 +75,7 @@ void main() {
   // Task 2 的 windowInitError 存活用例。
   Widget buildApp() => App(
     startupTimeline: StartupTimeline(),
-    windowService: FakeWindowService(),
+    windowService: makeTestWindowService(),
     windowInitError: 'window init failed',
   );
 
@@ -231,7 +231,7 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
         ErrorFeedbackSettings.I.setLanguage(AppLanguage.chinese);
-        final window = FakeWindowService();
+        final window = makeTestWindowService();
         addTearDown(window.dispose);
         await tester.pumpWidget(
           App(

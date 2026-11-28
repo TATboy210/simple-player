@@ -6,7 +6,7 @@ import 'package:simple_player_flutter/ui/window/custom_title_bar.dart';
 import 'package:simple_player_flutter/ui/player/speed_button.dart';
 import 'package:simple_player_flutter/ui/dialogs/settings/about_content.dart';
 
-import '../../helpers/fake_window_service.dart';
+import '../../helpers/window_service_test_kit.dart';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_player_flutter/ui/shared/app_tooltip.dart';
@@ -65,7 +65,7 @@ void main() {
         tester.view.physicalSize = const Size(854, 480);
         addTearDown(tester.view.resetDevicePixelRatio);
         addTearDown(tester.view.resetPhysicalSize);
-        final window = FakeWindowService();
+        final window = makeTestWindowService();
         final rate = ValueNotifier(1.0);
         addTearDown(window.dispose);
         addTearDown(rate.dispose);

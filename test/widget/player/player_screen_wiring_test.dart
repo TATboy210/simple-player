@@ -23,7 +23,7 @@ import 'package:simple_player_flutter/ui/playlist/playlist_panel.dart';
 import '../../helpers/fake_engine.dart';
 import '../../helpers/fake_player_controls.dart';
 import '../../helpers/fake_video_controls.dart';
-import '../../helpers/fake_window_service.dart';
+import '../../helpers/window_service_test_kit.dart';
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
 
 void main() {
@@ -67,7 +67,7 @@ void main() {
     addTearDown(coordinator.dispose);
     final controller = PlaybackController(engine: engine);
     addTearDown(controller.dispose);
-    final windowService = FakeWindowService();
+    final windowService = makeTestWindowService();
     addTearDown(windowService.dispose);
 
     await tester.pumpWidget(
