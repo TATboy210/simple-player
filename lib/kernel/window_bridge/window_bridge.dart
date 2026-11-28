@@ -3,6 +3,11 @@ import 'package:flutter/foundation.dart';
 import 'port/native_window.dart';
 import 'port/window_resize_edge.dart';
 
+/// R1 barrel 化——UI 唯一入口的转出面（REFA-01）：边沿枚举整文件转出 +
+/// 内容保护三态枚举 show 转出（只导出枚举，端口抽象类不泄入 barrel 命名空间）。
+export 'port/window_resize_edge.dart';
+export 'port/native_window.dart' show ContentProtectionOutcome;
+
 /// 窗口模式：普通窗口、最大化或全屏。
 enum WindowMode {
   /// 普通窗口。
