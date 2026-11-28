@@ -65,6 +65,54 @@ Phase 15 阶段（契约文档尚未撰写）运行此脚本，6 个控制类接
 标签"——这是预期结果，不是失败。Plan 02 撰写契约后，此脚本成为自动化验收
 工具，替代人工逐个核对成员是否有契约。
 
+### `window_gates.sh` — GUARD-01 四门聚合审计（Phase 4, Plan 02; D-06/02-RULING §六）
+
+```bash
+bash tool/audit/window_gates.sh            # 四门聚合（默认 all，不短路，末尾汇总行）
+bash tool/audit/window_gates.sh events     # 单门①：nativeapi 事件订阅审计
+bash tool/audit/window_gates.sh platform   # 单门②：Platform.isX 白名单审计
+bash tool/audit/window_gates.sh runner     # 单门③：runner 导出符号数核对
+bash tool/audit/window_gates.sh nativeapi  # 单门④：nativeapi_usage_gate
+```
+
+stdout-only 三铁律（只读无文件写入无网络无输入面 / rg-grep 兼容层 / exit 0=pass、
+exit 1=fail 带证据行）逐条沿用 kernel_logger_gate.sh 先例；守卫有牙双牙内建
+（扫描集空先红 + 合成违规样本自检必命中，沿守卫测试 sanity/自检红先例与
+smoke_check.sh S01 模式）。白名单清单可硬编码（裁决规格），命中数必须来自实时
+扫描（D21 铁律）。
+
+四门口径一句话：
+
+1. **events** — lib/kernel/window_bridge 剥注释后匹配事件订阅调用形状黑名单 +
+   层内 import 门；黑名单正则与守卫测试 `_subscriptionShapePattern` 同口径（同一
+   正则同一判定，GUARD-02 不弱化——脚本侧只增检查不动测试断言）。
+2. **platform** — lib/ 剥注释后匹配 `Platform\.is[A-Z]`；命中文件必须全部在
+   2026-11-28 LIVE 冻结的 6 文件白名单内（白名单外新增 = 门红，新平台分支必须走
+   WindowPlatformProfile 收口）。
+3. **runner** — 04-BASELINE §4④ 冻结 6 符号逐个 LIVE grep 定义点（windows/runner +
+   macos/Runner + linux/runner）；同步变体 `SimplerPlayerShowOpenDialog` 判定滤除
+   Async 后缀行（存在性核对，lib/ 零 Dart 消费）。
+4. **nativeapi（nativeapi_usage_gate）** — import 门（lib/ 下 package:nativeapi
+   import 与白名单集合全等，双向）+ na.* 符号白名单（盘点 §1.1–1.4 权威 46 符号，
+   grep 级 11 roots）。规格文件名 nativeapi_usage_gate.sh 保留为聚合脚本内门函数名
+   （D-06）。
+
+门④白名单扩展注记（两行存档）：
+
+- **DWM 属性 33 扩展**（D-06）：Phase 3 路线 A 已在 dwm_frame_bridge.dart 直调
+  DWMWA_WINDOW_CORNER_PREFERENCE=33（dart:ffi 原生直调），属窗口命令面合法扩展；
+  该文件不 import nativeapi，扩展以脚本头注记行存在，不产生额外 na.* 白名单项。
+- **drop 组扩展（仅 option-a 分支——未采用）**：D-01 依赖块激活 drop_target 时白名单
+  扩第 3 文件 drop_target_adapters.dart + na.DropTarget/DropTarget*Event/ListenerId
+  符号组；实测 explorer.exe 冻结已归档禁用（04-DROP-TARGET-COMPARISON.md，上游
+  issue libnativeapi/nativeapi#57），**option-b 回退生效 = 2 文件原规格（RULING §六），
+  drop 组不写入**；分支判定依据与日期注记在脚本头注释（规格重开需新裁决）。
+
+挂载决策存档（RULING §六 deferred 项在本计划落定）：**本地 verify.sh 常驻 + CI
+不动**——scripts/verify.sh 四步化（format → analyze → window_gates → test），
+set -euo pipefail 下门红即中止提交前流程，是 ROADMAP SC1「从 R1 起每步运行全绿」
+的执行机制；CI 沿 analyze/test 直接调用形态保持，后续接 CI 留独立事务。
+
 ## `--enforce` 演进路径（占位，语义留 Phase 17 填充）
 
 D23 锁定的设计是：同一套统计脚本未来只需新增一个 `--enforce` flag 分支，
