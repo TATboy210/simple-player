@@ -17,7 +17,7 @@ import 'mode_controller.dart';
 import 'normal_bounds_tracker.dart';
 import 'persist_queue.dart';
 import 'resize_session.dart';
-import 'window_geometry.dart';
+import '../../models/window_geometry.dart';
 
 export '../window_bridge.dart';
 
