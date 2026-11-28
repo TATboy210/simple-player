@@ -448,10 +448,10 @@ packages:
     dependency: transitive
     description:
       name: mpv_kit
-      sha256: "6d97d39b093d7a7471ea55e01e2fa53e304224119226e213a256d08b9f3f126a"
+      sha256: e68a868f3e804b14861a6d136db51d5188f710b31e7d8232f6581fc64d473487
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.4"
+    version: "0.1.6"
   mpv_kit_libs:
     dependency: transitive
     description:
@@ -464,10 +464,10 @@ packages:
     dependency: "direct main"
     description:
       name: mpv_kit_video
-      sha256: "95d2608c75085820a34c2b299c34c70b83733693aa50b7556f30ba67fe5e9e7c"
+      sha256: "47757d3ee00c332354c08fd26cbc8df9bc754957dc9f63fcbb28861ed1fb4639"
       url: "https://pub.dev"
     source: hosted
-    version: "0.1.4"
+    version: "0.1.6"
   msix:
     dependency: "direct dev"
     description:
