@@ -10,6 +10,7 @@ import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
 import 'package:simple_player_flutter/kernel/persistence/settings_store.dart';
 import 'package:simple_player_flutter/kernel/services/app_settings_service.dart';
 import 'package:simple_player_flutter/kernel/services/video_processing_service.dart';
+import 'package:simple_player_flutter/kernel/window_bridge/port/native_window.dart';
 import 'package:simple_player_flutter/kernel/window_bridge/service/window_service.dart';
 
 import '../../helpers/fake_engine.dart';
@@ -61,7 +62,7 @@ void main() {
 
   /// 独立 fixture — 重放/null-bridge 场景需自建 service (桥注入可空),
   /// 引擎/视频服务随用随建并挂 tearDown 收尾.
-  AppSettingsService buildService({WindowBridge? windowService}) {
+  AppSettingsService buildService({WindowService? windowService}) {
     final localEngine = FakeEngine();
     final localVideo = VideoProcessingService(localEngine);
     addTearDown(() {

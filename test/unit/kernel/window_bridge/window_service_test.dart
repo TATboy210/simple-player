@@ -9,7 +9,9 @@ import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
 import 'package:simple_player_flutter/kernel/persistence/window_persistence.dart';
 import 'package:simple_player_flutter/kernel/window_bridge/platform/platform_profile.dart';
 import 'package:simple_player_flutter/kernel/models/window_geometry.dart';
+import 'package:simple_player_flutter/kernel/window_bridge/port/native_window.dart';
 import 'package:simple_player_flutter/kernel/window_bridge/service/window_service.dart';
+import 'package:simple_player_flutter/kernel/window_bridge/window_mode.dart';
 
 import '../../../helpers/fake_native_window.dart';
 

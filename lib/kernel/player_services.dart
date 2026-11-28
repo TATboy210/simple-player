@@ -48,7 +48,7 @@ import 'services/video_processing_service.dart';
 /// - [engine] — media rendering engine ([MediaEngine])
 /// - [controller] — playback orchestrator ([PlaybackController])
 /// - [videoProcessing] — video effects ([VideoProcessingService])
-/// - [windowService] — Win32 window bridge ([WindowBridge])
+/// - [windowService] — Win32 window bridge ([WindowService])
 ///
 /// No UI state, no BuildContext — independently unit-testable.
 class PlayerServices {
@@ -60,7 +60,7 @@ class PlayerServices {
   /// Static factory pattern because Dart constructors cannot be async;
   /// [init] 只初始化运行时服务，不执行用户设置 I/O。
   static Future<PlayerServices> create({
-    required WindowBridge windowService,
+    required WindowService windowService,
   }) async {
     final services = PlayerServices(windowService: windowService);
     await services.init();
@@ -115,7 +115,7 @@ class PlayerServices {
   /// Win32 窗口桥接服务.
   ///
   /// Win32 window bridge service.
-  final WindowBridge windowService;
+  final WindowService windowService;
 
   /// mpv_kit 引擎实例 — UI 视频面 ([MpvVideo]) 与控制层端口的取材处.
   ///
@@ -307,7 +307,7 @@ class PlayerServices {
     // The in-flight init observes this flag after each await and rolls back
     // resources before publishing a ready service. dispose remains synchronous
     // to preserve the existing composition-root contract.
-    // WindowBridge is borrowed from the composition root; PlayerServices must
+    // WindowService is borrowed from the composition root; PlayerServices must
     // never dispose a dependency it did not create. If init is awaiting an
     // async dependency, let its catch/finally path perform rollback so dispose
     // cannot race the same resource teardown.

@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
 import 'package:simple_player_flutter/kernel/window_bridge/service/mode_controller.dart';
-import 'package:simple_player_flutter/kernel/window_bridge/window_bridge.dart';
+import 'package:simple_player_flutter/kernel/window_bridge/window_mode.dart';
 
 import '../../../helpers/fake_native_window.dart';
 

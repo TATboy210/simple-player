@@ -48,7 +48,7 @@ class PlayerFeature extends StatefulWidget {
   final StartupTimeline startupTimeline;
 
   /// Win32 窗口桥接服务，用于全屏/窗口控制等原生操作
-  final WindowBridge windowService;
+  final WindowService windowService;
 
   const PlayerFeature({
     super.key,

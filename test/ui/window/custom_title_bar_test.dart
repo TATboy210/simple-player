@@ -4,6 +4,7 @@ import 'package:simple_player_flutter/l10n/app_localizations.dart';
 import 'package:simple_player_flutter/ui/theme/tokens.dart';
 import 'package:simple_player_flutter/ui/window/custom_title_bar.dart';
 import 'package:simple_player_flutter/kernel/window_bridge/service/window_service.dart';
+import 'package:simple_player_flutter/kernel/window_bridge/window_mode.dart';
 
 import '../../helpers/fake_native_window.dart';
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;

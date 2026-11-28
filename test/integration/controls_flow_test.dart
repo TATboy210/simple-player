@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:simple_player_flutter/kernel/window_bridge/service/window_service.dart';
+import 'package:simple_player_flutter/kernel/window_bridge/window_mode.dart';
 
 import '../helpers/fake_engine.dart';
 import '../helpers/fake_native_window.dart';

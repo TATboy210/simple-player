@@ -57,7 +57,7 @@ class PlayerScreen extends StatefulWidget {
 
   /// 设置服务集合 (v0.0.6) — null 时设置 video/audio 分区灰显 (测试退路).
   final SettingsServicesBundle? settingsServices;
-  final WindowBridge windowService;
+  final WindowService windowService;
   final Map<String, String> customBindings;
   final VoidCallback? onOpenFile;
   final void Function(List<String> paths)? onFilesDropped;
@@ -252,7 +252,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void didUpdateWidget(covariant PlayerScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.windowService != widget.windowService) {
-      // WindowBridge 是标题栏和 resize probe 的外部依赖；替换时一起迁移，
+      // WindowService 是标题栏和 resize probe 的外部依赖；替换时一起迁移，
       // 避免稳定 widget identity 继续持有旧窗口服务的 notifier。
       _titleBar = _createTitleBar();
     }

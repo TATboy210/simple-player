@@ -54,7 +54,7 @@ class AppSettingsService {
   /// 窗口桥 — 防录屏 apply 通道 (D4: service dep + 显式时序). 生产组合根
   /// (PlayerServices) 在 WindowService.init() 之后才构造本服务, bridge-dep
   /// 启动重放天然晚于窗口绑定; null = 测试退路, 不应用、不宣称.
-  final WindowBridge? windowService;
+  final WindowService? windowService;
 
   /// 防抖窗口 — 可注入 (测试零窗口即事件循环下一轮落盘).
   final Duration engineWriteDebounce;
