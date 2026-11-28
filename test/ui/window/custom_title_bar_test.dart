@@ -3,10 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_player_flutter/l10n/app_localizations.dart';
 import 'package:simple_player_flutter/ui/theme/tokens.dart';
 import 'package:simple_player_flutter/ui/window/custom_title_bar.dart';
-import 'package:simple_player_flutter/kernel/window_bridge/window_bridge.dart';
+import 'package:simple_player_flutter/kernel/window_bridge/service/window_service.dart';
 
-import '../../helpers/fake_window_service.dart';
+import '../../helpers/fake_native_window.dart';
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
+import '../../helpers/window_service_test_kit.dart';
 
 Widget _wrapWithApp(Widget child, {double width = 800}) {
   return MaterialApp(
@@ -19,10 +20,16 @@ Widget _wrapWithApp(Widget child, {double width = 800}) {
 }
 
 void main() {
-  late FakeWindowService windowService;
+  late WindowService windowService;
+  late FakeNativeWindow native;
 
-  setUp(() {
-    windowService = FakeWindowService();
+  setUp(() async {
+    native = FakeNativeWindow();
+    windowService = makeTestWindowService(nativeWindow: native);
+    // 陷阱 R2/R5 绑定前提（INVENTORY §3.3）：真实现未绑定窗口时手势命令
+    // （startDragging/minimize/close/setMode）静默 no-op——init() 即绑定
+    // FakeNativeWindow（几何恢复走 mock persistence，零真实 FFI）。
+    await windowService.init();
   });
 
   tearDown(() {
@@ -48,7 +55,9 @@ void main() {
       // 等待 tooltip/double-tap 检测定时器结束，避免 pending timer 断言。
       await tester.pumpAndSettle();
 
-      expect(windowService.startDraggingCallCount, 1);
+      // startDraggingCallCount 计数面 → FakeNativeWindow.calls 等价承接
+      // （真实现转发 _native.startDragging——window_service.dart:287-290）。
+      expect(native.calls, containsOnce('startDragging'));
     });
 
     testWidgets('double tap delegates to the system title bar action', (
@@ -67,10 +76,15 @@ void main() {
 
       // 最大化/还原的切换由系统执行 — 标题栏不再自行调用 setMode，
       // 模式经原生 maximize/restore 事件回流到 mode。
-      expect(windowService.titleBarDoubleClickCallCount, 1);
-      expect(windowService.lastModeValue, isNull);
+      // titleBarDoubleClickCallCount 计数面 → calls 等价承接。
+      expect(native.calls, containsOnce('titleBarDoubleClick'));
+      // lastModeValue isNull 计数面 → 状态等价承接：未提交任何 setMode 意图
+      // ——mode notifier 仍为初始 windowed，且无 maximize/unmaximize 命令。
+      expect(windowService.mode.value, WindowMode.windowed);
+      expect(native.calls, isNot(contains('maximize')));
+      expect(native.calls, isNot(contains('unmaximize')));
       // 裸点击（无位移）不过 pan slop，不触发拖动。
-      expect(windowService.startDraggingCallCount, 0);
+      expect(native.calls, isNot(contains('startDragging')));
     });
 
     testWidgets('two slow taps on title area are not a double click', (
@@ -98,8 +112,9 @@ void main() {
       await tapAtWithStamp(const Duration(milliseconds: 500));
       await tester.pumpAndSettle();
 
-      expect(windowService.titleBarDoubleClickCallCount, 0);
-      expect(windowService.startDraggingCallCount, 0);
+      // 计数面 0 → calls 无对应项承接。
+      expect(native.calls, isNot(contains('titleBarDoubleClick')));
+      expect(native.calls, isNot(contains('startDragging')));
     });
 
     testWidgets('clicking close button does not trigger drag', (tester) async {
@@ -111,8 +126,13 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('titlebar-close')));
       await tester.pump();
 
-      expect(windowService.closeCallCount, 1);
-      expect(windowService.startDraggingCallCount, 0);
+      // 陷阱 R1（INVENTORY §3.3）：真 close 走完整关窗序列 hide→drain→
+      // persistNow→监听器→dispose→exit——装配已 stub exitOnClose（绝不触真
+      // dart:io exit）、落盘走 mock persistence。closeCallCount 计数面 →
+      // closeOperation 观察位等待 + hide 恰一次承接。
+      await windowService.closeOperation;
+      expect(native.calls, containsOnce('hide'));
+      expect(native.calls, isNot(contains('startDragging')));
     });
 
     testWidgets('clicking minimize button does not trigger drag', (
@@ -126,8 +146,11 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('titlebar-minimize')));
       await tester.pump();
 
-      expect(windowService.minimizeCallCount, 1);
-      expect(windowService.startDraggingCallCount, 0);
+      // minimizeCallCount 计数面 → 状态位等价承接（真实现转发 _native.minimize，
+      // FakeNativeWindow 同步翻 minimized——INVENTORY §2.1 #3）。
+      expect(native.minimized, isTrue);
+      expect(native.calls, containsOnce('minimize'));
+      expect(native.calls, isNot(contains('startDragging')));
     });
 
     testWidgets('maximize button toggles between maximized and windowed', (
@@ -140,11 +163,15 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('titlebar-maximize-toggle')));
       await tester.pump();
-      expect(windowService.lastModeValue, WindowMode.maximized);
+      // lastModeValue 计数面 → mode notifier 意图值状态断言（契约 4：意图
+      // 立即提交）+ 原生命令状态位承接。
+      expect(windowService.mode.value, WindowMode.maximized);
+      expect(native.maximized, isTrue);
 
       await tester.tap(find.byKey(const ValueKey('titlebar-maximize-toggle')));
       await tester.pump();
-      expect(windowService.lastModeValue, WindowMode.windowed);
+      expect(windowService.mode.value, WindowMode.windowed);
+      expect(native.maximized, isFalse);
     });
 
     testWidgets('pan on close button does not start window drag', (
@@ -161,11 +188,15 @@ void main() {
       );
       await tester.pump();
 
-      // 按钮区不持有 pan 手势 — 拖动不应触发 startDragging。
-      expect(windowService.startDraggingCallCount, 0);
+      // 按钮区不持有 pan 手势 — 拖动不应触发 startDragging（计数面 0 →
+      // calls 无对应项承接）。
+      expect(native.calls, isNot(contains('startDragging')));
     });
 
     testWidgets('fullscreen hides title bar interaction', (tester) async {
+      // 陷阱 R4（INVENTORY §3.3）：直写 mode notifier 绕过 ModeController
+      // 意图态——仅测 UI 反应路径，非服务状态机（真实现 mode 同为 public
+      // final ValueNotifier，直写机械可行）。
       windowService.mode.value = WindowMode.fullscreen;
       await tester.pumpWidget(
         _wrapWithApp(CustomTitleBar(windowService: windowService)),
@@ -182,7 +213,10 @@ void main() {
       await tester.tapAt(const Offset(790, 16));
       await tester.pump();
 
-      expect(windowService.closeCallCount, 0);
+      // closeCallCount==0 计数面 → closeOperation 观察位 + hide 零调用承接
+      // （标题栏收起后按钮不可达，关窗序列从未启动）。
+      expect(windowService.closeOperation, isNull);
+      expect(native.calls, isNot(contains('hide')));
     });
 
     testWidgets('drag area spans the full title bar height', (tester) async {
@@ -209,7 +243,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       await tester.tapAt(point);
       await tester.pumpAndSettle();
-      expect(windowService.titleBarDoubleClickCallCount, 1);
+      // titleBarDoubleClickCallCount 计数面 → calls 等价承接。
+      expect(native.calls, containsOnce('titleBarDoubleClick'));
     });
 
     testWidgets('fullscreen collapses the title bar slot', (tester) async {
@@ -233,6 +268,8 @@ void main() {
         Tokens.titleBarHeight,
       );
 
+      // 陷阱 R4：直写 mode notifier 绕过 ModeController 意图态——仅测 UI
+      // 布局反应路径，非服务状态机。
       windowService.mode.value = WindowMode.fullscreen;
       await tester.pumpAndSettle();
 

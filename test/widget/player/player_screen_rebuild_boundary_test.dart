@@ -28,8 +28,8 @@ import 'package:simple_player_flutter/ui/player/player_screen.dart';
 import '../../helpers/fake_engine.dart';
 import '../../helpers/fake_player_controls.dart';
 import '../../helpers/fake_video_controls.dart';
-import '../../helpers/fake_window_service.dart';
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
+import '../../helpers/window_service_test_kit.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -44,14 +44,14 @@ void main() {
   late FakeVideoControlsPort videoPort;
   late VideoProcessingService videoProcessing;
   late AppSettingsService settings;
-  late FakeWindowService windowService;
+  late WindowService windowService;
   int screenBuilds = 0;
 
   /// 固定 surface builder — 跨重泵复用同一闭包（依赖比对按 identity）。
   /// 每次新建闭包会正确触发视频链缓存失效（那是行为契约而非 bug）。
   Widget surfaceBuilder() => const SizedBox.expand();
 
-  setUp(() {
+  setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     engine = FakeEngine();
     playerPort = FakePlayerControls();
@@ -62,7 +62,12 @@ void main() {
       videoProcessing: videoProcessing,
       store: AppSettingsStore(),
     );
-    windowService = FakeWindowService();
+    windowService = makeTestWindowService();
+    // 陷阱 R2 绑定前提（INVENTORY §3.3）：setMode(fullscreen) 驱动场景需已
+    // 绑定语义——未绑定时真实现静默 no-op，mode 不翻转，mode 组断言退化为
+    // 空证（screenBuilds/identity 恒等）。init 即绑定（mock persistence，
+    // 零真实 FFI）。
+    await windowService.init();
     screenBuilds = 0;
   });
 
@@ -134,6 +139,9 @@ void main() {
     await pumpScreen(tester);
     final buildsBefore = screenBuilds;
 
+    // 陷阱 R4（INVENTORY §3.3）：直写 isResizing notifier 绕过 ResizeSession
+    // 防抖真状态源——仅测 UI 反应路径（重建边界），非服务状态机（真实现
+    // isResizing 同为 public final ValueNotifier，直写机械可行）。
     windowService.isResizing.value = true;
     await tester.pump();
     windowService.isResizing.value = false;
