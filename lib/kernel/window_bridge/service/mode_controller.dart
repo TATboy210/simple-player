@@ -11,12 +11,35 @@ import '../window_mode.dart';
 /// nativeapi 命令为同步 FFI marshal，无事件流可等（契约 1 零订阅），
 /// maximize/unmaximize 的实际落定由引擎指标边沿触发 [syncFromNative]
 /// 现查 `isMaximized` 收敛 — 与阶段二实机验证的行为一致。
+///
+/// G6 过渡打点：setMode 全序列经 [onTransitionMoment] 可空 seam 外发
+/// 五时刻（intent/uiSwap/suppress/snap/calibrate）— 纯同步邻位插入，
+/// 零重排零 await；默认 null 时通知调用全部旁路（`?.` 单表达式），
+/// 现网构造点零改动即兼容。
 class ModeController {
   ModeController({
     required this.mode,
     required this.window,
     this.calibrationCooldown = const Duration(milliseconds: 120),
+    this.onTransitionMoment,
   });
+
+  // --- G6 五时刻常量（research 盘点四 §4.1 行号锁定表的 moment 名）---
+
+  /// 意图时刻 — 全屏意图置位语句邻位（进全屏序的第 0 参考点）。
+  static const momentIntent = 'intent';
+
+  /// UI 换壳时刻 — mode 提交写点邻位（mode 提交时刻，D 列口径）。
+  static const momentUiSwap = 'uiSwap';
+
+  /// DWM 框架抑制/恢复时刻 — setFullscreenFrameSuppressed 邻位。
+  static const momentSuppress = 'suppress';
+
+  /// 原生几何命令时刻 — isFullScreen 写 / maximize()/unmaximize() 下发邻位。
+  static const momentSnap = 'snap';
+
+  /// 校准回写时刻 — 退出落回最大化回写（:87）与现查校准写（[_calibrate]）。
+  static const momentCalibrate = 'calibrate';
 
   /// 校准冷却窗 — metrics 突发期间 `isMaximized` 同步 FFI 读按窗合并：
   /// 首沿即读 + 尾沿脏标记补读（约 2 次/120ms 窗）。默认与
@@ -28,6 +51,16 @@ class ModeController {
 
   /// 取当前绑定的原生窗口（未绑定为 null）。
   final NativeWindow? Function() window;
+
+  /// G6 过渡五时刻通知 seam — 可空回调（默认 null = 零开销直通）。
+  ///
+  /// 通知纪律（T-07-01）：`onTransitionMoment?.call(...)` 纯同步单表达式、
+  /// 既有语句邻位插入 — 零重排、零 await、零状态读副作用，不改变任何
+  /// 既有早退分支与语句顺序。机器负检（grep 逐字计数，见 07-01-PLAN
+  /// verify 节）：mode 提交写点恰 4 处、全屏意图置位恰 1 处（契约 4 顺序
+  /// = v1.0 竞态修复成果，动序即真回归）。seam 持有的外部闭包（诊断
+  /// trace）自守异常，不得反噬窗口命令路径。
+  final void Function(String moment, WindowMode target)? onTransitionMoment;
 
   Timer? _calibrationTimer;
   bool _calibrationDirty = false;
@@ -48,10 +81,18 @@ class ModeController {
       // 先提交意图+模式（全屏期间原生 maximize 映射回 fullscreen），再执行
       // 原生全屏。全屏属性经窗口线程同步执行，返回即落定。
       _fullscreenIntent = true;
+      // G6 — intent 时刻（五时刻序的 0 参考点）。
+      onTransitionMoment?.call(momentIntent, WindowMode.fullscreen);
       mode.value = WindowMode.fullscreen;
+      // G6 — UI 换壳提交时刻。
+      onTransitionMoment?.call(momentUiSwap, WindowMode.fullscreen);
       // 先抑制 DWM 框架，再进入原生全屏：否则进入瞬间边框线仍会露出一帧。
       window.setFullscreenFrameSuppressed(true);
+      // G6 — DWM 框架抑制时刻。
+      onTransitionMoment?.call(momentSuppress, WindowMode.fullscreen);
       window.isFullScreen = true;
+      // G6 — 原生全屏命令时刻（进全屏序收尾）。
+      onTransitionMoment?.call(momentSnap, WindowMode.fullscreen);
       return;
     }
     // FS-01④ 全屏意图残留兜底（D-03，调查报告 §7.4）：异常落定（全屏中崩溃/
@@ -70,21 +111,31 @@ class ModeController {
       // 用户再提交同模式 setMode — 恢复 suppressed=false 恰一次。
       if (hasSuppressionResidue) {
         window.setFullscreenFrameSuppressed(false);
+        // G6 — 残留兜底恢复时刻（无 uiSwap 无会话归属，trace 侧忽略）。
+        onTransitionMoment?.call(momentSuppress, target);
       }
       return;
     }
     mode.value = target;
+    // G6 — UI 换壳提交时刻（退出/最大化/还原三路共用此写点）。
+    onTransitionMoment?.call(momentUiSwap, target);
     if (wasFullscreen) {
       // 退出全屏原生已还原进入前几何（含最大化）；目标 windowed 但宿主实际
       // 是最大化时落回 maximized。
       window.isFullScreen = false;
+      // G6 — 原生全屏还原命令时刻。
+      onTransitionMoment?.call(momentSnap, target);
       // 原生全屏还原后再恢复 DWM 框架，窗口化时边框线与系统一致。
       // 残留兜底 c) 正常退出（wasFullscreen=true）不发兜底 — 此处是唯一
       // 恢复点，多发会破坏「fullScreen=false 先于 frameSuppressed=false」
       // 顺序契约。
       window.setFullscreenFrameSuppressed(false);
+      // G6 — DWM 框架恢复时刻。
+      onTransitionMoment?.call(momentSuppress, target);
       if (target.isWindowed && window.isMaximized) {
         mode.value = WindowMode.maximized;
+        // G6 — 退出落回最大化的校准回写（research §4.1 归 calibrate）。
+        onTransitionMoment?.call(momentCalibrate, WindowMode.maximized);
       }
       return;
     }
@@ -92,11 +143,17 @@ class ModeController {
     // 异常残留下切 maximized 同样清抑制，先于原生命令下发。
     if (hasSuppressionResidue) {
       window.setFullscreenFrameSuppressed(false);
+      // G6 — 残留兜底恢复时刻（先于原生命令下发）。
+      onTransitionMoment?.call(momentSuppress, target);
     }
     if (target.isMaximized) {
       window.maximize();
+      // G6 — maximize 命令下发时刻（ShowWindow 系统动画起点）。
+      onTransitionMoment?.call(momentSnap, WindowMode.maximized);
     } else {
       window.unmaximize();
+      // G6 — unmaximize 命令下发时刻。
+      onTransitionMoment?.call(momentSnap, WindowMode.windowed);
     }
   }
 
@@ -137,6 +194,9 @@ class ModeController {
     mode.value = window.isMaximized
         ? WindowMode.maximized
         : WindowMode.windowed;
+    // G6 — 几何边沿现查校准写回时刻（读已落定的 notifier 值转发，零 FFI
+    // 副作用 — 重读 isMaximized 会翻倍 FFI 读频并打红 D2 冷却窗读数断言）。
+    onTransitionMoment?.call(momentCalibrate, mode.value);
   }
 
   /// 取消冷却 Timer（清理点：WindowService.dispose）— 新增 Timer 需要清理，

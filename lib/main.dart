@@ -152,7 +152,12 @@ Future<void> main() {
           // windowService.init()（runApp 之前）内 show，首帧尚未渲染，
           // 用户看到数百毫秒空白窗口。窗口隐藏态完成几何恢复 + runApp
           // 排程首帧 → 此处亮窗，窗口出现即带完整内容。
-          unawaited(_revealWindowAfterFirstFrame(windowService));
+          // G4 诊断 plumbing：startupTimeline 注入 reveal 路径打锚点
+          // （firstFrameRasterized/revealed + G8 超时结构化计数），
+          // 语义零变化 — 只加打点。
+          unawaited(
+            _revealWindowAfterFirstFrame(windowService, startupTimeline),
+          );
         },
         BootstrapErrorFallback.report,
         // marionette 取证桥 (debug) — 把 zone 内全部 print 输出 (KernelLogger
@@ -178,11 +183,22 @@ final PrintLogCollector _marionetteLogCollector = PrintLogCollector();
 /// 最坏情形退化为旧行为（短暂空白），窗口绝不因等待而永不显示。
 /// 等待或亮窗失败都 best-effort 直接 show（与 init 失败降级同一兜底），
 /// 绝不影响已 runApp 的应用本体。
-Future<void> _revealWindowAfterFirstFrame(WindowService windowService) async {
+///
+/// G4/G8 度量面（research 盘点二 §2.3，零行为变化只加打点）：首帧栅格化
+/// 打 [StartupTimeline.phaseFirstFrameRasterized] 锚、亮窗成功打
+/// [StartupTimeline.phaseRevealed] 锚；超时路径升级为结构化计数
+/// （revealTimeoutCount 一等字段，锚点时钟独立于 startup_timeline 停表，
+/// ready() 前后都可记录）。
+Future<void> _revealWindowAfterFirstFrame(
+  WindowService windowService,
+  StartupTimeline startupTimeline,
+) async {
   final waitStopwatch = Stopwatch()..start();
   final firstFrame = WidgetsBinding.instance.waitUntilFirstFrameRasterized;
   try {
     await firstFrame.timeout(_firstFrameRevealTimeout);
+    // G4 锚 — 首帧栅格化即打点（真实首帧时延的测量终点）。
+    startupTimeline.anchor(StartupTimeline.phaseFirstFrameRasterized);
   } on Object catch (error, stackTrace) {
     // 超时仍在等的首帧: 到达时补记真实耗时, 供调 _firstFrameRevealTimeout 时
     // 区分"稍慢一点"与"严重拖后"(只看超时 warn 无从判断).
@@ -191,6 +207,9 @@ Future<void> _revealWindowAfterFirstFrame(WindowService windowService) async {
       firstFrame
           // ignore: prefer-async-await
           .then((_) {
+            // G4 锚 — 迟到首帧补记：真实首帧耗时进结构化 startup_anchors
+            //（不再只进 warn 文本，research §2.3 G4 原文口径）。
+            startupTimeline.anchor(StartupTimeline.phaseFirstFrameRasterized);
             KernelLogger.I.i(
               '[main] first frame rasterized ${waitStopwatch.elapsedMilliseconds}ms '
               'after wait start (reveal timeout was '
@@ -202,17 +221,24 @@ Future<void> _revealWindowAfterFirstFrame(WindowService windowService) async {
             // 首帧等待本身失败 — 已在下方 warn 记录, 此处不重复.
           }),
     );
+    // G8 结构化计数 — 超时不再只活在消息串：revealTimeoutCount 一等字段
+    // 进 warn context + startup_anchors（基线采集可机器数出超时次数）。
+    startupTimeline.noteRevealTimeout();
     // 超时/等待异常不阻断亮窗 — 记 warn 后继续。
     KernelLogger.I.w(
       '[main] First-frame wait timed out or failed: $error',
       context: <String, Object?>{
         'error': error.toString(),
         'stackTrace': stackTrace.toString(),
+        'revealTimeoutCount': 1,
+        'timeoutMs': _firstFrameRevealTimeout.inMilliseconds,
       },
     );
   }
   try {
     await windowService.reveal();
+    // G4 锚 — 亮窗成功即打点（「窗口出现=内容可见」时延的测量终点）。
+    startupTimeline.anchor(StartupTimeline.phaseRevealed);
   } on Object catch (error, stackTrace) {
     KernelLogger.I.e(
       '[main] Window reveal failed: $error',
