@@ -34,6 +34,23 @@
 10. **恢复可达性**：持久化位置不在任何显示器工作区（副屏拔线）→ 只应用
     尺寸+居中；workAreas 查询失败 → 信任原值（自动退化"不搬家"）。
 
+## UI 消费面约束（R6 增补，SC2）
+
+UI 层窗口能力的**唯一 import 入口** = `lib/kernel/window_bridge/window_bridge.dart`
+（barrel，R4 终态）：
+
+- barrel 恰 **4 组 export**（终态事实）：`service/window_service.dart`
+  （`WindowService`）、`window_mode.dart`（`WindowMode`）、
+  `port/window_resize_edge.dart`（resize 边沿枚举）、
+  `port/native_window.dart` show `ContentProtectionOutcome`（内容保护三态）。
+- UI 禁止直接依赖 nativeapi；禁止绕过 barrel 直引 `service/`、`port/`、
+  `platform/` 内部文件。
+- 端口抽象类 `NativeWindow` 不泄入 barrel 命名空间（只 show 三态枚举）。
+- 生命周期（`init`/`reveal`/`dispose`）归组合根，不在窗口消费面内。
+
+措辞与 barrel 文件头注释、`.planning/research/ARCHITECTURE.md` §3 To-Be 图
+「UI 消费面」框同源（三处一个口径）。
+
 ## 平台矩阵
 
 ### 窗口句柄定位（platform/window_handle_locator.dart）
@@ -74,8 +91,12 @@ macOS/Linux=`WindowManager.getCurrent() ?? getAll().firstOrNull`。
   startDragging（performWindowDragWithEvent）不受影响，无需处理。
 
 ## 测试 seam（构造注入，禁止在测试中触发真 FFI）
-WindowService：persistence / bindWindow / exitOnClose / profile（含
-dropDwmFrame 兼容映射）/ installCloseNotifier。
+WindowService：persistence / bindWindow / exitOnClose / profile /
+installCloseNotifier。widget/单元测试经 `makeTestWindowService`
+（`test/helpers/window_service_test_kit.dart`）装配：真 `WindowService` +
+注入既有 seam（`bindWindow: () => FakeNativeWindow()` 等，最低参数面见
+04-FAKE-INVENTORY.md §7）——旧窗口假体已在 R4 删除，测试一律经该 helper
+构造。
 WindowHandleLocator：策略闭包列表。WindowPlatformProfile.detect：
 osVersion / environment / operatingSystem 探测闭包。
 WindowMetricsObserver：currentSize。NormalBoundsTracker：window/canTrack。
