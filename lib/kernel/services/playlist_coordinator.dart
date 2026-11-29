@@ -31,7 +31,6 @@ import 'playlist_breakpoint.dart';
 import 'playlist_entries.dart';
 import 'playlist_queue_observer.dart';
 import 'playlist_restore.dart';
-import 'playlist_resume_seeker.dart';
 import 'thumbnail_service.dart';
 
 final _log = KernelLogger.I;
@@ -61,9 +60,6 @@ class PlaylistCoordinator {
   final MediaEngine _engine;
   final PlaylistStore? _store;
   final void Function(String path) _thumbnailEvict;
-
-  /// 断点续播补 seek 调度 (见 [PlaylistResumeSeeker]).
-  final PlaylistResumeSeeker _resumeSeeker = PlaylistResumeSeeker();
 
   /// 断点续播总开关 — 拉取式读取 (每次记录前判值, 无需监听).
   final ValueListenable<bool>? resumeEnabled;
@@ -127,18 +123,35 @@ class PlaylistCoordinator {
 
   // ---- 动作转发 ----
 
-  /// 播放指定索引条目.
+  /// 播放指定索引条目（从头开始）.
+  Future<bool> playEntryAt(int index) => _playAt(index, startPositionMs: 0);
+
+  /// 断点续播指定索引条目 — 从该条目记录的断点位置起播（无断点则从头）.
+  ///
+  /// 断点位置经引擎的一次性起播参数下发（mpv `start`，加载时读取），不再在
+  /// 装载后 seek：装载后 seek 与异步加载竞态，会丢失起播位置。
+  Future<bool> resumeEntryAt(int index) {
+    final items = _view.items;
+    if (index < 0 || index >= items.length) return Future.value(false);
+    return _playAt(index, startPositionMs: items[index].positionMs ?? 0);
+  }
+
+  /// 播放指定索引条目的公共实现（[startPositionMs] 为一次性起播位置，0 = 从头）.
   ///
   /// 引擎装载队列与逻辑队列一致 → 直接 jumpTo（引擎已装载, 毫秒级切换）;
   /// 否则（停止态 / 磁盘恢复后首次点击）→ 装载完整逻辑队列并从该条目起播.
-  Future<bool> playEntryAt(int index) async {
+  Future<bool> _playAt(int index, {required int startPositionMs}) async {
     final paths = <String>[for (final entry in _view.items) entry.path];
     if (index < 0 || index >= paths.length) return false;
 
     if (_engineQueueMatches(paths)) {
-      return _engine.jumpTo(index);
+      return _engine.jumpTo(index, startPositionMs: startPositionMs);
     }
-    final result = await _engine.openPlaylist(paths, startIndex: index);
+    final result = await _engine.openPlaylist(
+      paths,
+      startIndex: index,
+      startPositionMs: startPositionMs,
+    );
     switch (result) {
       case OpenSuccess():
         _engine.play();
@@ -255,24 +268,6 @@ class PlaylistCoordinator {
 
   /// 跳到上一个条目.
   bool previous() => _engine.previousInQueue();
-
-  /// 断点续播指定索引条目 (v0.0.5) — 播放 + seek 到该条目的断点位置.
-  ///
-  /// **时序竞态修复** (mpv loadfile 异步语义): `seek` 只等播放器初始化, 不等
-  /// 新文件加载完成 — 装载/跳转后立即 seek 会被发到尚未切换的 mpv 状态
-  /// 而丢失. 因此无论装载还是已装载分支, 一律经 [_resumeSeeker] 挂起,
-  /// 由 [_trackPosition] 在"新条目开始播放"信号 (position 回到低位锁存区
-  /// 且时长有效) 时补 seek — loadfile 完成后首个 position 事件必然落位.
-  Future<bool> resumeEntryAt(int index) async {
-    final items = _view.items;
-    if (index < 0 || index >= items.length) return false;
-    final resumeMs = items[index].positionMs ?? 0;
-
-    final ok = await playEntryAt(index);
-    if (!ok) return false;
-    if (resumeMs > 0) _resumeSeeker.arm(resumeMs);
-    return true;
-  }
 
   /// 设置播放模式 — 引擎为模式单一数据源, 本类仅落盘.
   Future<void> setPlayMode(PlayMode mode) async {
@@ -398,19 +393,11 @@ class PlaylistCoordinator {
     final live = _engine.position.value;
     _sampler.samplePosition(live); // 粘性取材: 进 0 不回写
     _maybeThrottledSave(live);
-    // 断点续播补 seek — 见 [PlaylistResumeSeeker.onPosition].
-    final seekTo = _resumeSeeker.onPosition(
-      liveMs: live,
-      engineDurationMs: _engine.duration.value,
-    );
-    if (seekTo != null) unawaited(_engine.seekTo(seekTo));
   }
 
   void _trackDuration() {
     final live = _engine.duration.value;
     _sampler.sampleDuration(live); // 粘性取材同 position
-    final seekTo = _resumeSeeker.onDuration(live);
-    if (seekTo != null) unawaited(_engine.seekTo(seekTo));
   }
 
   /// 断点节流落盘 — 播放中每 [BreakpointSampler.saveInterval] 把当前条目
@@ -469,7 +456,6 @@ class PlaylistCoordinator {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _resumeSeeker.dispose();
     _engine.queueRevision.removeListener(_onQueueRevision);
     _engine.position.removeListener(_trackPosition);
     _engine.duration.removeListener(_trackDuration);

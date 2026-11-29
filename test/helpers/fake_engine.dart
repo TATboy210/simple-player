@@ -143,6 +143,10 @@ class FakeEngine implements MediaEngine, SubtitleConfig {
   int openPlaylistCallCount = 0;
   List<String>? lastOpenPlaylistPaths;
   int? lastOpenPlaylistStartIndex;
+
+  /// 最近一次 openPlaylist / jumpTo 收到的起播位置（ms，0 = 从头）。
+  int? lastOpenPlaylistStartPositionMs;
+  int? lastJumpStartPositionMs;
   final List<String> appendedPaths = [];
   final List<int> removedIndices = [];
 
@@ -380,11 +384,13 @@ class FakeEngine implements MediaEngine, SubtitleConfig {
   Future<OpenResult> openPlaylist(
     List<String> paths, {
     int startIndex = 0,
+    int startPositionMs = 0,
   }) async {
     if (_disposed) return const OpenSuperseded();
     openPlaylistCallCount++;
     lastOpenPlaylistPaths = paths;
     lastOpenPlaylistStartIndex = startIndex;
+    lastOpenPlaylistStartPositionMs = startPositionMs;
     if (paths.isEmpty) {
       final error = UnknownError('队列为空');
       state.value = MediaState.error;
@@ -502,11 +508,12 @@ class FakeEngine implements MediaEngine, SubtitleConfig {
   }
 
   @override
-  Future<bool> jumpTo(int index) async {
+  Future<bool> jumpTo(int index, {int startPositionMs = 0}) async {
     if (_disposed) return false;
     if (index < 0 || index >= queuePaths.value.length) return false;
     _completing = false; // 镜像真引擎 jumpTo(): 跳转即重新进入播放会话.
     jumpedToIndices.add(index);
+    lastJumpStartPositionMs = startPositionMs;
     queueIndex.value = index;
     queueRevision.value++;
     position.value = 0;

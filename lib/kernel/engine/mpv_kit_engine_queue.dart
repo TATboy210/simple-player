@@ -49,7 +49,12 @@ extension _MpvKitQueue on _MpvKitState {
 
   // ─── 装载 / 追加 / 移除 / 排序 ───
 
-  Future<OpenResult> _openPlaylist(List<String> paths, int startIndex) async {
+  /// 装载整个队列并定位到 [startIndex]；[startPositionMs] > 0 时该条目从断点起播.
+  Future<OpenResult> _openPlaylist(
+    List<String> paths,
+    int startIndex, {
+    int startPositionMs = 0,
+  }) async {
     if (paths.isEmpty) {
       final error = FileError(
         FileErrorCode.pathEmpty,
@@ -74,6 +79,9 @@ extension _MpvKitQueue on _MpvKitState {
           mpv.commandAsync(['loadfile', path, 'append']).result,
       ]);
       if (!_isCurrentGeneration(gen)) return const OpenSuperseded();
+      // 装载完成后、跳转前下发起播位置：appends 期间 mpv 可能已自动起播首条目，
+      // 其 start-file 在门闩 idle 时被忽略，不会误消费本次断点。
+      _setResumeStart(startPositionMs);
       mpv.command(['playlist-play-index', clampedStart]);
       _queuePaths.value = List.unmodifiable(paths);
       _queueIndex.value = clampedStart;
@@ -216,7 +224,20 @@ extension _MpvKitQueue on _MpvKitState {
 
   // ─── 跳转 / 步进 / 模式 ───
 
-  bool _jumpTo(int index) {
+  /// 下发一次性起播位置（mpv `start`，秒）；[positionMs] <= 0 时写 none 清除残留.
+  ///
+  /// side effect: 写 mpv `start` 属性并更新 [_resumeStart] 门闩；须在
+  /// playlist-play-index / loadfile 之前调用，mpv 在目标文件加载时读取该值.
+  void _setResumeStart(int positionMs) {
+    final active = positionMs > 0;
+    _resumeStart.arm(active: active);
+    // mpv 接受秒为单位的小数字符串；毫秒精度足够断点续播.
+    final value = active ? (positionMs / 1000).toStringAsFixed(3) : 'none';
+    _guard('setResumeStart', () => _player.mpv.setProperty('start', value));
+  }
+
+  /// 跳到队列条目 [index]；[startPositionMs] > 0 时该条目从此位置起播（断点续播）.
+  bool _jumpTo(int index, {int startPositionMs = 0}) {
     final count = _queuePaths.value.length;
     if (index < 0 || index >= count) return false; // mpv 不查边界, 防御前置
     _completing = false;
@@ -224,6 +245,8 @@ extension _MpvKitQueue on _MpvKitState {
     _playingPos = index;
     _touchQueueRevision();
     try {
+      // 起播位置必须先于 playlist-play-index 下发 (mpv 在目标文件加载时读取 start).
+      _setResumeStart(startPositionMs);
       // 跳转即播放 — "点击列表条目直接播放"的 UI 语义.
       _player.jump(index);
       _player.play();
@@ -350,10 +373,13 @@ extension _MpvKitQueue on _MpvKitState {
 /// private [_MpvKitQueue] extension above.
 mixin _MpvKitQueueApi on _MpvKitState {
   @override
-  Future<OpenResult> openPlaylist(List<String> paths, {int startIndex = 0}) =>
-      _disposed
+  Future<OpenResult> openPlaylist(
+    List<String> paths, {
+    int startIndex = 0,
+    int startPositionMs = 0,
+  }) => _disposed
       ? Future.value(const OpenSuperseded())
-      : _openPlaylist(paths, startIndex);
+      : _openPlaylist(paths, startIndex, startPositionMs: startPositionMs);
 
   @override
   Future<void> appendToQueue(List<String> paths) async {
@@ -377,7 +403,8 @@ mixin _MpvKitQueueApi on _MpvKitState {
   }
 
   @override
-  Future<bool> jumpTo(int index) async => !_disposed && _jumpTo(index);
+  Future<bool> jumpTo(int index, {int startPositionMs = 0}) async =>
+      !_disposed && _jumpTo(index, startPositionMs: startPositionMs);
 
   @override
   bool nextInQueue() => !_disposed && _stepQueue(forward: true);

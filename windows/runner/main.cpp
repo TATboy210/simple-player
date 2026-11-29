@@ -58,16 +58,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                                    ? flutter::UIThreadPolicy::RunOnPlatformThread
                                    : flutter::UIThreadPolicy::RunOnSeparateThread);
 
-  // 渲染后端（2026-11-07 A/B 裁决，数据见 docs/audit/glass-perf-ab.md）：
-  // 默认锁 Skia——Flutter 3.47 Windows 的 Impeller（经 ANGLE 走 GLES）在窗口
-  // 拖拽缩放时 raster P95 约 19~27ms，Skia 约 15~17ms，jank60 近乎减半。
-  // SIMPLER_PLAYER_FORCE_IMPELLER=1 → 回到 SDK 默认（Impeller），供复测对比。
-  // 用环境变量而非命令行 flag——命令行参数会经 set_dart_entrypoint_arguments
-  // 混入 Dart 入口参数流；环境变量零污染，同一产物即可双后端对比。
-  if (!IsEnvFlagSet(L"SIMPLER_PLAYER_FORCE_IMPELLER"))
-  {
-    project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
-  }
+  // 渲染后端的唯一设置点是 flutter_window.cpp 的 OnCreate（它作用于实际使用的
+  // project_ 副本）。此处不再设置 impeller switch，避免被覆盖的死代码误导。
 
   std::vector<std::string> command_line_arguments =
       GetCommandLineArguments();

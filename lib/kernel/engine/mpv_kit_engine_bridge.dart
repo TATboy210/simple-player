@@ -65,15 +65,31 @@ extension _MpvKitBridge on _MpvKitState {
   void _onEvent(MpvEventData e) {
     switch (e) {
       case StartFileEvent():
+        _resumeStart.onStartFile();
         _onPlaying(!_player.paused.value);
       case FileLoadedEvent():
         _openFailureBreaker.reset();
         _reapplyFileScopedProps();
+      // 起播位置落定（seek 完成）后清除 start；见 ResumeStartGate 生命周期.
+      case PlaybackRestartEvent():
+        _clearResumeStartIfSettled();
       case EndFileEvent(reason: EndFileReason.eof):
+        _clearResumeStartIfSettled();
         _onCompleted();
+      case EndFileEvent():
+        // 装载失败等非 eof 结束：不会再有 playback-restart，在此清除残留 start.
+        _clearResumeStartIfSettled();
       default:
         break;
     }
+  }
+
+  /// 门闩到达"已落定"（playback-restart）或"已结束"（end-file）时清除 mpv `start`.
+  ///
+  /// side effect: 门闩处于 opening 时写 mpv `start` = none；其余阶段无操作.
+  void _clearResumeStartIfSettled() {
+    if (!_resumeStart.consumeSettled()) return;
+    _guard('clearResumeStart', () => _player.mpv.setProperty('start', 'none'));
   }
 
   /// 播放/暂停转换. EOF 抢占期 (_completing) 的 paused 不覆盖完成态.

@@ -408,15 +408,35 @@ void main() {
       engine.duration.value = 100000;
       await coordinator.playEntryAt(1); // a 断点应被清除
 
-      // 端到端读点: positionMs 已 null → resumeMs=0 → 不挂起补 seek —
-      // 从头起播 (现行为保留 42000 → resume 挂起 seek 跳回片尾 → 红).
+      // 断点已清 (positionMs == null) → 起播位置为 0 (从头), 不下发断点.
       final ok = await coordinator.resumeEntryAt(0);
       expect(ok, isTrue);
-      // 模拟"新条目开始播放" — position 落入低位锁存区 (<2s). 挂起的
-      // 补 seek 在此事件触发 (_pendingResumeMs 在 playEntryAt 之后才登记,
-      // jumpTo 自带的 position(0) 事件赶不上, 须显式泵一个低位事件).
-      engine.position.value = 500;
-      expect(engine.lastSeekToMs, isNull); // 无断点补 seek
+      expect(engine.lastJumpStartPositionMs, 0);
+      expect(engine.lastSeekToMs, isNull); // 不再装载后 seek
+    });
+
+    test('resumeEntryAt — 有断点时把断点作为一次性起播位置交给引擎', () async {
+      await engine.openPlaylist(['a.mp4', 'b.mp4']);
+      engine.duration.value = 100000;
+      engine.position.value = 42000;
+      await coordinator.playEntryAt(1); // a 记断点 42000 (切走时落盘)
+
+      final ok = await coordinator.resumeEntryAt(0);
+
+      expect(ok, isTrue);
+      expect(engine.lastJumpStartPositionMs, 42000);
+      expect(engine.lastSeekToMs, isNull, reason: '断点走起播参数, 不做装载后 seek');
+    });
+
+    test('playEntryAt — 从头播放始终下发起播位置 0', () async {
+      await engine.openPlaylist(['a.mp4', 'b.mp4']);
+      engine.duration.value = 100000;
+      engine.position.value = 42000;
+      await coordinator.playEntryAt(1); // a 记断点 42000
+
+      await coordinator.playEntryAt(0); // 普通播放 — 忽略断点
+
+      expect(engine.lastJumpStartPositionMs, 0);
     });
   });
 

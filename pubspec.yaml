@@ -2,7 +2,7 @@ name: simple_player_flutter
 description: "Simple Player - A dark-themed media player"
 publish_to: 'none'
 # pub accepts three-part SemVer only; 0.0.11 起停用 build 号,补丁轮以 0.0.12.1 形式映射 MSIX/display。
-version: 0.0.12
+version: 0.0.13
 
 environment:
   sdk: ^3.14.0
@@ -15,7 +15,7 @@ dependencies:
   # mpv_kit (自研 libmpv 0.41 FFI 绑定) — 唯一后端; mpv_kit_video 重导出
   # mpv_kit 并经 mpv_kit_libs build hook 打包 libmpv (sha256 校验), runner 无需改动.
   # MpvKitEngine implements MediaEngine. media_kit 全家已移除 (2026-10).
-  mpv_kit_video: ^0.1.4
+  mpv_kit_video: ^0.1.6
   path_provider: ^2.1.6
   # file_picker 已移除（2026-11）：文件/字幕对话框统一走
   # native_file_dialog_adapters.dart — Windows 优先 runner 异步 STA 对话框
@@ -93,6 +93,6 @@ msix_config:
   display_name: Simple Player
   publisher_display_name: Simple Player
   identity_name: com.simpleplayer.app
-  msix_version: 0.0.12.0
+  msix_version: 0.0.13.0
   logo_path: windows/runner/resources/app_icon.ico
   capabilities: internetClient

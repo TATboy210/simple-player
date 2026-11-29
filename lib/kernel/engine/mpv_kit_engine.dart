@@ -34,6 +34,7 @@ import 'mpv_property_mapper.dart';
 import 'open_failure_circuit_breaker.dart';
 import 'open_result.dart';
 import 'playlist_move_planner.dart';
+import 'resume_start_gate.dart';
 import 'shuffle_policy.dart';
 import 'video_effect_type.dart';
 import 'volume_resync_gate.dart';
@@ -63,7 +64,12 @@ class MpvKitEngine extends _MpvKitState
     Map<String, String> playerOptions = const {},
     @visibleForTesting Future<bool> Function(String path)? fileExists,
   }) : super(
-         Player(options: {...defaultOptions, ...playerOptions}),
+         // 关闭 libmpv 原生位置记忆：断点由 app 的 PlaylistCoordinator 统一管理
+         // (列表内切换 mpv 不保存位置, 双源会冲突); 起播位置经 `start` 属性下发。
+         Player(
+           options: {...defaultOptions, ...playerOptions},
+           resume: const MpvResumeOptions(enabled: false, saveOnQuit: false),
+         ),
          fileExists ?? ((path) => File(path).exists()),
        ) {
     _subscribe();
