@@ -21,12 +21,17 @@ class FakeLogger extends KernelLogger {
   final List<String> warnings = [];
   final List<String> infos = [];
 
+  /// debug 级结构化记录（G5 cacheStats 用例）— (message, context) 原样留存；
+  /// 既有 infos 行为不变（仍收 message 字符串）。
+  final List<(String, Map<String, Object?>?)> debugEntries = [];
+
   @override
   void trace(String message, {Map<String, Object?>? context}) {}
 
   @override
   void debug(String message, {Map<String, Object?>? context}) {
     infos.add(message);
+    debugEntries.add((message, context));
   }
 
   @override
@@ -640,6 +645,96 @@ void main() {
       monitor.start();
       await Future<void>.delayed(const Duration(milliseconds: 80));
       expect(monitor.snapshot(), isNotNull);
+
+      monitor.dispose();
+    });
+  });
+
+  // =========================================================================
+  // G5: cacheStats 注入 — memory_cache_stats 结构化周期记录
+  // =========================================================================
+  group('MemoryMonitor cacheStats (G5)', () {
+    late FakeRssProvider rss;
+    late FakeClock clock;
+
+    setUp(() {
+      rss = FakeRssProvider(10 * 1024 * 1024);
+      clock = FakeClock(DateTime(2026, 7, 20, 12, 0, 0));
+    });
+
+    test('注入 cacheStats 后周期 tick 输出约定键结构化记录', () async {
+      final logger = FakeLogger();
+      final monitor = MemoryMonitor(
+        rssProvider: rss,
+        clock: clock,
+        interval: const Duration(milliseconds: 50),
+        logger: logger,
+        cacheStats: () => {
+          'imageCacheCount': 12,
+          'imageCacheBytes': 1024 * 1024,
+          'thumbnailLruLength': 34,
+        },
+      );
+
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+
+      final statsEntries = logger.debugEntries
+          .where((entry) => entry.$1 == 'memory_cache_stats')
+          .toList();
+      expect(statsEntries, isNotEmpty);
+      final context = statsEntries.first.$2!;
+      expect(context['schemaVersion'], 1);
+      expect(context['imageCacheCount'], 12);
+      expect(context['imageCacheBytes'], 1024 * 1024);
+      expect(context['thumbnailLruLength'], 34);
+
+      monitor.dispose();
+    });
+
+    test('cacheStats 回调返回 null 时零新记录', () async {
+      final logger = FakeLogger();
+      final monitor = MemoryMonitor(
+        rssProvider: rss,
+        clock: clock,
+        interval: const Duration(milliseconds: 50),
+        logger: logger,
+        cacheStats: () => null,
+      );
+
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+
+      expect(
+        logger.debugEntries.where((entry) => entry.$1 == 'memory_cache_stats'),
+        isEmpty,
+      );
+      // 周期 RSS 打点照常（记录与缓存统计互不影响）。
+      expect(monitor.snapshot(), isNotNull);
+
+      monitor.dispose();
+    });
+
+    test('cacheStats=null 缺省零新记录且 RSS info 行逐字保持', () async {
+      final logger = FakeLogger();
+      final monitor = MemoryMonitor(
+        rssProvider: rss,
+        clock: clock,
+        interval: const Duration(milliseconds: 50),
+        logger: logger,
+      );
+
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+
+      expect(
+        logger.debugEntries.where((entry) => entry.$1 == 'memory_cache_stats'),
+        isEmpty,
+      );
+      // 2026-09-06 用户裁定的 RSS info 行口径逐字未动（G5 红线）。
+      expect(
+        logger.infos.where(
+          (message) => message.startsWith('[MemoryMonitor] RSS:'),
+        ),
+        isNotEmpty,
+      );
 
       monitor.dispose();
     });

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/resize_frame_metrics.dart';
+import 'package:simple_player_flutter/kernel/window_bridge/window_bridge.dart';
 
 /// 会话日志在摘要 schema 之外追加的归因字段（重尾帧统计）。
 const _attributionKeys = {'heavyRasterCount', 'heavyRasterInFadePhase'};
@@ -261,6 +262,152 @@ void main() {
       resizeSessionId.dispose();
     });
   });
+
+  group('ResizeFrameMetrics sessionKind 联动 (G2)', () {
+    test('注入 windowMode 后全屏进入关联窗内的会话分类 fullscreen-enter', () {
+      final resizing = ValueNotifier<bool>(false);
+      final resizeSessionId = ValueNotifier<int>(70);
+      final mode = ValueNotifier<WindowMode>(WindowMode.windowed);
+      final logger = _RecordingLogger();
+      final metrics = ResizeFrameMetrics(
+        isResizing: resizing,
+        resizeSessionId: resizeSessionId,
+        windowMode: mode,
+        logger: logger,
+        enabled: true,
+      );
+
+      // 进入全屏：mode 提交先于 resize 会话（实机常见时序）。
+      mode.value = WindowMode.fullscreen;
+      resizing.value = true;
+      resizing.value = false;
+
+      expect(logger.entries, hasLength(1));
+      expect(logger.entries.single.context?['sessionKind'], 'fullscreen-enter');
+      expect(logger.entries.single.context?['sessionId'], 70);
+
+      metrics.dispose();
+      mode.dispose();
+      resizing.dispose();
+      resizeSessionId.dispose();
+    });
+
+    test('进入全屏后模式无边沿的会话分类 fullscreen-resize', () {
+      final resizing = ValueNotifier<bool>(false);
+      final resizeSessionId = ValueNotifier<int>(71);
+      final mode = ValueNotifier<WindowMode>(WindowMode.fullscreen);
+      final logger = _RecordingLogger();
+      final metrics = ResizeFrameMetrics(
+        isResizing: resizing,
+        resizeSessionId: resizeSessionId,
+        windowMode: mode,
+        logger: logger,
+        enabled: true,
+      );
+
+      // 全屏中再 resize：无进入边沿（构造于 fullscreen 态）→ fullscreen-resize。
+      resizing.value = true;
+      resizing.value = false;
+
+      expect(
+        logger.entries.single.context?['sessionKind'],
+        'fullscreen-resize',
+      );
+
+      metrics.dispose();
+      mode.dispose();
+      resizing.dispose();
+      resizeSessionId.dispose();
+    });
+
+    test('退出全屏关联窗内分类 fullscreen-exit，窗外退化为 drag+settle', () {
+      final resizing = ValueNotifier<bool>(false);
+      final resizeSessionId = ValueNotifier<int>(72);
+      final mode = ValueNotifier<WindowMode>(WindowMode.fullscreen);
+      final logger = _RecordingLogger();
+      final clock = _FakeMonotonicClock();
+      final metrics = ResizeFrameMetrics(
+        isResizing: resizing,
+        resizeSessionId: resizeSessionId,
+        windowMode: mode,
+        logger: logger,
+        monotonicNow: clock.now,
+        enabled: true,
+      );
+
+      // 退出全屏 → 3s 内恢复 resize 会话 = fullscreen-exit。
+      mode.value = WindowMode.windowed;
+      resizing.value = true;
+      resizing.value = false;
+      expect(logger.entries.single.context?['sessionKind'], 'fullscreen-exit');
+
+      // 3s 关联窗外 → 与全屏事件无关 = drag+settle（windowed↔maximized 同款）。
+      clock.advance(const Duration(seconds: 4));
+      resizing.value = true;
+      resizing.value = false;
+      expect(logger.entries[1].context?['sessionKind'], 'drag+settle');
+
+      metrics.dispose();
+      mode.dispose();
+      resizing.dispose();
+      resizeSessionId.dispose();
+    });
+
+    test('未注入 windowMode 缺省 sessionKind 逐字 drag+settle', () {
+      final resizing = ValueNotifier<bool>(false);
+      final resizeSessionId = ValueNotifier<int>(73);
+      final logger = _RecordingLogger();
+      final metrics = ResizeFrameMetrics(
+        isResizing: resizing,
+        resizeSessionId: resizeSessionId,
+        logger: logger,
+        enabled: true,
+      );
+
+      resizing.value = true;
+      resizing.value = false;
+
+      expect(logger.entries.single.context?['sessionKind'], 'drag+settle');
+
+      metrics.dispose();
+      resizing.dispose();
+      resizeSessionId.dispose();
+    });
+
+    test('dispose 摘除 windowMode 监听后边沿不再喂分类器', () {
+      final resizing = ValueNotifier<bool>(false);
+      final resizeSessionId = ValueNotifier<int>(74);
+      final mode = ValueNotifier<WindowMode>(WindowMode.windowed);
+      final logger = _RecordingLogger();
+      final metrics = ResizeFrameMetrics(
+        isResizing: resizing,
+        resizeSessionId: resizeSessionId,
+        windowMode: mode,
+        logger: logger,
+        enabled: true,
+      );
+
+      metrics.dispose();
+      // dispose 后的模式边沿不得再触发任何回调（分类器已随 metrics 释放）。
+      mode.value = WindowMode.fullscreen;
+      expect(logger.entries, isEmpty);
+
+      mode.dispose();
+      resizing.dispose();
+      resizeSessionId.dispose();
+    });
+  });
+}
+
+/// 带可推进单调时钟的假钟 — 用于验证全屏事件 3s 关联窗边界。
+final class _FakeMonotonicClock {
+  Duration _elapsed = Duration.zero;
+
+  Duration now() => _elapsed;
+
+  void advance(Duration delta) {
+    _elapsed += delta;
+  }
 }
 
 final class _LogEntry {

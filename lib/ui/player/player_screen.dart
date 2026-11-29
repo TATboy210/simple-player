@@ -209,8 +209,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// windowMode 注入后,会话摘要按模式跨越分类(fullscreen-enter/exit/
   /// resize/drag+settle) — 全屏退出单帧异常的取证维度(C3):退出会话若
   /// 伴随 textureId 变化,指向 native 纹理重建;否则指向合成/布局侧。
+  /// G3: 归因可用性以 textureId 在场为准 — 生产形态 rect:null 下
+  /// textureId 监听照常挂载,归因信号不再恒空。
   void _createTextureProbe() {
-    // mpv_kit 纹理在 resize 时原地重分配 (textureId 恒定), 无 rect notifier.
+    // mpv_kit 纹理在 resize 时原地重分配 (textureId 恒定), 无 rect notifier —
+    // rect 保持 null, textureId-only 归因已接通(G3)。
     _textureProbe = VideoTextureResizeProbe(
       isResizing: widget.windowService.isResizing,
       resizeSessionId: widget.windowService.resizeSessionId,
@@ -219,11 +222,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
       windowMode: widget.windowService.mode,
     );
     // 并联纹理探针:采集同一 resize 会话的 build/raster 帧时序(debug/profile)。
-    // 复用探针已绑定的 isResizing/resizeSessionId 信号源;dispose 在 dispose() 内。
+    // 复用探针已绑定的 isResizing/resizeSessionId 信号源;windowMode 注入使
+    // metrics 会话摘要 sessionKind 与探针同源分类(G2);dispose 在 dispose() 内。
     _resizeMetrics?.dispose();
     _resizeMetrics = ResizeFrameMetrics(
       isResizing: widget.windowService.isResizing,
       resizeSessionId: widget.windowService.resizeSessionId,
+      windowMode: widget.windowService.mode,
       extraContext: _resizeAttributionContext,
     );
   }
