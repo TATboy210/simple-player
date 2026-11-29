@@ -52,8 +52,11 @@ void main() {
       expect(seed, const Rect.fromLTWH(320, 160, 1280, 720));
       expect(window.calls, contains('setSize=Size(1280.0, 720.0)'));
       expect(window.calls, contains('center'));
-      expect(window.calls.where((c) => c.startsWith('bounds=')), isEmpty,
-          reason: '不可达位置不得直接应用原矩形');
+      expect(
+        window.calls.where((c) => c.startsWith('bounds=')),
+        isEmpty,
+        reason: '不可达位置不得直接应用原矩形',
+      );
     });
 
     test('边缘可达 — 只露出 minimumReachableArea 的角落也算可达', () {
@@ -106,6 +109,45 @@ void main() {
       expect(window.calls, ['setSize=Size(1280.0, 720.0)', 'center']);
     });
 
+    test('position null 短路 — 不触发工作区查询；position 非 null 对照则查询', () {
+      final window = _CountingNativeWindow()
+        ..workAreasValue = [workArea]
+        ..workAreasError = StateError('display query failed');
+      const restore = GeometryRestore(supportsPositioning: true);
+
+      // position null：restoreBounds 恒返 null 且不读 workAreas（models/
+      // window_geometry.dart 首行短路）—— 查询不得触达（省一次同步 FFI
+      // 多屏枚举）。
+      final seed = restore.restore(
+        window,
+        const PersistedWindowState(
+          size: Size(1280, 720),
+          position: null,
+          alwaysOnTop: false,
+          isMaximized: false,
+        ),
+      );
+      expect(seed, const Rect.fromLTWH(320, 160, 1280, 720));
+      expect(window.calls, ['setSize=Size(1280.0, 720.0)', 'center']);
+      expect(window.workAreasReads, 0, reason: 'position null 时工作区查询不得触达');
+
+      // 对照：position 非 null —— 查询被触达（错误被容纳 → 空表信任原值）。
+      window
+        ..calls.clear()
+        ..workAreasReads = 0;
+      final reachable = restore.restore(
+        window,
+        const PersistedWindowState(
+          position: Offset(120, 80),
+          size: Size(1280, 720),
+          alwaysOnTop: false,
+          isMaximized: false,
+        ),
+      );
+      expect(reachable, const Rect.fromLTWH(120, 80, 1280, 720));
+      expect(window.workAreasReads, greaterThanOrEqualTo(1));
+    });
+
     test('workAreas 查询失败 — 空列表信任持久化原值（「不搬家」退化）', () {
       final window = FakeNativeWindow()
         ..workAreasValue = const <Rect>[]
@@ -127,8 +169,7 @@ void main() {
       expect(window.calls, isNot(contains('center')));
     });
 
-    test('Wayland（supportsPositioning=false）— 只应用尺寸，位置交 compositor',
-        () {
+    test('Wayland（supportsPositioning=false）— 只应用尺寸，位置交 compositor', () {
       final window = FakeNativeWindow()..workAreasValue = [workArea];
       const restore = GeometryRestore(supportsPositioning: false);
       final seed = restore.restore(
@@ -143,8 +184,11 @@ void main() {
       expect(window.calls, ['setSize=Size(1280.0, 720.0)']);
       expect(window.calls, isNot(contains('center')));
       // 种子取恢复后的实际 bounds（compositor 决定的位置）。
-      expect(seed, const Rect.fromLTWH(100, 100, 1280, 720),
-          reason: 'FakeNativeWindow 初始 bounds 的 topLeft & size');
+      expect(
+        seed,
+        const Rect.fromLTWH(100, 100, 1280, 720),
+        reason: 'FakeNativeWindow 初始 bounds 的 topLeft & size',
+      );
     });
 
     test('恢复几何遵守最小外框尺寸语义（与 minimumWindowSize 共用校验）', () {
@@ -166,4 +210,16 @@ void main() {
       expect(window.calls, contains('setSize=$small'));
     });
   });
+}
+
+/// 计数型 fake — 覆写 workAreas getter 统计查询触达次数（C-04：workAreasError
+/// 哨兵只能证「查询失败被容纳」，证不了「未触达」；判别需要读取计数）。
+class _CountingNativeWindow extends FakeNativeWindow {
+  int workAreasReads = 0;
+
+  @override
+  List<Rect> get workAreas {
+    workAreasReads++;
+    return super.workAreas;
+  }
 }

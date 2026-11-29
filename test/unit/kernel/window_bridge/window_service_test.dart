@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:ui';
 
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
@@ -14,6 +14,7 @@ import 'package:simple_player_flutter/kernel/window_bridge/service/window_servic
 import 'package:simple_player_flutter/kernel/window_bridge/window_mode.dart';
 
 import '../../../helpers/fake_native_window.dart';
+import '../../../helpers/window_service_test_kit.dart';
 
 /// 持久化快照 key（与 WindowPersistence 内部一致，仅测试直读用）。
 const _snapshotKey = 'windowSnapshot';
@@ -887,6 +888,36 @@ void main() {
     expect(window.disposed, isTrue);
   });
 
+  testWidgets('dispose 后帧尾滞留采样回调不触碰已释放 notifier/窗口', (tester) async {
+    final probeWindow = FakeNativeWindow();
+    final service = makeTestWindowService(nativeWindow: probeWindow);
+    await service.init();
+    await service.reveal();
+    // 基线读计数（init 的 restore 返回 window.bounds 自带 1 次 bounds 读）：
+    // 断言的是「dispose 后不再增长」，而非全期零读。
+    final maximizedReadsBefore = probeWindow.maximizedReads;
+    final boundsReadsBefore = probeWindow.boundsReads;
+
+    // 同帧交错构造：build 内先 noteGeometryChanged（非 idle 相位 → 经
+    // addPostFrameCallback 排帧尾采样，不可取消），再 dispose —— 滞留回调
+    // 必在本帧尾触发。canTrack 闭包的 !_disposed 首项短路使它不再触碰已
+    // 释放 mode/_native（旧行为读已释放 notifier 会抛，为判别性断言）。
+    await tester.pumpWidget(
+      _ProbeWidget(
+        onBuild: () {
+          service.noteGeometryChanged();
+          service.dispose();
+        },
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    // 读计数不变：dispose 前的校准读恰 1 次（基线 +1），帧尾滞留采样零 FFI 读
+    // （旧行为 sample() 会连读 isMaximized/isMinimized/bounds 并覆写 tracker）。
+    expect(probeWindow.maximizedReads, maximizedReadsBefore + 1);
+    expect(probeWindow.boundsReads, boundsReadsBefore);
+  });
+
   group('wayland profile (positioning unsupported)', () {
     test('restore applies size only — no bounds write, no center', () async {
       await seed(
@@ -933,4 +964,18 @@ void main() {
       expect(service.platformProfile.supportsWindowPositioning, isFalse);
     });
   });
+}
+
+/// 探针 widget — build 内执行交错动作（C-03 帧时序构造：入队与 dispose
+/// 同帧交叠，沿 testWidgets 帧调度验证滞留帧尾回调）。
+class _ProbeWidget extends StatelessWidget {
+  const _ProbeWidget({required this.onBuild});
+
+  final VoidCallback onBuild;
+
+  @override
+  Widget build(BuildContext context) {
+    onBuild();
+    return const SizedBox.shrink();
+  }
 }

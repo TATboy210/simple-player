@@ -236,6 +236,39 @@ void main() {
       });
     });
 
+    test('冷却置脏 120ms 内进全屏 — 尾沿到期不读 FFI 且不冲掉 fullscreen', () {
+      fakeAsync((async) {
+        final controller = ModeController(
+          mode: ValueNotifier(WindowMode.windowed),
+          window: () => window,
+        );
+        controller.syncFromNative(revealed: true); // 首沿（windowed）读 1 次
+        expect(window.maximizedReads, 1);
+        window.completeUnmaximize();
+        controller.syncFromNative(revealed: true); // 冷却内置脏（几何边沿）
+        expect(window.maximizedReads, 1);
+        async.elapse(const Duration(milliseconds: 60)); // 冷却窗尚未到期
+        // 置脏窗内进全屏（F 键路径）：意图先置、mode=fullscreen。
+        controller.setMode(WindowMode.fullscreen);
+        expect(controller.fullscreenIntent, isTrue);
+        expect(controller.mode.value, WindowMode.fullscreen);
+        async.elapse(const Duration(milliseconds: 120)); // 尾沿到期
+        // 契约 4 尾沿补全：尾沿回调不得绕过入口守卫读 isMaximized，
+        // 更不得把 fullscreen 冲回 windowed（标题栏弹出 + 意图残留）。
+        expect(window.maximizedReads, 1, reason: '尾沿回调不得读 isMaximized');
+        expect(
+          controller.mode.value,
+          WindowMode.fullscreen,
+          reason: '尾沿校准不得把 fullscreen 冲回 windowed',
+        );
+        expect(
+          controller.fullscreenIntent,
+          isTrue,
+          reason: '校准让位 = 整体让位 — 尾沿不得触碰意图/模式',
+        );
+      });
+    });
+
     test('全屏意图/全屏中早退 — 不读不耗冷却窗；退出后首个边沿立即校准', () {
       fakeAsync((async) {
         final controller = ModeController(

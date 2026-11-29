@@ -73,8 +73,7 @@ void main() {
       });
     });
 
-    test('注入捕获型调度器：帧内多次 tick 只排 1 个延迟采样 task（pending 守卫）',
-        () {
+    test('注入捕获型调度器：帧内多次 tick 只排 1 个延迟采样 task（pending 守卫）', () {
       final scheduled = <void Function()>[];
       final gated = NormalBoundsTracker(
         window: () => window,
@@ -145,6 +144,43 @@ void main() {
       gated.noteChanged(); // pending 已复位 → 重新可排
       expect(scheduled.length, 2);
       gated.dispose();
+    });
+
+    test('canTrack=false / window null 早退 — 不排调度不耗冷却窗；恢复后首沿立即排期', () {
+      final scheduled = <void Function()>[];
+      canTrack = false;
+      final gated = NormalBoundsTracker(
+        window: () => window,
+        canTrack: () => canTrack,
+        postFrameScheduler: (task) => scheduled.add(task),
+      );
+      addTearDown(gated.dispose);
+      window.boundsValue = const Rect.fromLTWH(10, 20, 900, 500);
+
+      fakeAsync((async) {
+        gated.noteChanged(); // 全屏期（canTrack=false）：首行早退
+        expect(scheduled, isEmpty, reason: 'canTrack=false 不得排帧调度闭包');
+        expect(window.boundsReads, 0, reason: '没有读就没有冷却窗');
+        async.elapse(const Duration(milliseconds: 50)); // 冷却窗内恢复
+        expect(window.boundsReads, 0, reason: '无挂起冷却 Timer — 尾沿无动作');
+
+        canTrack = true; // 退出全屏：首个正常首沿立即排期（不被残留冷却吞掉）
+        gated.noteChanged();
+        expect(scheduled.length, 1);
+        scheduled.single(); // 帧尾执行
+        expect(window.boundsReads, 1);
+        expect(gated.value, const Rect.fromLTWH(10, 20, 900, 500));
+
+        // 未绑定窗口同理不排。
+        final detached = NormalBoundsTracker(
+          window: () => null,
+          canTrack: () => true,
+          postFrameScheduler: (task) => scheduled.add(task),
+        );
+        addTearDown(detached.dispose);
+        detached.noteChanged();
+        expect(scheduled.length, 1, reason: 'window null 同理不排调度');
+      });
     });
   });
 

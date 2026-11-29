@@ -24,11 +24,17 @@ class GeometryRestore {
       window.setSize(persisted.size);
       return window.bounds;
     }
-    final rect = restoreBounds(
-      position: persisted.position,
-      size: persisted.size,
-      workAreas: _workAreasOrEmpty(window),
-    );
+    // 调用序短路：position null 时 restoreBounds 恒返 null 且不读 workAreas
+    // （models/window_geometry.dart 首行）——先短路再查询，冷启动/无坐标恢复
+    // 省一次同步 FFI 多屏枚举与 List 分配，也避免无坐标快照时的无意义查询
+    // 失败警告。
+    final rect = persisted.position == null
+        ? null
+        : restoreBounds(
+            position: persisted.position,
+            size: persisted.size,
+            workAreas: _workAreasOrEmpty(window),
+          );
     if (rect != null) {
       window.bounds = rect;
       return rect;

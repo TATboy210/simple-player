@@ -92,7 +92,11 @@ class WindowService {
   /// 首次使用必在构造完成之后。
   late final NormalBoundsTracker _bounds = NormalBoundsTracker(
     window: () => _native,
-    canTrack: () => _revealed && !mode.value.isFullscreen,
+    // !_disposed 首项（短路求值次序即防线）：addPostFrameCallback 不可取消，
+    // dispose 与 resize 帧尾交叠时滞留回调不得触碰已释放的 mode notifier 与
+    // _native —— 与 PersistQueue.isDisposed、noteGeometryChanged 的 disposed
+    // 早退同一防线。
+    canTrack: () => !_disposed && _revealed && !mode.value.isFullscreen,
     // 帧内 tick 的同步 FFI 采样让位当帧 build/raster：非 idle 相位延后到
     // 帧尾执行（kernel 引用 SchedulerBinding 有先例：resize_frame_metrics.dart）。
     // 防御：binding 未初始化的环境（纯 Dart 测试等）降级为立即采样 —
