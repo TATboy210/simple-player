@@ -54,6 +54,11 @@ class NormalBoundsTracker {
   /// Side effect：首沿读取原生窗口属性经调度 seam 排期（默认立即），
   /// 并启动冷却 Timer。尾沿补采由 Timer 触发（天然帧外，直接采样）。
   void noteChanged() {
+    // 早退发生在节流簿记之前：没有读就没有冷却窗（对齐 ModeController
+    // syncFromNative 入口守卫语义）——canTrack=false（全屏期）/ window null
+    // 时不排帧调度闭包、不创建 120ms Timer，也避免全屏残留冷却窗吞掉退出
+    // 全屏后的首个正常首沿采样。
+    if (!canTrack() || window() == null) return;
     if (_cooldown?.isActive ?? false) {
       _dirty = true;
       return;

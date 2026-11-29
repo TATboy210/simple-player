@@ -109,9 +109,11 @@ class ModeController {
   /// 节流簿记之前：没有读就没有冷却窗。限的是每帧频率而非边沿数——每个
   /// 几何边沿仍保有校准机会（首沿即读或尾沿补读）。
   void syncFromNative({required bool revealed}) {
+    // 零成本布尔检查前置、window() 取值后置——与上方文档注释「早退发生在
+    // 节流簿记之前」语义对齐，不改变任何早退分支的可见行为。
+    if (!revealed || _fullscreenIntent || mode.value.isFullscreen) return;
     final window = this.window();
-    if (window == null || !revealed) return;
-    if (_fullscreenIntent || mode.value.isFullscreen) return;
+    if (window == null) return;
     if (_calibrationTimer?.isActive ?? false) {
       _calibrationDirty = true;
       return;
@@ -128,6 +130,10 @@ class ModeController {
   void _calibrate() {
     final window = this.window();
     if (window == null) return;
+    // 契约 4「全屏期间校准让位」的尾沿补全：120ms 置脏窗内进全屏时，尾沿
+    // Timer 回调此前会绕过 syncFromNative 入口守卫直接读 isMaximized，并把
+    // mode 冲回 windowed、留下意图残留。
+    if (_fullscreenIntent || mode.value.isFullscreen) return;
     mode.value = window.isMaximized
         ? WindowMode.maximized
         : WindowMode.windowed;
