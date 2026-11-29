@@ -318,4 +318,126 @@ void main() {
       });
     });
   });
+
+  group('ModeController.setMode 五时刻通知（G6 seam）', () {
+    // 通知序 = 既有语句序的邻位镜像（intent/uiSwap/suppress/snap/calibrate）。
+    // 既有契约 4 用例零修改全绿 = 零重排的机器证明；本组锁定通知自身的
+    // (moment, target) 序列口径（07-01-PLAN Task 2 behavior 节）。
+    late List<(String, WindowMode)> moments;
+    late ModeController controller;
+
+    setUp(() {
+      moments = <(String, WindowMode)>[];
+      controller = ModeController(
+        mode: ValueNotifier(WindowMode.windowed),
+        window: () => window,
+        onTransitionMoment: (moment, target) => moments.add((moment, target)),
+      );
+    });
+
+    test('全屏进：intent → uiSwap → suppress → snap，target 恒 fullscreen', () async {
+      await controller.setMode(WindowMode.fullscreen);
+
+      expect(moments, <(String, WindowMode)>[
+        (ModeController.momentIntent, WindowMode.fullscreen),
+        (ModeController.momentUiSwap, WindowMode.fullscreen),
+        (ModeController.momentSuppress, WindowMode.fullscreen),
+        (ModeController.momentSnap, WindowMode.fullscreen),
+      ]);
+    });
+
+    test('全屏出（宿主非最大化）：uiSwap → snap → suppress，无 calibrate', () async {
+      await controller.setMode(WindowMode.fullscreen);
+      moments.clear();
+      window.maximized = false;
+
+      await controller.setMode(WindowMode.windowed);
+
+      expect(moments, <(String, WindowMode)>[
+        (ModeController.momentUiSwap, WindowMode.windowed),
+        (ModeController.momentSnap, WindowMode.windowed),
+        (ModeController.momentSuppress, WindowMode.windowed),
+      ]);
+    });
+
+    test(
+      '全屏出落回最大化：uiSwap → snap → suppress → calibrate（target=maximized）',
+      () async {
+        await controller.setMode(WindowMode.fullscreen);
+        moments.clear();
+        // 原生在进入前是最大化：退出全屏后宿主恢复最大化形态（:86-88 校准回写）。
+        window.maximized = true;
+
+        await controller.setMode(WindowMode.windowed);
+
+        expect(moments, <(String, WindowMode)>[
+          (ModeController.momentUiSwap, WindowMode.windowed),
+          (ModeController.momentSnap, WindowMode.windowed),
+          (ModeController.momentSuppress, WindowMode.windowed),
+          (ModeController.momentCalibrate, WindowMode.maximized),
+        ]);
+      },
+    );
+
+    test('windowed → maximize：uiSwap + snap（原生命令下发时刻）', () async {
+      await controller.setMode(WindowMode.maximized);
+
+      expect(moments, <(String, WindowMode)>[
+        (ModeController.momentUiSwap, WindowMode.maximized),
+        (ModeController.momentSnap, WindowMode.maximized),
+      ]);
+    });
+
+    test(
+      'maximize → unmaximize（restore）：uiSwap + snap，无 suppress 无 calibrate',
+      () async {
+        await controller.setMode(WindowMode.maximized);
+        moments.clear();
+
+        await controller.setMode(WindowMode.windowed);
+
+        expect(moments, <(String, WindowMode)>[
+          (ModeController.momentUiSwap, WindowMode.windowed),
+          (ModeController.momentSnap, WindowMode.windowed),
+        ]);
+      },
+    );
+
+    test('无残留早退与 fullscreen 中重复进入 — 零通知', () async {
+      await controller.setMode(WindowMode.windowed); // 同模式早退
+      await controller.setMode(WindowMode.fullscreen);
+      moments.clear();
+      await controller.setMode(WindowMode.fullscreen); // 全屏中重复进入早退
+
+      expect(moments, isEmpty);
+    });
+
+    test('seam=null 默认构造 — 零开销直通，行为与既有测试完全一致', () async {
+      final silent = ModeController(
+        mode: ValueNotifier(WindowMode.windowed),
+        window: () => window, // 未接 seam（现网构造点形态）
+      );
+
+      await silent.setMode(WindowMode.fullscreen);
+      expect(silent.mode.value, WindowMode.fullscreen);
+      await silent.setMode(WindowMode.windowed);
+      expect(silent.mode.value, WindowMode.windowed);
+    });
+
+    test('syncFromNative 现查校准 — calibrate 通知 target 随 isMaximized', () {
+      window.completeMaximize();
+      controller.syncFromNative(revealed: true); // 冷却新窗首沿即读
+      expect(moments, <(String, WindowMode)>[
+        (ModeController.momentCalibrate, WindowMode.maximized),
+      ]);
+
+      moments.clear();
+      controller.dispose(); // 撤冷却 Timer — 第二次调用走新窗首沿语义
+      window.completeUnmaximize();
+      controller.syncFromNative(revealed: true);
+      expect(moments, <(String, WindowMode)>[
+        (ModeController.momentCalibrate, WindowMode.windowed),
+      ]);
+    });
+  });
 }

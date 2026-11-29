@@ -156,7 +156,16 @@ class _PlayerFeatureState extends State<PlayerFeature> {
     // 启动时序收尾 — playerInit 打点后输出整条 Timeline 日志（幂等）。
     widget.startupTimeline.mark(StartupTimeline.phasePlayerInit);
     widget.startupTimeline.ready();
-    if (mounted) setState(() => _ready = true);
+    if (mounted) {
+      setState(() => _ready = true);
+      // G4 首内容帧锚 — _ready 置位后的首帧 = 非空壳内容帧（此前 build 返回
+      // SizedBox.shrink 空壳，research 盘点二 §2.1/§2.3）。post-frame 打点
+      // 只进诊断面，零 UI/时序副作用；锚点走 StartupTimeline 独立锚点时钟
+      //（ready() 已停既有停表，首内容帧锚天然晚于 ready — 禁复用已停表）。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        widget.startupTimeline.anchor(StartupTimeline.phaseFirstContentFrame);
+      });
+    }
   }
 
   /// 拖拽悬停翻转入口 — tear-off 引用（identity 稳定），直写 notifier。

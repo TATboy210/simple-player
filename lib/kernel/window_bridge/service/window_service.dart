@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../../diagnostics/kernel_logger.dart';
+import '../../diagnostics/mode_transition_trace.dart';
 import '../../persistence/window_persistence.dart';
 import '../platform/close_notifier_bridge.dart';
 import '../platform/platform_profile.dart';
@@ -125,9 +126,19 @@ class WindowService {
     onSettled: _onResizeSettled,
   );
 
+  /// G6 过渡诊断 — 非 Release 构造并接入 ModeController 通知 seam
+  /// （Release 为 null = 通知调用 `?.` 旁路，零开销直通）。构造只建对象
+  /// 不挂 callback（FrameTiming 采集在会话开启时才挂）；dispose 段对称
+  /// 摘除（沿本文件 dispose 纪律）。window_bridge→diagnostics 同向先例：
+  /// 本文件 kernel_logger import。
+  late final ModeTransitionTrace? _trace = kReleaseMode
+      ? null
+      : ModeTransitionTrace();
+
   late final ModeController _modeController = ModeController(
     mode: mode,
     window: () => _native,
+    onTransitionMoment: _trace?.onMoment,
   );
 
   late final PersistQueue _persistQueue = PersistQueue(
@@ -337,6 +348,7 @@ class WindowService {
     _session.cancel();
     _bounds.dispose();
     _modeController.dispose();
+    _trace?.dispose();
     _native?.dispose();
     mode.dispose();
     isResizing.dispose();

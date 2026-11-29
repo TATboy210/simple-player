@@ -70,4 +70,113 @@ void main() {
       expect(context.containsKey('playerInitMs'), isFalse);
     });
   });
+
+  // --- G4 启动锚（startup_anchors）— FE-BASE-01 A 列测量面 ---
+  //
+  // 锚点时间戳注入确定性时钟断言字段名与数值（schema 锁）；既有
+  // startup_timeline 4 阶段记录 schema 由上方既有用例零修改全绿锁定。
+  group('StartupTimeline G4 启动锚（startup_anchors）', () {
+    test('用例① ready() 前打锚 — 既有 4 阶段 schema 逐字同，ready 后锚仍可记录', () {
+      final sink = RecordingLogSink();
+      final timeline = StartupTimeline(logger: KernelLoggerImpl(sink));
+
+      timeline.mark(StartupTimeline.phaseInfrastructure);
+      timeline.anchor(StartupTimeline.phaseFirstFrameRasterized);
+      timeline.ready(); // 既有 startup_timeline 记录（schema 锁见上方既有用例）
+      timeline.anchor(StartupTimeline.phaseRevealed); // ready 后仍被记录
+      timeline.anchor(StartupTimeline.phaseFirstContentFrame); // 触发输出
+
+      expect(sink.records, hasLength(2));
+      final (anchorLevel, anchorMessage, anchorContext) = sink.records[1];
+      expect(anchorLevel, LogLevel.debug);
+      expect(anchorMessage, 'startup_anchors');
+      // ready() 前打的首帧锚 + ready() 后打的亮窗锚都在记录里。
+      expect(anchorContext!['firstFrameRasterizedMs'], isA<int>());
+      expect(anchorContext['revealedMs'], isA<int>());
+      expect(anchorContext['firstContentFrameMs'], isA<int>());
+    });
+
+    test('用例② ready() 后打锚 — 锚点时钟独立于停表，时间戳随注入时钟递增', () {
+      final sink = RecordingLogSink();
+      var nowUs = 0;
+      final timeline = StartupTimeline(
+        logger: KernelLoggerImpl(sink),
+        monotonicNow: () => Duration(microseconds: nowUs),
+      );
+
+      timeline.mark(StartupTimeline.phaseInfrastructure);
+      timeline.ready(); // _stopwatch 停表（elapsed 冻结）
+      nowUs = 1000;
+      timeline.anchor(StartupTimeline.phaseFirstFrameRasterized);
+      nowUs = 5000;
+      timeline.anchor(StartupTimeline.phaseRevealed);
+      nowUs = 90000;
+      timeline.anchor(StartupTimeline.phaseFirstContentFrame);
+
+      expect(sink.records, hasLength(2));
+      final (_, _, context) = sink.records[1];
+      // 三锚时间戳互不相同且递增 — 禁复用已停表（elapsed 冻结）的行为锁：
+      // 若复用了 ready() 后已停的表，三值会全为同一冻结值。
+      expect(context!['firstFrameRasterizedMs'], 1);
+      expect(context['revealedMs'], 5);
+      expect(context['firstContentFrameMs'], 90);
+    });
+
+    test('用例③ startup_anchors schema 锁 — 4 字段 + schemaVersion，重复输出 no-op', () {
+      final sink = RecordingLogSink();
+      final timeline = StartupTimeline(logger: KernelLoggerImpl(sink));
+
+      timeline.anchor(StartupTimeline.phaseFirstFrameRasterized);
+      timeline.anchor(StartupTimeline.phaseRevealed);
+      timeline.anchor(StartupTimeline.phaseFirstContentFrame); // 触发输出
+      timeline.anchor(StartupTimeline.phaseFirstFrameRasterized); // 已熔断，忽略
+      timeline.anchor(StartupTimeline.phaseFirstContentFrame); // 已熔断，忽略
+
+      expect(sink.records, hasLength(1));
+      final (level, message, context) = sink.records.single;
+      expect(level, LogLevel.debug);
+      expect(message, 'startup_anchors');
+      // schema 逐字锁定（FE-BASE-01 A 列字段名）— 任何增删字段都须同步
+      // 改本用例并评估 07-03 采集脚本的解析面。
+      expect(context!.keys.toSet(), <String>{
+        'schemaVersion',
+        'firstFrameRasterizedMs',
+        'revealedMs',
+        'firstContentFrameMs',
+        'revealTimeoutCount',
+      });
+      expect(context['schemaVersion'], 1);
+      expect(context['revealTimeoutCount'], 0);
+    });
+
+    test('用例④ 超时计数注入 — noteRevealTimeout 后 revealTimeoutCount=1', () {
+      final sink = RecordingLogSink();
+      final timeline = StartupTimeline(logger: KernelLoggerImpl(sink));
+
+      timeline.noteRevealTimeout(); // main.dart 超时路径的结构化面
+      timeline.anchor(StartupTimeline.phaseFirstFrameRasterized);
+      timeline.anchor(StartupTimeline.phaseRevealed);
+      timeline.anchor(StartupTimeline.phaseFirstContentFrame);
+
+      expect(sink.records, hasLength(1));
+      final (_, _, context) = sink.records.single;
+      expect(context!['revealTimeoutCount'], 1);
+    });
+
+    test('用例⑤ Release（enabled=false 注入）— 锚点 API 与输出全 no-op', () {
+      final sink = RecordingLogSink();
+      final timeline = StartupTimeline(
+        logger: KernelLoggerImpl(sink),
+        enabled: false,
+      );
+
+      timeline.mark(StartupTimeline.phaseInfrastructure);
+      timeline.anchor(StartupTimeline.phaseFirstFrameRasterized);
+      timeline.noteRevealTimeout();
+      timeline.anchor(StartupTimeline.phaseFirstContentFrame); // 不触发输出
+      timeline.ready(); // 既有 no-op 语义同样适用
+
+      expect(sink.records, isEmpty);
+    });
+  });
 }
