@@ -25,6 +25,8 @@ mixin _MpvKitPlayback on _MpvKitState {
     final gen = ++_operationGeneration;
     _state.value = MediaState.opening;
     try {
+      // 单文件装载不带断点：清除可能残留的 start，防止被本次 loadfile 误消费.
+      _setResumeStart(0);
       // play:false — 起播由 PlaybackController 成功后显式 play() 控制.
       await _player.open(trimmed, play: false);
       if (!_isCurrentGeneration(gen)) return const OpenSuperseded();

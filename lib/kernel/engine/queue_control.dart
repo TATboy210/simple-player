@@ -24,7 +24,13 @@ abstract class QueueControl {
   /// ensures: 成功时队列镜像已更新、state == idle (调用方随后 play());
   ///   当前播放被替换 (mpv `loadlist` 重建队列).
   /// returns: [OpenSuccess] / [OpenError]; 被新请求取代时 [OpenSuperseded].
-  Future<OpenResult> openPlaylist(List<String> paths, {int startIndex});
+  /// [startPositionMs] > 0 时 [startIndex] 条目从该位置起播（断点续播，一次性，
+  /// 不影响队列中其他条目）；0 表示从头播放。
+  Future<OpenResult> openPlaylist(
+    List<String> paths, {
+    int startIndex,
+    int startPositionMs = 0,
+  });
 
   /// 追加条目到队列末尾 — 不打断当前播放 (mpv `loadfile append`).
   Future<void> appendToQueue(List<String> paths);
@@ -54,7 +60,8 @@ abstract class QueueControl {
   Future<void> sortQueue(List<String> targetOrder);
 
   /// 跳到指定索引并播放; 越界 (index ∉ [0, length)) 为 no-op 返回 `false`.
-  Future<bool> jumpTo(int index);
+  /// 跳到队列条目 [index] 并开始播放；[startPositionMs] > 0 时从断点起播（一次性）。
+  Future<bool> jumpTo(int index, {int startPositionMs = 0});
 
   /// 跳到下一个条目.
   ///

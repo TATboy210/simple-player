@@ -59,6 +59,9 @@ abstract class _MpvKitState implements MediaEngine {
   /// WASAPI 首播音量 re-sync 门 (v0.0.8.1).
   final VolumeResyncGate _volumeResync = VolumeResyncGate();
 
+  /// 断点续播起播位置门闩 — 管理 mpv `start` 属性的设置与清除时机 (见 [ResumeStartGate]).
+  final ResumeStartGate _resumeStart = ResumeStartGate();
+
   /// 最近下发给 mpv 的 volume 值 (0~100) — 用于识别 mpv 属性回流的"回声".
   ///
   /// `setVolume` 先写 [_volume] (权威 = 滑条值), mpv 随后把同一数值经

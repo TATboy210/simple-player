@@ -2,11 +2,10 @@
 ///
 /// 覆盖: 5s 断点刷新只替换变化的一条 (其余条目实例 identical, 单次通知)、
 /// 缩略图 evict 注入、BreakpointSampler / BreakpointRecorder /
-/// PlaylistResumeSeeker / PlaylistMetaCache / QueueObserver 纯逻辑.
+/// PlaylistMetaCache / QueueObserver 纯逻辑.
 /// 全部 FakeEngine + 假时钟, 无 libmpv FFI, 无真实延时.
 library;
 
-import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
@@ -15,7 +14,6 @@ import 'package:simple_player_flutter/kernel/services/playlist_breakpoint.dart';
 import 'package:simple_player_flutter/kernel/services/playlist_coordinator.dart';
 import 'package:simple_player_flutter/kernel/services/playlist_meta_cache.dart';
 import 'package:simple_player_flutter/kernel/services/playlist_queue_observer.dart';
-import 'package:simple_player_flutter/kernel/services/playlist_resume_seeker.dart';
 
 import '../../helpers/fake_engine.dart';
 
@@ -241,38 +239,6 @@ void main() {
 
       meta.remove('a');
       expect(meta['a'], isNull);
-    });
-  });
-
-  group('PlaylistResumeSeeker', () {
-    test('低位锁存 + 时长有效才触发, 一次性消费', () {
-      fakeAsync((async) {
-        final seeker = PlaylistResumeSeeker()..arm(30000);
-
-        // 上曲残留高位 position — 不触发.
-        expect(seeker.onPosition(liveMs: 50000, engineDurationMs: 9000), null);
-        // 低位但时长未就绪 — 不触发.
-        expect(seeker.onPosition(liveMs: 100, engineDurationMs: 0), null);
-        // 低位 + 时长有效 → 返回挂起位置并清除.
-        expect(seeker.onPosition(liveMs: 100, engineDurationMs: 9000), 30000);
-        expect(seeker.hasPending, isFalse);
-        expect(seeker.onPosition(liveMs: 100, engineDurationMs: 9000), null);
-        seeker.dispose();
-      });
-    });
-
-    test('onDuration 首次有效即补齐; 超时 5s 放弃挂起', () {
-      fakeAsync((async) {
-        final seeker = PlaylistResumeSeeker()..arm(1000);
-        expect(seeker.onDuration(0), null);
-        expect(seeker.onDuration(80000), 1000);
-
-        seeker.arm(2000);
-        async.elapse(const Duration(seconds: 5));
-        expect(seeker.hasPending, isFalse, reason: '超时放弃, 不悬挂');
-        expect(seeker.onDuration(80000), null);
-        seeker.dispose();
-      });
     });
   });
 

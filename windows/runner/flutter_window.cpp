@@ -244,19 +244,20 @@ bool FlutterWindow::OnCreate() {
   }
   g_main_window = GetHandle();
 
-  // 渲染后端（libnativeapi/nativeapi#30 取证）：Windows 拖拽/resize 场景
-  // Impeller（经 ANGLE 走 GLES）实测显著劣于 Skia —— rasterP95 36.6ms vs
-  // 21.3ms（同机同帧集）。默认锁 Skia；SIMPLER_PLAYER_IMPELLER=1 恢复
-  // Impeller 以便后续 A/B 复测（上游优化落地后可再切回 Default）。
+  // 渲染后端：默认启用 Impeller（2026-11-26 用户裁决，覆盖 2026-11-07 的
+  // Skia 锁定结论；数据见 docs/audit/glass-perf-ab.md 第六节）。
+  // 已知回归引用：#191353（变慢）/ #191497（内存高）/ #192918（BackdropFilter
+  // 擦内容）。出现问题时设置 SIMPLER_PLAYER_SKIA=1 即可回退 Skia 复测。
+  // 显式 set 而非依赖 SDK 默认值，保证行为与代码注释一致。
   {
     wchar_t buffer[8] = {};
-    DWORD read = GetEnvironmentVariableW(L"SIMPLER_PLAYER_IMPELLER", buffer,
+    DWORD read = GetEnvironmentVariableW(L"SIMPLER_PLAYER_SKIA", buffer,
                                          static_cast<DWORD>(std::size(buffer)));
-    const bool use_impeller =
+    const bool force_skia =
         read > 0 && read < std::size(buffer) && wcscmp(buffer, L"1") == 0;
-    project_.set_impeller_switch(use_impeller
-                                     ? flutter::ImpellerSwitch::Enabled
-                                     : flutter::ImpellerSwitch::Disabled);
+    project_.set_impeller_switch(force_skia
+                                     ? flutter::ImpellerSwitch::Disabled
+                                     : flutter::ImpellerSwitch::Enabled);
   }
 
   RECT frame = GetClientArea();
