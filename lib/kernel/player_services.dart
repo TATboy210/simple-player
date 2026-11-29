@@ -22,6 +22,7 @@
 library;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show PaintingBinding;
 
 import 'diagnostics/clock.dart';
 import 'diagnostics/error_reporter.dart';
@@ -29,6 +30,7 @@ import 'diagnostics/kernel_logger.dart';
 import 'diagnostics/player_error_report_bridge.dart';
 import 'diagnostics/memory_monitor.dart';
 import 'diagnostics/rss_provider.dart';
+import 'diagnostics/steady_state_frame_sampler.dart';
 
 import 'window_bridge/service/window_service.dart';
 import 'engine/media_engine.dart';
@@ -40,6 +42,7 @@ import 'services/playback_controller.dart';
 import 'services/playlist_coordinator.dart';
 import 'services/subtitle_service.dart';
 import 'services/track_preference_service.dart';
+import 'services/thumbnail_service.dart';
 import 'services/video_processing_service.dart';
 
 /// 播放器服务容器 — 创建并管理所有播放服务的生命周期.
@@ -77,6 +80,12 @@ class PlayerServices {
 
   /// 内存治理状态锚点监听 (v0.0.9, debug/profile) — dispose 时摘除。
   void Function()? _engineStateListener;
+
+  /// G1 稳态帧采样器 (debug/profile 常驻 60s 滚动窗) — dispose 时对称摘除。
+  SteadyStateFrameSampler? _frameSampler;
+
+  /// G5 模式切换 RSS 锚点监听 (debug/profile) — dispose 时摘除。
+  void Function()? _modeAnchorListener;
 
   MediaEngine get engine => _engine!;
 
@@ -158,8 +167,23 @@ class PlayerServices {
           rssProvider: const ProcessInfoRssProvider(),
           clock: const SystemClock(),
           logger: KernelLoggerImpl.I,
+          // G5 缓存统计 — imageCache 条数/字节 + 缩略图 LRU 长度（Dart 侧
+          // 缓存 vs mpv 缓冲占比归因面）；只读、非 Release 门内、随 30s 周期
+          // tick 一次性读取。cacheLength 为诊断只读访问器（@visibleForTesting
+          // 标注沿测试缝先例；此处为 G5 约定的生产读取面，ignore 为有据豁免，
+          // 缓存文件零改动）。
+          cacheStats: () => {
+            'imageCacheCount': PaintingBinding.instance.imageCache.currentSize,
+            'imageCacheBytes':
+                PaintingBinding.instance.imageCache.currentSizeBytes,
+            // ignore: invalid_use_of_visible_for_testing_member
+            'thumbnailLruLength': ThumbnailService.cacheLength,
+          },
         );
         MemoryMonitor.init(memoryMonitor);
+        // G1 稳态采样器 — 常驻 60s 滚动窗 FrameTiming 聚合（稳态 jank30 与
+        // raster 分位基线采集面），Release 门内构造、dispose 对称摘除。
+        _frameSampler = SteadyStateFrameSampler(logger: KernelLoggerImpl.I);
       }
 
       _throwIfDisposed();
@@ -183,6 +207,15 @@ class PlayerServices {
           }
         };
         _engine?.state.addListener(_engineStateListener!);
+        // G5 模式切换锚点 — 窗口模式每次变化即时采样 RSS 并带模式名入日志
+        // (沿上方 state: 锚点先例; 模式切换低频事件不加节流)。window_bridge
+        // 零改动 — 监听只在 player_services 侧挂/摘, dispose 对称解除。
+        _modeAnchorListener = () {
+          if (MemoryMonitor.isInitialized) {
+            MemoryMonitor.I.sampleNow('mode:${windowService.mode.value.name}');
+          }
+        };
+        windowService.mode.addListener(_modeAnchorListener!);
       }
 
       _throwIfDisposed();
@@ -265,6 +298,12 @@ class PlayerServices {
       _engine?.state.removeListener(_engineStateListener!);
       _engineStateListener = null;
     }
+    // 摘模式锚点监听 — windowService 为组合根借入依赖 (notifier 生命周期更长),
+    // 但保持借用规则: 借用方销毁前解除回调引用 (G5, 与上方挂载对称)。
+    if (_modeAnchorListener != null) {
+      windowService.mode.removeListener(_modeAnchorListener!);
+      _modeAnchorListener = null;
+    }
     if (_videoProcessingCreated) _disposeSafely(_videoProcessing?.dispose);
     // Detach diagnostics before disposing either notifier owner or callback user.
     _disposeSafely(_playerErrorBridge?.dispose);
@@ -279,6 +318,9 @@ class PlayerServices {
     _settings = null;
     if (_controllerCreated) _disposeSafely(_controller?.dispose);
     if (_engineCreated) _disposeSafely(_engine?.dispose);
+    // 摘稳态采样 callback — 与非 Release 块构造对称 (G1)。
+    _frameSampler?.dispose();
+    _frameSampler = null;
     MemoryMonitor.disposeStatic();
     _videoProcessingCreated = false;
     _playlistCoordinatorCreated = false;

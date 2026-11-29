@@ -95,6 +95,7 @@ final class MemoryMonitor implements MemoryMonitorSlot {
   /// [interval] 采样间隔 (默认 30s, D9).
   /// [_logger] 可选日志门面 (MEM-05 prep).
   /// [onTick] 每次 tick 回调.
+  /// [cacheStats] 可选缓存统计回调 (G5) — 纯 DI, 语义见字段文档.
   MemoryMonitor({
     required this.rssProvider,
     required this.clock,
@@ -103,6 +104,7 @@ final class MemoryMonitor implements MemoryMonitorSlot {
     this.interval = const Duration(seconds: 30),
     this._logger,
     this.onTick,
+    this.cacheStats,
   }) {
     _startImpl();
   }
@@ -141,6 +143,19 @@ final class MemoryMonitor implements MemoryMonitorSlot {
   ///
   /// Per-tick callback (optional).
   void Function(MemorySnapshot snapshot)? onTick;
+
+  /// 缓存统计回调 (可选, G5) — 周期 tick 时一次性读取并输出
+  /// `memory_cache_stats` 结构化 debug 记录。
+  ///
+  /// 纯 DI 纪律：全局图像缓存与缩略图 LRU 的读取一律经本回调由组合根注入
+  /// （player_services），本文件保持零 flutter/painting 与 kernel/services
+  /// 依赖（负检：本文件零缓存读取面引用）。回调返回 null（或未注入，缺省
+  /// null）时零新记录。
+  ///
+  /// 记录键值由回调原样返回（schemaVersion: 1 随记录自动附加）；约定键名
+  /// 在组合根（player_services 组装处）定版 — 图像缓存条数/字节 + 缩略图
+  /// LRU 长度，本文件不感知具体键名。
+  final Map<String, Object?>? Function()? cacheStats;
 
   /// 当前快照 — 外部可通过 ValueListenableBuilder 监听.
   ///
@@ -244,6 +259,17 @@ final class MemoryMonitor implements MemoryMonitorSlot {
         final deltaMB = (delta / (1024 * 1024)).toStringAsFixed(1);
         _logger?.warn(
           '[MemoryMonitor] RSS growth +$deltaMB MB exceeds threshold',
+        );
+      }
+
+      // G5 缓存统计 — 周期 tick 一次性读取注入回调(30s 粒度开销可忽略);
+      // 回调返回 null 或未注入(缺省)时零新记录, 既有 RSS 打点零变化。
+      // 键值由回调原样返回 — 约定键名定版在组合根, 本文件零缓存感知。
+      final cacheStatsContext = cacheStats?.call();
+      if (cacheStatsContext != null) {
+        _logger?.debug(
+          'memory_cache_stats',
+          context: {'schemaVersion': 1, ...cacheStatsContext},
         );
       }
 

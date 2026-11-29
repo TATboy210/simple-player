@@ -10,6 +10,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../window_bridge/window_bridge.dart';
+import 'fullscreen_session_kind.dart';
 import 'kernel_logger.dart';
 
 /// 单帧 resize 时序样本，单位统一为微秒。
@@ -123,10 +125,18 @@ final class ResizeFrameSummary {
   double get jank30Ratio => sampleCount == 0 ? 0 : jank30Count / sampleCount;
 
   /// 转为稳定的 machine-readable 日志字段。
-  Map<String, Object?> toContext({required int sessionId}) => {
+  ///
+  /// [sessionKind] 缺省 drag+settle（字面量仅此一处 — 硬编码已参数化，G2）
+  /// 逐字保持既有输出；未注入 windowMode 的既有构造/用例零变化，注入后由
+  /// 共享全屏分类器传入实际判定。键集与缺省值不变 — schema 稳定是
+  /// FE-BASELINE 同 schema 可对比的前提。
+  Map<String, Object?> toContext({
+    required int sessionId,
+    String sessionKind = 'drag+settle',
+  }) => {
     'schemaVersion': 1,
     'sessionId': sessionId,
-    'sessionKind': 'drag+settle',
+    'sessionKind': sessionKind,
     'sampleCount': sampleCount,
     'buildAvgUs': build.avgUs,
     'buildP50Us': build.p50Us,
@@ -215,18 +225,26 @@ abstract final class ResizeFrameMetricsReducer {
 /// 会话式 resize 帧时序诊断器。
 ///
 /// 默认在 Debug/Profile 启用、Release 禁用；[enabled] 可注入以验证生命周期。
+/// 注入 [windowMode] 后，会话摘要 sessionKind 由共享全屏分类器
+/// （[FullscreenSessionKindResolver]，G2）与探针同源判定；未注入时缺省
+/// drag+settle 与既有输出逐字同。
 final class ResizeFrameMetrics {
   /// 绑定 resize 状态，并在构造时同步当前值以避免漏掉已开始的会话。
   ResizeFrameMetrics({
     required this._isResizing,
     required this._resizeSessionId,
+    this._windowMode,
     this._logger,
     this._enabled = !kReleaseMode,
     this._extraContext,
-  }) {
+    Duration Function()? monotonicNow,
+  }) : _stopwatch = monotonicNow == null ? (Stopwatch()..start()) : null,
+       _monotonicNow = monotonicNow {
     if (_enabled) {
       _isResizing.addListener(_onResizingChanged);
       _onResizingChanged();
+      _mode = _windowMode?.value;
+      _windowMode?.addListener(_onWindowModeChanged);
     }
   }
 
@@ -234,6 +252,22 @@ final class ResizeFrameMetrics {
   final ValueListenable<int> _resizeSessionId;
   final KernelLogger? _logger;
   final bool _enabled;
+
+  /// 窗口模式观察源 — 会话摘要 sessionKind 与探针同源分类的喂入面（G2）。
+  final ValueListenable<WindowMode>? _windowMode;
+
+  /// 全屏边沿与会话类判定 — 与探针共享的单点分类器（G2 提取）。
+  final FullscreenSessionKindResolver _sessionKindResolver =
+      FullscreenSessionKindResolver();
+
+  /// 当前窗口模式 — 边沿判定的迁移起点。
+  WindowMode? _mode;
+
+  /// 会话开始时的窗口模式 — 与会话结束时的 mode 组合出 sessionKind。
+  WindowMode? _modeAtStart;
+  Duration _sessionStart = Duration.zero;
+  final Stopwatch? _stopwatch;
+  final Duration Function()? _monotonicNow;
 
   /// 会话结束时附加到日志的归因上下文（播放状态/面板/尺寸等）。
   ///
@@ -263,9 +297,23 @@ final class ResizeFrameMetrics {
     if (_sessionActive) _endSession();
   }
 
+  /// 模式边沿喂入共享分类器 — 与探针同源（G2）。
+  void _onWindowModeChanged() {
+    if (_disposed || !_enabled) return;
+    final previous = _mode;
+    _mode = _windowMode?.value;
+    _sessionKindResolver.notifyModeChanged(previous, _mode, _now());
+  }
+
+  Duration _now() =>
+      _monotonicNow?.call() ?? _stopwatch?.elapsed ?? Duration.zero;
+
   void _startSession() {
     // 在收到上升沿时冻结 ID，避免下一会话开始后污染本次摘要归属。
     _sessionId = _resizeSessionId.value;
+    // 同帧冻结模式与起点时刻 — sessionKind 判定的组合输入（G2）。
+    _modeAtStart = _windowMode?.value;
+    _sessionStart = _now();
     _sessionActive = true;
     _samples.clear();
     SchedulerBinding.instance.addTimingsCallback(_onTimings);
@@ -309,7 +357,15 @@ final class ResizeFrameMetrics {
     (_logger ?? KernelLogger.I).debug(
       'resize_frame_metrics',
       context: {
-        ...summary.toContext(sessionId: _sessionId),
+        ...summary.toContext(
+          sessionId: _sessionId,
+          // 未注入 windowMode 时分类器退化 drag+settle（缺省逐字同）。
+          sessionKind: _sessionKindResolver.classify(
+            _modeAtStart,
+            _windowMode?.value,
+            _sessionStart,
+          ),
+        ),
         // 归因字段：重尾帧总数 / 其中落在淡出阶段的数量。
         'heavyRasterCount': heavy.length,
         'heavyRasterInFadePhase': heavy
@@ -329,6 +385,7 @@ final class ResizeFrameMetrics {
         SchedulerBinding.instance.removeTimingsCallback(_onTimings);
       }
       _isResizing.removeListener(_onResizingChanged);
+      _windowMode?.removeListener(_onWindowModeChanged);
     }
     _sessionActive = false;
     _samples.clear();

@@ -9,13 +9,17 @@ import 'dart:ui' show Rect, Size;
 import 'package:flutter/foundation.dart' show ValueListenable, kReleaseMode;
 
 import '../window_bridge/window_bridge.dart';
+import 'fullscreen_session_kind.dart';
 import 'kernel_logger.dart';
 
 /// 会话式视频纹理 resize 探针。
 ///
 /// 默认在 Debug/Profile 启用、Release 禁用；测试可通过 [enabled] 和
-/// [monotonicNow] 注入确定性策略。任一 controller observer 缺失时，仍输出
-/// 会话摘要，但以 `probeUnavailable` 明确标记，避免误判为零 Dart 信号变化。
+/// [monotonicNow] 注入确定性策略。归因可用性以 textureId 信号在场为准
+/// （textureId 是「纹理重建 vs 纯合成」的归因信号本体，research G3）；
+/// textureId 缺失时仍输出会话摘要，但以 `probeUnavailable` 明确标记，
+/// 避免误判为零 Dart 信号变化。rect 与 textureId 监听按信号独立挂载/
+/// 摘除，生产形态（rect:null + textureId 在场）不再被 rect 缺失连坐。
 final class VideoTextureResizeProbe {
   /// 创建探针，并同步接管构造时已经开始的 resize 会话。
   VideoTextureResizeProbe({
@@ -94,15 +98,10 @@ final class VideoTextureResizeProbe {
   /// 当前窗口模式 — 用于检测全屏进入/退出迁移。
   WindowMode? _mode;
 
-  /// 最近一次进入/离开全屏的单调时钟时刻 — 实机时序表明 mode 提交与原生
-  /// resize 会话先后不定(进入: 脉冲先于 setMode 提交),且"最大化→全屏→
-  /// 退出"路径退出会话内 mode 会经 windowed→maximized 再迁移,单靠迁移
-  /// 方向会误分类为 drag+settle,故按"会话起点前最近的全屏事件"补判。
-  Duration? _lastEnteredFullscreenAt;
-  Duration? _lastLeftFullscreenAt;
-
-  /// 全屏事件与会话起点的最大关联窗口 — 超过则视为无关的普通 resize。
-  static const _fullscreenEventWindow = Duration(seconds: 3);
+  /// 全屏边沿与会话类判定单点提取至共享分类器（G2）— 探针与
+  /// ResizeFrameMetrics 以同一实例语义喂边沿、同源输出 sessionKind。
+  final FullscreenSessionKindResolver _sessionKindResolver =
+      FullscreenSessionKindResolver();
   final KernelLogger? _logger;
   final bool _enabled;
   final Stopwatch? _stopwatch;
@@ -165,8 +164,9 @@ final class VideoTextureResizeProbe {
     );
   }
 
-  /// 同时持有两个 controller 信号时，探针才能形成可解释的分类。
-  bool get _isProbeAvailable => _rect != null && _textureId != null;
+  /// textureId 信号在场即归因可用 — 它是「纹理重建 vs 纯合成」的归因
+  /// 本体（research G3）；rect 是富化列，缺失不连坐归因可用性。
+  bool get _isProbeAvailable => _textureId != null;
 
   Duration _now() =>
       _monotonicNow?.call() ?? _stopwatch?.elapsed ?? Duration.zero;
@@ -184,12 +184,8 @@ final class VideoTextureResizeProbe {
     if (_disposed || !_enabled) return;
     final previous = _mode;
     _mode = _windowMode?.value;
-    if (previous != WindowMode.fullscreen && _mode == WindowMode.fullscreen) {
-      _lastEnteredFullscreenAt = _now();
-    }
-    if (previous == WindowMode.fullscreen && _mode != WindowMode.fullscreen) {
-      _lastLeftFullscreenAt = _now();
-    }
+    // 全屏边沿喂入共享分类器 — 与 ResizeFrameMetrics 同源（G2）。
+    _sessionKindResolver.notifyModeChanged(previous, _mode, _now());
   }
 
   void _startSession() {
@@ -200,17 +196,21 @@ final class VideoTextureResizeProbe {
     _sessionStart = _now();
     _sessionActive = true;
 
-    if (!_isProbeAvailable) return;
+    // 按信号独立挂载 — 生产形态 rect:null + textureId 在场时 textureId
+    // 监听照常挂载（G3），不再因 rect 缺失整体早退连坐；rect-only 形态
+    // （测试面）同款独立挂载 rect。
     final rect = _rect;
     final textureId = _textureId;
-    if (rect == null || textureId == null) return;
-
-    _rectAtStart = rect.value;
-    _textureIdAtStart = textureId.value;
-    _previousRect = _rectAtStart;
-    _previousTextureId = _textureIdAtStart;
-    rect.addListener(_onRectChanged);
-    textureId.addListener(_onTextureIdChanged);
+    if (textureId != null) {
+      _textureIdAtStart = textureId.value;
+      _previousTextureId = _textureIdAtStart;
+      textureId.addListener(_onTextureIdChanged);
+    }
+    if (rect != null) {
+      _rectAtStart = rect.value;
+      _previousRect = _rectAtStart;
+      rect.addListener(_onRectChanged);
+    }
   }
 
   void _onRectChanged() {
@@ -260,12 +260,12 @@ final class VideoTextureResizeProbe {
 
   void _endSession() {
     final probeUnavailable = !_isProbeAvailable;
+    // 摘除与挂载按信号独立对称 — textureId 缺失（rect-only 形态）不再
+    // 连坐跳过摘除；removeListener 对未挂载回调本就是安全 no-op。
     final rect = _rect;
     final textureId = _textureId;
-    if (!probeUnavailable) {
-      rect?.removeListener(_onRectChanged);
-      textureId?.removeListener(_onTextureIdChanged);
-    }
+    rect?.removeListener(_onRectChanged);
+    textureId?.removeListener(_onTextureIdChanged);
 
     _sessionActive = false;
     final modeAtEnd = _windowMode?.value;
@@ -279,9 +279,11 @@ final class VideoTextureResizeProbe {
       'rectChanges': _rectChanges,
       'textureIdChanges': _textureIdChanges,
       'rectAtStart': _rectToContext(_rectAtStart),
-      'rectAtEnd': probeUnavailable ? null : _rectToContext(rect?.value),
+      // 在场信号照实输出（缺失 listenable 自然为 null）— 不再被
+      // probeUnavailable 连坐置 null，键集逐字不变。
+      'rectAtEnd': _rectToContext(rect?.value),
       'textureIdAtStart': _textureIdAtStart,
-      'textureIdAtEnd': probeUnavailable ? null : textureId?.value,
+      'textureIdAtEnd': textureId?.value,
       'rectTrail': List.unmodifiableOf(_rectTrail),
       'rectTrailOmitted': _rectTrailOmitted,
       'textureIdTrail': List.unmodifiableOf(_textureIdTrail),
@@ -305,36 +307,13 @@ final class VideoTextureResizeProbe {
     return 'no-dart-signal-change';
   }
 
-  /// 按会话起点前最近的全屏事件分类(实机时序:mode 提交与 resize 会话
-  /// 先后不定;退出会话内 mode 还可能经 windowed→maximized 再迁移):
-  /// - 会话起点=fullscreen 且终点=fullscreen:最近事件是"进入"→ fullscreen-enter
-  ///   (提交先于脉冲的进入),否则 fullscreen-resize(全屏中再 resize)
-  /// - 会话起点=fullscreen 且终点≠fullscreen:fullscreen-exit
-  /// - 会话终点=fullscreen:fullscreen-enter(脉冲先于提交的进入)
-  /// - 会话起点前 3s 内刚离开全屏:fullscreen-exit(含最大化进入的退出)
-  /// - 其余:drag+settle;未注入 windowMode 时退化为 'drag+settle'
-  String _sessionKind() {
-    final start = _modeAtStart;
-    final end = _windowMode?.value;
-    if (start == null || end == null) return 'drag+settle';
-    if (start == WindowMode.fullscreen && end == WindowMode.fullscreen) {
-      final entered = _lastEnteredFullscreenAt;
-      final left = _lastLeftFullscreenAt;
-      if (entered != null &&
-          _sessionStart - entered < _fullscreenEventWindow &&
-          (left == null || entered > left)) {
-        return 'fullscreen-enter';
-      }
-      return 'fullscreen-resize';
-    }
-    if (start == WindowMode.fullscreen) return 'fullscreen-exit';
-    if (end == WindowMode.fullscreen) return 'fullscreen-enter';
-    final left = _lastLeftFullscreenAt;
-    if (left != null && _sessionStart - left < _fullscreenEventWindow) {
-      return 'fullscreen-exit';
-    }
-    return 'drag+settle';
-  }
+  /// 全屏会话类判定委托共享分类器 — 判定树语义逐字等价迁移（G2 单点提取），
+  /// 判定口径见 [FullscreenSessionKindResolver.classify]。
+  String _sessionKind() => _sessionKindResolver.classify(
+    _modeAtStart,
+    _windowMode?.value,
+    _sessionStart,
+  );
 
   String _firstFrameClassification({
     required bool observed,
@@ -403,7 +382,8 @@ final class VideoTextureResizeProbe {
     if (_disposed) return;
     _disposed = true;
     if (_enabled) {
-      if (_sessionActive && _isProbeAvailable) {
+      if (_sessionActive) {
+        // dispose 摘除与挂载按信号独立对称 — 挂了什么摘什么。
         _rect?.removeListener(_onRectChanged);
         _textureId?.removeListener(_onTextureIdChanged);
       }

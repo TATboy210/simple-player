@@ -150,7 +150,7 @@ void main() {
       resizeSessionId.dispose();
     });
 
-    test('仅缺少一个 controller observer 时仍标记 probeUnavailable', () {
+    test('仅缺失 textureId（rect-only 形态）时标记 probeUnavailable 且 rect 独立挂载', () {
       final resizing = ValueNotifier<bool>(false);
       final resizeSessionId = ValueNotifier<int>(43);
       final rect = ValueNotifier<Rect?>(Rect.zero);
@@ -169,8 +169,63 @@ void main() {
 
       final context = logger.entries.single.context;
       expect(context?['sessionId'], 43);
+      // 归因可用性以 textureId 在场为准（G3 新语义）— textureId 缺失仍置位。
       expect(context?['probeUnavailable'], isTrue);
       expect(context?['classification'], isNull);
+      // rect 信号按监听独立挂载并照实计数 — 不再被 textureId 缺失连坐。
+      expect(context?['rectChanges'], 1);
+      expect(context?['rectAtStart'], _rectMap(0, 0, 0, 0));
+      expect(context?['rectAtEnd'], _rectMap(1, 2, 101, 52));
+      expect(context?['textureIdChanges'], 0);
+      expect(context?['textureIdAtStart'], isNull);
+      expect(context?['textureIdAtEnd'], isNull);
+      final rectTrail = context?['rectTrail'] as List<Object?>?;
+      expect(rectTrail, hasLength(1));
+      expect(
+        (rectTrail!.single as Map<String, Object?>)['rect'],
+        _rectMap(1, 2, 101, 52),
+      );
+
+      probe.dispose();
+      resizing.dispose();
+      resizeSessionId.dispose();
+      rect.dispose();
+    });
+
+    test('textureId-only 生产形态（rect:null）挂载 textureId 监听并正确分类', () {
+      final resizing = ValueNotifier<bool>(false);
+      final resizeSessionId = ValueNotifier<int>(61);
+      final textureId = ValueNotifier<int?>(7);
+      final logger = _RecordingLogger();
+      final clock = _FakeMonotonicClock();
+      final probe = VideoTextureResizeProbe(
+        isResizing: resizing,
+        resizeSessionId: resizeSessionId,
+        rect: null,
+        textureId: textureId,
+        logger: logger,
+        monotonicNow: clock.now,
+        enabled: true,
+      );
+
+      resizing.value = true;
+      clock.advance(const Duration(microseconds: 2000));
+      textureId.value = 8;
+      clock.advance(const Duration(microseconds: 3000));
+      textureId.value = 9;
+      resizing.value = false;
+
+      final context = logger.entries.single.context;
+      expect(context?.keys.toSet(), VideoTextureResizeProbe.contextKeys);
+      expect(context?['probeUnavailable'], isFalse);
+      expect(context?['classification'], 'texture-id-changed');
+      expect(context?['textureIdChanges'], 2);
+      expect(context?['textureIdAtStart'], 7);
+      expect(context?['textureIdAtEnd'], 9);
+      expect(context?['textureIdTrail'], [
+        {'elapsedUs': 2000, 'previousId': 7, 'nextId': 8},
+        {'elapsedUs': 5000, 'previousId': 8, 'nextId': 9},
+      ]);
       expect(context?['rectChanges'], 0);
       expect(context?['rectAtStart'], isNull);
       expect(context?['rectAtEnd'], isNull);
@@ -179,7 +234,84 @@ void main() {
       probe.dispose();
       resizing.dispose();
       resizeSessionId.dispose();
-      rect.dispose();
+      textureId.dispose();
+    });
+
+    test('textureId-only 恒定信号分类为 no-dart-signal-change 而非误标', () {
+      final resizing = ValueNotifier<bool>(false);
+      final resizeSessionId = ValueNotifier<int>(62);
+      final textureId = ValueNotifier<int?>(7);
+      final logger = _RecordingLogger();
+      final probe = VideoTextureResizeProbe(
+        isResizing: resizing,
+        resizeSessionId: resizeSessionId,
+        rect: null,
+        textureId: textureId,
+        logger: logger,
+        enabled: true,
+      );
+
+      resizing.value = true;
+      resizing.value = false;
+
+      final context = logger.entries.single.context;
+      expect(context?['probeUnavailable'], isFalse);
+      // 常态信号 ≠ 真实迁移 — 零变化必须陈述为 no-dart-signal-change。
+      expect(context?['classification'], 'no-dart-signal-change');
+      expect(context?['textureIdChanges'], 0);
+      expect(context?['textureIdTrail'], isEmpty);
+
+      probe.dispose();
+      resizing.dispose();
+      resizeSessionId.dispose();
+      textureId.dispose();
+    });
+
+    test('textureId-only 会话结束与 dispose 均按信号独立摘除监听', () {
+      final resizing = ValueNotifier<bool>(false);
+      final resizeSessionId = ValueNotifier<int>(63);
+      final textureId = ValueNotifier<int?>(7);
+      final logger = _RecordingLogger();
+      final probe = VideoTextureResizeProbe(
+        isResizing: resizing,
+        resizeSessionId: resizeSessionId,
+        rect: null,
+        textureId: textureId,
+        logger: logger,
+        enabled: true,
+      );
+
+      // 会话 1：id 7→8 计数 1。
+      resizing.value = true;
+      textureId.value = 8;
+      resizing.value = false;
+      // 会话间隙变化不计入任何会话（_endSession 已摘除监听）。
+      textureId.value = 9;
+      // 会话 2：起点冻结 9，变化 9→10 计数 1（证明旧监听已摘、新监听挂载）。
+      resizeSessionId.value = 64;
+      resizing.value = true;
+      textureId.value = 10;
+      resizing.value = false;
+
+      expect(logger.entries, hasLength(2));
+      expect(logger.entries[0].context?['textureIdChanges'], 1);
+      expect(logger.entries[0].context?['textureIdAtStart'], 7);
+      expect(logger.entries[0].context?['textureIdAtEnd'], 8);
+      expect(logger.entries[1].context?['textureIdChanges'], 1);
+      expect(logger.entries[1].context?['textureIdAtStart'], 9);
+      expect(logger.entries[1].context?['textureIdAtEnd'], 10);
+
+      // dispose 于会话中 — 摘除后置位会话不再产出摘要。
+      resizing.value = true;
+      probe.dispose();
+      probe.dispose();
+      textureId.value = 11;
+      resizing.value = false;
+      expect(logger.entries, hasLength(2));
+
+      resizing.dispose();
+      resizeSessionId.dispose();
+      textureId.dispose();
     });
 
     test('日志 sink 重入开启下一会话时不清空新会话快照', () {
