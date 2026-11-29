@@ -82,7 +82,8 @@ void main() {
   });
 
   test('lookupRunnerHandleSymbol returns null when the runner lacks it', () {
-    // 测试宿主进程没有该导出符号 — 静默 null，由 fallback 链接管。
+    // 现双查：进程全局 + 可执行文件静态符号表，测试宿主两作用域均无该导出
+    // — 静默 null，由 fallback 链接管。
     expect(lookupRunnerHandleSymbol(), isNull);
   });
 }

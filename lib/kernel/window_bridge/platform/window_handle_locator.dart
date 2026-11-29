@@ -4,6 +4,8 @@ import 'dart:io' show Platform;
 import '../../bridge/win32/runner_window_handle.dart';
 import '../../diagnostics/kernel_logger.dart';
 
+import 'runner_symbol_lookup.dart';
+
 /// 句柄定位策略 — 返回原生窗口句柄地址（HWND/NSWindow*/GtkWindow* 的
 /// 整型表示），失败返回 null。
 typedef HandleStrategy = int? Function();
@@ -40,18 +42,24 @@ class WindowHandleLocator {
   }
 }
 
-/// 查 runner 导出的句柄符号（三平台通用主路径）。
+/// 查 runner 导出的句柄符号（三平台通用主路径，process → executable 双查）。
 ///
-/// 符号缺失（旧构建产物 / Wave 2-4 之前的 runner）时 lookup 抛
-/// ArgumentError → 返回 null，由调用方走 fallback 链，不记 error。
+/// 符号缺失（旧构建产物 / 无导出宿主）返回 null，由 [WindowHandleLocator]
+/// 策略链继续走平台 fallback，不记 error。
 int? lookupRunnerHandleSymbol() {
+  final getHandle = lookupRunnerSymbol(
+    (lib) =>
+        lib.lookupFunction<
+          ffi.Pointer<ffi.Void> Function(),
+          ffi.Pointer<ffi.Void> Function()
+        >(kMainWindowHandleSymbol),
+  );
+  if (getHandle == null) return null;
   try {
-    final getHandle = ffi.DynamicLibrary.process()
-        .lookupFunction<ffi.Pointer<ffi.Void> Function(),
-            ffi.Pointer<ffi.Void> Function()>(kMainWindowHandleSymbol);
     final handle = getHandle();
     return handle == ffi.nullptr ? null : handle.address;
   } on Object {
+    // 调用异常不重试第二作用域（查找已收口进 helper）——直接降级策略链。
     return null;
   }
 }
