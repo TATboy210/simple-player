@@ -3,6 +3,7 @@ import 'dart:ffi' as ffi;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../diagnostics/kernel_logger.dart';
+import 'runner_symbol_lookup.dart';
 
 /// runner「关门专线」FFI 侧 — 配套三平台 runner 的 `SetCloseNotifier` 导出
 /// （Windows flutter_window.cpp / macOS MainFlutterWindow.swift+AppDelegate /
@@ -66,25 +67,13 @@ abstract final class CloseNotifierBridge {
     }
   }
 
-  /// process() 查不到再试 executable()（静态链入 exe 的符号在部分平台
-  /// 只对 executable 作用域可见）。
-  static _SetCloseNotifierDart? _lookupSetCloseNotifier() {
-    try {
-      return ffi.DynamicLibrary.process()
-          .lookupFunction<_SetCloseNotifierNative, _SetCloseNotifierDart>(
-            'SetCloseNotifier',
-          );
-    } on Object {
-      try {
-        return ffi.DynamicLibrary.executable()
-            .lookupFunction<_SetCloseNotifierNative, _SetCloseNotifierDart>(
-              'SetCloseNotifier',
-            );
-      } on Object {
-        return null;
-      }
-    }
-  }
+  /// 经统一 helper 双查（进程全局查不到再试可执行文件静态符号表；
+  /// 静态链入 exe 的符号在部分平台只对 executable 作用域可见）。
+  static _SetCloseNotifierDart? _lookupSetCloseNotifier() => lookupRunnerSymbol(
+    (lib) => lib.lookupFunction<_SetCloseNotifierNative, _SetCloseNotifierDart>(
+      'SetCloseNotifier',
+    ),
+  );
 
   /// 保活槽 — 当前注册的原生回调（诊断可见）。
   @visibleForTesting

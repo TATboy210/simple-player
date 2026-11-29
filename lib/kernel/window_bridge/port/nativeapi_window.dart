@@ -6,6 +6,7 @@ import 'package:nativeapi/nativeapi.dart' as na;
 
 import '../../bridge/win32/dwm_frame_bridge.dart';
 import '../platform/platform_profile.dart';
+import '../platform/runner_symbol_lookup.dart';
 import '../platform/window_handle_locator.dart';
 import 'native_window.dart';
 import 'window_resize_edge.dart';
@@ -150,30 +151,24 @@ class NativeapiWindow implements NativeWindow {
   /// runner 导出符号 `SimplerPlayerSetMinWindowSize`（flutter_window.cpp，
   /// 与 [WindowHandleLocator] 的 runner 符号同款模式）；查不到返回 false。
   ///
-  /// 查找顺序与 [CloseNotifierBridge] 一致：process() 失败再试 executable()
-  /// （静态链入 exe 的符号在部分平台只对 executable 作用域可见）。
+  /// 查找经统一双查 helper 收口（runner_symbol_lookup.dart：进程全局查不到
+  /// 再试可执行文件静态符号表，与关门桥/句柄定位同语义单点）；查找与调用
+  /// 解耦 — 调用异常不再触发第二次查找。
   static bool _setRunnerMinSize(Size value) {
-    for (final lib in _lookupLibraries()) {
-      try {
-        final setMinSize = lib
-            .lookupFunction<
-              ffi.Void Function(ffi.Int32, ffi.Int32),
-              void Function(int, int)
-            >('SimplerPlayerSetMinWindowSize');
-        setMinSize(value.width.round(), value.height.round());
-        return true;
-      } on Object {
-        // 换下一个作用域；全部失败由调用方降级到 nativeapi setter。
-      }
-    }
-    return false;
-  }
-
-  static List<ffi.DynamicLibrary> _lookupLibraries() {
+    final setMinSize = lookupRunnerSymbol(
+      (lib) =>
+          lib.lookupFunction<
+            ffi.Void Function(ffi.Int32, ffi.Int32),
+            void Function(int, int)
+          >('SimplerPlayerSetMinWindowSize'),
+    );
+    if (setMinSize == null) return false;
     try {
-      return [ffi.DynamicLibrary.process(), ffi.DynamicLibrary.executable()];
+      setMinSize(value.width.round(), value.height.round());
+      return true;
     } on Object {
-      return [ffi.DynamicLibrary.executable()];
+      // 平台调用异常时同样由调用方降级回 nativeapi setter，保底约束不丢。
+      return false;
     }
   }
 
