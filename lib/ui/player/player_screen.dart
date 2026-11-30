@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mpv_kit_video/mpv_kit_video.dart';
 
 import '../../kernel/window_bridge/window_bridge.dart';
+import '../../kernel/diagnostics/kernel_logger.dart';
 import '../../kernel/diagnostics/resize_frame_metrics.dart';
 import '../../kernel/diagnostics/video_texture_resize_probe.dart';
 import '../../kernel/engine/engine_state.dart';
@@ -16,6 +17,7 @@ import '../theme/tokens.dart';
 import '../dialogs/settings/settings_panel.dart';
 import '../window/custom_title_bar.dart';
 import '../window/resize_hot_zones.dart';
+import 'exit_repaint_fuse.dart';
 import 'mpv_kit_player_port.dart';
 import 'player_video_controls.dart';
 import 'drop_handler.dart';
@@ -115,6 +117,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// vs 纯合成缩放(乙). 仅 debug 生效; controller 为 null (测试注入 surface) 时跳过.
   VideoTextureResizeProbe? _textureProbe;
 
+  /// O10 退出重绘保险丝 — fullscreen→非全屏边沿单发 post-frame 强制重绘
+  /// （S-W04 合成/布局侧兜底；命中经 KernelLogger debug 记录，供 08-03
+  /// fire 日志裁决）。dispose 摘除；WindowService 替换时随 didUpdateWidget
+  /// 迁移。Phase 9 F1/F2 派生 isFullscreen 重构须保留本边沿触发语义
+  /// （每过渡一次的有界单发重建，非 tick 级）。
+  ExitRepaintFuse? _exitFuse;
+
   /// resize 帧时序采集器 — 并联 [_textureProbe] 的纹理信号,debug/profile 自启、
   /// release 禁用。每次拖窗 drag+settle 会话输出 build/raster/totalSpan 的
   /// P50/P95/P99 + 60/30fps jank 比例,作为代码侧可重复基线。
@@ -201,7 +210,25 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // controller 信号。测试渲染面没有 controller 时仍创建 probe，以输出
     // probeUnavailable 摘要而非将观测源缺失误记成无信号变化。
     _createTextureProbe();
+    _attachExitFuse();
     _videoContent = _createVideoContent();
+  }
+
+  /// 构造并挂载 O10 退出重绘保险丝（initState 与 WindowService 替换共用）。
+  void _attachExitFuse() {
+    _exitFuse?.dispose();
+    _exitFuse = ExitRepaintFuse(
+      mode: widget.windowService.mode,
+      nudge: () => setState(() {}),
+      onFire: _logExitRepaintFuse,
+    );
+  }
+
+  /// 保险丝命中记录 — KernelLogger 未初始化时静默（UI 面 logger 守卫纪律，
+  /// 07-01 偏差 1 口径）；Release 下 KernelLogger.debug 自动 no-op。
+  void _logExitRepaintFuse() {
+    if (!KernelLoggerImpl.isInitialized) return;
+    KernelLogger.I.debug('exit_repaint_fuse', context: {'fired': true});
   }
 
   /// 创建与当前窗口桥和视频控制器绑定的 resize 诊断探针。
@@ -260,6 +287,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       // WindowService 是标题栏和 resize probe 的外部依赖；替换时一起迁移，
       // 避免稳定 widget identity 继续持有旧窗口服务的 notifier。
       _titleBar = _createTitleBar();
+      // 保险丝同样只认当前服务的 mode notifier — 随服务替换重挂，防悬空
+      // 监听旧 notifier（边沿语义不变）。
+      _attachExitFuse();
     }
 
     // probe 同时监听窗口 resize 与 controller 的 rect/id；任一来源替换时
@@ -298,6 +328,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // 但保持 dispose 顺序一致性).
     _textureProbe?.dispose();
     _resizeMetrics?.dispose();
+    _exitFuse?.dispose();
     _playlistVisible.dispose();
     _workspace.dispose();
     _settingsSession.dispose();

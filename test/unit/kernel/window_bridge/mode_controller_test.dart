@@ -349,7 +349,7 @@ void main() {
       },
     );
 
-    test('全屏出（宿主非最大化）：uiSwap → snap → suppress，无 calibrate', () async {
+    test('全屏出（宿主非最大化）：snap → suppress → uiSwap，无 calibrate（F15 新序）', () async {
       await controller.setMode(WindowMode.fullscreen);
       moments.clear();
       window.maximized = false;
@@ -357,26 +357,26 @@ void main() {
       await controller.setMode(WindowMode.windowed);
 
       expect(moments, <(String, WindowMode)>[
-        (ModeController.momentUiSwap, WindowMode.windowed),
         (ModeController.momentSnap, WindowMode.windowed),
         (ModeController.momentSuppress, WindowMode.windowed),
+        (ModeController.momentUiSwap, WindowMode.windowed),
       ]);
     });
 
     test(
-      '全屏出落回最大化：uiSwap → snap → suppress → calibrate（target=maximized）',
+      '全屏出落回最大化：snap → suppress → uiSwap → calibrate（target=maximized，F15 新序）',
       () async {
         await controller.setMode(WindowMode.fullscreen);
         moments.clear();
-        // 原生在进入前是最大化：退出全屏后宿主恢复最大化形态（:86-88 校准回写）。
+        // 原生在进入前是最大化：退出全屏后宿主恢复最大化形态（校准回写）。
         window.maximized = true;
 
         await controller.setMode(WindowMode.windowed);
 
         expect(moments, <(String, WindowMode)>[
-          (ModeController.momentUiSwap, WindowMode.windowed),
           (ModeController.momentSnap, WindowMode.windowed),
           (ModeController.momentSuppress, WindowMode.windowed),
+          (ModeController.momentUiSwap, WindowMode.windowed),
           (ModeController.momentCalibrate, WindowMode.maximized),
         ]);
       },
@@ -494,6 +494,78 @@ void main() {
         reason: '契约 4 校准让位锚：意图落点必须先于首个原生命令',
       );
     });
+  });
+
+  group('ModeController.setMode 退出序重组（F15 swap-after-restore）', () {
+    // F15（FE-TRANS-01 退出侧）：mode 提交（UI 壳换出）移到原生还原
+    // （isFullScreen=false 同步阻塞还原窗，FE-BASELINE D 维 exit uiSwapToSnap
+    // median 124142us 病灶窗）与 DWM 框架恢复之后——对称 F14 进入侧，消除
+    // 「窗口化 UI 壳渲染在全屏几何上」帧族。v1.0 顺序契约（isFullScreen=false
+    // 先于 frameSuppressed=false）与残留兜底 a/b/c 恢复点在重组后保持原相对
+    // 序；maximize/unmaximize 路径提交位原样不动（组外既有用例锁定）。
+    test('swap-after-restore 交错标记序：fullScreen=false → frameSuppressed=false → modeListener（UI 壳提交严格后于几何还原与框架恢复）', () async {
+      final mode = ValueNotifier(WindowMode.fullscreen);
+      // mode 监听器把提交标记追加进 window.calls 同一张流水——三方
+      // （原生还原 / DWM 框架恢复 / mode 提交）在单一列表里交错定序。
+      mode.addListener(
+        () => window.calls.add('modeListener(${mode.value.name})'),
+      );
+      final controller = ModeController(mode: mode, window: () => window);
+
+      await controller.setMode(WindowMode.windowed);
+
+      expect(window.calls, <String>[
+        'fullScreen=false',
+        'frameSuppressed=false',
+        'modeListener(windowed)',
+      ]);
+      // 保序契约（v1.0 行为锁）：isFullScreen=false 严格先于
+      // frameSuppressed=false；UI 壳提交殿后（swap-after-restore）。
+      expect(
+        window.calls.indexOf('fullScreen=false'),
+        lessThan(window.calls.indexOf('frameSuppressed=false')),
+      );
+      expect(
+        window.calls.indexOf('frameSuppressed=false'),
+        lessThan(window.calls.indexOf('modeListener(windowed)')),
+      );
+    });
+
+    test(
+      'calibrate 回写仍在提交之后 — modeListener 先见 windowed 提交再落回 maximized',
+      () async {
+        final mode = ValueNotifier(WindowMode.fullscreen);
+        final sequence = <String>[];
+        mode.addListener(
+          () => sequence.add('modeListener(${mode.value.name})'),
+        );
+        final controller = ModeController(
+          mode: mode,
+          window: () => window,
+          onTransitionMoment: (moment, target) =>
+              sequence.add('notify($moment,${target.name})'),
+        );
+
+        await controller.setMode(WindowMode.fullscreen);
+        sequence.clear();
+        // 原生在进入前是最大化：退出全屏后宿主恢复最大化形态。
+        window.maximized = true;
+
+        await controller.setMode(WindowMode.windowed);
+
+        expect(mode.value, WindowMode.maximized);
+        // 提交（windowed）先于校准回写（maximized）；uiSwap 通知先于
+        // calibrate 通知——退出族「提交 → 回写」邻位序行为锁。
+        expect(
+          sequence.indexOf('modeListener(windowed)'),
+          lessThan(sequence.indexOf('modeListener(maximized)')),
+        );
+        expect(
+          sequence.indexOf('notify(uiSwap,windowed)'),
+          lessThan(sequence.indexOf('notify(calibrate,maximized)')),
+        );
+      },
+    );
   });
 }
 

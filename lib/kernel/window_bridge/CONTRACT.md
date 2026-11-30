@@ -22,9 +22,16 @@
    全屏进入序（F14 增补，FE-TRANS-01）= 意图先落（校准让位）→ DWM 框架抑制
    → 原生全屏（几何 snap）→ mode 提交（UI 壳换出）；UI 壳换出严格后于几何
    snap——消除「全屏 UI 渲染在窗口化几何上」帧族（FE-BASELINE D 维 before
-   锚：enter uiSwapToSnap median 215000us）。保留子契约：suppress 先于
-   isFullScreen（防边框帧）；fullScreen=false 先于 frameSuppressed=false
-   （退出向，08-02 增补）；全屏意图/全屏期间校准让位。
+   锚：enter uiSwapToSnap median 215000us）。
+   全屏退出序（F15 增补，FE-TRANS-01，08-02 对称落地）= 原生还原（几何 snap，
+   isFullScreen=false 同步阻塞还原窗）→ DWM 框架恢复 → mode 提交（UI 壳
+   换出）→ 校准回写（宿主最大化时落回 maximized）；UI 壳提交严格后于几何
+   还原与框架恢复——消除「窗口化 UI 渲染在全屏几何上」帧族（FE-BASELINE
+   D 维 before 锚：exit uiSwapToSnap median 124142us）。退出向顺序契约
+   fullScreen=false 先于 frameSuppressed=false 不变，残留兜底恢复点不变；
+   maximize/unmaximize 命令路径的提交写点位置不受本段约束（原相对位保留）。
+   保留子契约：suppress 先于 isFullScreen（防边框帧）；fullScreen=false 先于
+   frameSuppressed=false（退出向）；全屏意图/全屏期间校准让位。
 5. **生命周期**：`init()` 隐藏态恢复几何（单飞、失败可重试）→ 首帧栅格化后
    `reveal()`（组合根等待，800ms 超时降级亮窗）。持久化的最大化在隐藏态
    完成，窗口以最大化形态首现，无普通→最大化闪变。

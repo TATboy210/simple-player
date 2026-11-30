@@ -143,6 +143,34 @@ void main() {
 
       expect(sink.records, isEmpty);
     });
+
+    test(
+      'snap 开启退出会话（F15 后退出族首时刻）— originMoment=snap + sessionKind 收窗消歧不变',
+      () {
+        final sink = RecordingLogSink();
+        var nowUs = 0;
+        final trace = ModeTransitionTrace(
+          logger: KernelLoggerImpl(sink),
+          monotonicNow: () => Duration(microseconds: nowUs),
+        );
+
+        // F15 退出序首时刻 = snap（isFullScreen=false 的 ~124ms 阻塞之后），
+        // 无 intent/uiSwap 前置。
+        trace.onMoment(ModeController.momentSnap, WindowMode.windowed);
+        nowUs = 120;
+        trace.onMoment(ModeController.momentSuppress, WindowMode.windowed);
+        nowUs = 200;
+        trace.onMoment(ModeController.momentUiSwap, WindowMode.windowed);
+        trace.recordSamplesForTesting(fifteenFrames());
+
+        expect(sink.records, hasLength(1));
+        final (_, _, context) = sink.records.single;
+        // suppress 在场 → 收窗裁决 fullscreen-exit（与 restore 同形消歧不变）。
+        expect(context!['sessionKind'], 'fullscreen-exit');
+        expect(context['originMoment'], 'snap');
+        expect(context['snapToUiSwapUs'], 200);
+      },
+    );
   });
 
   group('ModeTransitionTrace 闭窗边界', () {

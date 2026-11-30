@@ -30,8 +30,9 @@ class ModeController {
   static const momentIntent = 'intent';
 
   /// UI 换壳时刻 — mode 提交写点邻位（mode 提交时刻，D 列口径）。
-  /// F14 进入向注记：进入序中本时刻邻位后移到几何 snap 之后（语义不变，
-  /// 时刻恒=mode 提交时刻；退出/最大化向邻位原位不动）。
+  /// F14/F15 注记：进入/退出序中本时刻邻位后移（进入=snap 之后、退出=
+  /// DWM 框架恢复之后；语义不变，时刻恒=mode 提交时刻；最大化向邻位
+  /// 原位不动）。
   static const momentUiSwap = 'uiSwap';
 
   /// DWM 框架抑制/恢复时刻 — setFullscreenFrameSuppressed 邻位。
@@ -126,10 +127,15 @@ class ModeController {
       }
       return;
     }
-    mode.value = target;
-    // G6 — UI 换壳提交时刻（退出/最大化/还原三路共用此写点）。
-    onTransitionMoment?.call(momentUiSwap, target);
     if (wasFullscreen) {
+      // F15 退出序（FE-TRANS-01，对称 F14 进入序）：原生还原（几何 snap，
+      // isFullScreen=false 同步阻塞还原窗——FE-BASELINE D 维 exit uiSwapToSnap
+      // median 124142us 病灶窗实锚）→ DWM 框架恢复 → mode 提交（UI 壳换出）
+      // 收尾。旧序「先提交壳再原生还原」把窗口化 UI 在全屏几何上暴露了整个
+      // 还原窗；新序把壳换出延后到几何落定与框架恢复之后，setMode 返回后的
+      // 首帧即「窗口化 UI + 窗口化几何 + DWM 边框」。v1.0 顺序契约
+      // （fullScreen=false 先于 frameSuppressed=false）与残留兜底 a/b/c 恢复
+      // 点原相对序不变。
       // 退出全屏原生已还原进入前几何（含最大化）；目标 windowed 但宿主实际
       // 是最大化时落回 maximized。
       window.isFullScreen = false;
@@ -142,6 +148,11 @@ class ModeController {
       window.setFullscreenFrameSuppressed(false);
       // G6 — DWM 框架恢复时刻。
       onTransitionMoment?.call(momentSuppress, target);
+      // mode 提交（UI 壳换出）= 退出序收尾（F15 对称后移——分流自原共用
+      // 写点，非全屏退出路径的同名写点在下方原相对位保留）。
+      mode.value = target;
+      // G6 — UI 换壳提交时刻（语义不变：时刻恒=壳提交时刻，邻位后移）。
+      onTransitionMoment?.call(momentUiSwap, target);
       if (target.isWindowed && window.isMaximized) {
         mode.value = WindowMode.maximized;
         // G6 — 退出落回最大化的校准回写（research §4.1 归 calibrate）。
@@ -149,6 +160,11 @@ class ModeController {
       }
       return;
     }
+    // 非全屏退出路径（windowed↔maximized 命令向）：壳提交写点原相对位保留
+    // （提交 → 残留兜底 b → maximize/unmaximize 命令——本向通知序零变化）。
+    mode.value = target;
+    // G6 — UI 换壳提交时刻（本向写点）。
+    onTransitionMoment?.call(momentUiSwap, target);
     // 残留兜底 b) 非早退且非全屏退出（windowed→maximized/unmaximize 尾段）：
     // 异常残留下切 maximized 同样清抑制，先于原生命令下发。
     if (hasSuppressionResidue) {
