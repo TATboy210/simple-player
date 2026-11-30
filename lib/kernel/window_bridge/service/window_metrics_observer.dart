@@ -14,8 +14,15 @@ class WindowMetricsObserver with WidgetsBindingObserver {
   /// [currentSize] 为测试 seam — 生产缺省读真实 platformDispatcher 首视图
   /// （测试 binding 的 setSurfaceSize 与 view.physicalSize 跨版本行为不稳，
   /// 去抖语义直接用注入尺寸源验证）。
+  ///
+  /// [onGeometryChangedWithSize]（B2 方案②，v2 可选带尺寸 seam）— 缺省
+  /// null 时回退既有零参 [onGeometryChanged]（既有测试零参闭包零改动即
+  /// 覆盖回退路径）；在场时 didChangeMetrics 把已在手的 physicalSize 直达
+  /// 下游（诊断几何共采样），不再触发零参回调，零额外 platformDispatcher
+  /// 读（size 为去抖路径已取得值）。
   WindowMetricsObserver({
     required this.onGeometryChanged,
+    this.onGeometryChangedWithSize,
     Size Function()? currentSize,
   }) : _currentSize = currentSize ?? _viewPhysicalSize {
     _lastSize = _currentSize();
@@ -23,6 +30,10 @@ class WindowMetricsObserver with WidgetsBindingObserver {
 
   /// 会话检测回调 — 生产接线到 `WindowService.noteGeometryChanged`。
   final VoidCallback onGeometryChanged;
+
+  /// 带尺寸回调 seam（v2，可空）— 生产接线到
+  /// `WindowService.noteGeometryChangedWithSize`；null = 回退零参回调。
+  final void Function(Size size)? onGeometryChangedWithSize;
 
   /// 尺寸源（注入或真实视图）。
   final Size Function() _currentSize;
@@ -41,6 +52,11 @@ class WindowMetricsObserver with WidgetsBindingObserver {
     final size = _currentSize();
     if (size == _lastSize) return;
     _lastSize = size;
-    onGeometryChanged();
+    final sized = onGeometryChangedWithSize;
+    if (sized != null) {
+      sized(size);
+    } else {
+      onGeometryChanged();
+    }
   }
 }

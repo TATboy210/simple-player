@@ -30,6 +30,8 @@ class ModeController {
   static const momentIntent = 'intent';
 
   /// UI 换壳时刻 — mode 提交写点邻位（mode 提交时刻，D 列口径）。
+  /// F14 进入向注记：进入序中本时刻邻位后移到几何 snap 之后（语义不变，
+  /// 时刻恒=mode 提交时刻；退出/最大化向邻位原位不动）。
   static const momentUiSwap = 'uiSwap';
 
   /// DWM 框架抑制/恢复时刻 — setFullscreenFrameSuppressed 邻位。
@@ -78,21 +80,29 @@ class ModeController {
     final wasFullscreen = mode.value.isFullscreen;
     if (target.isFullscreen) {
       if (wasFullscreen) return;
-      // 先提交意图+模式（全屏期间原生 maximize 映射回 fullscreen），再执行
-      // 原生全屏。全屏属性经窗口线程同步执行，返回即落定。
+      // F14 进入序（FE-TRANS-01）：意图先落（契约 4 校准让位锚不变）→
+      // DWM 框架抑制（防边框帧，先于原生全屏）→ 原生全屏（几何 snap）→
+      // mode 提交（UI 壳换出）收尾。旧序「先提交意图+模式再原生全屏」把
+      // 全屏 UI 在窗口化几何上暴露了整个原生过渡窗（FE-BASELINE D 维
+      // enter uiSwapToSnap median 215000us n=31 实锚的病灶帧族）；新序把
+      // 壳换出延后到几何落定之后，配合引擎在 FFI 阻塞窗内先入队的 metrics
+      // 消息，setMode 返回后的首帧即「全屏 UI + 全屏几何」。全屏期间原生
+      // maximize 映射回 fullscreen；全屏属性经窗口线程同步执行，返回即落定。
       _fullscreenIntent = true;
       // G6 — intent 时刻（五时刻序的 0 参考点）。
       onTransitionMoment?.call(momentIntent, WindowMode.fullscreen);
-      mode.value = WindowMode.fullscreen;
-      // G6 — UI 换壳提交时刻。
-      onTransitionMoment?.call(momentUiSwap, WindowMode.fullscreen);
       // 先抑制 DWM 框架，再进入原生全屏：否则进入瞬间边框线仍会露出一帧。
       window.setFullscreenFrameSuppressed(true);
       // G6 — DWM 框架抑制时刻。
       onTransitionMoment?.call(momentSuppress, WindowMode.fullscreen);
       window.isFullScreen = true;
-      // G6 — 原生全屏命令时刻（进全屏序收尾）。
+      // G6 — 原生全屏命令时刻。
       onTransitionMoment?.call(momentSnap, WindowMode.fullscreen);
+      // mode 提交（UI 壳换出）= 进全屏序收尾（F14 后移——写点全文件恰 4 处
+      // 的机器负检口径不变，此处仅邻位后移）。
+      mode.value = WindowMode.fullscreen;
+      // G6 — UI 换壳提交时刻（语义不变：时刻恒=mode 提交时刻，邻位后移）。
+      onTransitionMoment?.call(momentUiSwap, WindowMode.fullscreen);
       return;
     }
     // FS-01④ 全屏意图残留兜底（D-03，调查报告 §7.4）：异常落定（全屏中崩溃/

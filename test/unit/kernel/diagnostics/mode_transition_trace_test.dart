@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
+import 'package:flutter/widgets.dart' show Size;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/mode_transition_trace.dart';
@@ -56,7 +57,7 @@ void main() {
       final (level, message, context) = sink.records.single;
       expect(level, LogLevel.debug);
       expect(message, 'mode_transition_trace');
-      expect(context!['schemaVersion'], 1);
+      expect(context!['schemaVersion'], 2); // v2（Phase 8 几何共采样增补）
       expect(context['sessionKind'], 'fullscreen-enter');
       // 五时刻偏移（µs，intent 为 0 参考点）— 逐字字段锁。
       expect(context['intentToUiSwapUs'], 300);
@@ -213,5 +214,330 @@ void main() {
         trace.dispose();
       });
     });
+  });
+
+  group('ModeTransitionTrace v2 几何共采样（schemaVersion 2）', () {
+    test('v2 记录：schemaVersion 2 + originMoment + 四新偏移 + v1 字段保留（F14 后 uiSwapToSnapUs 负序）', () {
+      final sink = RecordingLogSink();
+      var nowUs = 0;
+      final trace = ModeTransitionTrace(
+        logger: KernelLoggerImpl(sink),
+        monotonicNow: () => Duration(microseconds: nowUs),
+        physicalSizeOverride: () => const Size(1280, 720),
+        frameWindowSize: 2,
+      );
+
+      // F14 进入序：intent → suppress → snap → uiSwap。
+      trace.onMoment(ModeController.momentIntent, WindowMode.fullscreen);
+      nowUs = 200;
+      trace.onMoment(ModeController.momentSuppress, WindowMode.fullscreen);
+      nowUs = 400;
+      trace.onMoment(ModeController.momentSnap, WindowMode.fullscreen);
+      nowUs = 500;
+      trace.onMoment(ModeController.momentUiSwap, WindowMode.fullscreen);
+      trace.recordSamplesForTesting(const [
+        ModeTransitionFrameSample(
+          index: 0,
+          buildUs: 1000,
+          rasterUs: 8000,
+          totalSpanUs: 12000,
+        ),
+      ]);
+      nowUs = 600;
+      trace.recordSamplesForTesting(const [
+        ModeTransitionFrameSample(
+          index: 1,
+          buildUs: 1000,
+          rasterUs: 8000,
+          totalSpanUs: 12000,
+        ),
+      ]);
+
+      expect(sink.records, hasLength(1));
+      final (_, _, context) = sink.records.single;
+      expect(context!['schemaVersion'], 2);
+      expect(context['originMoment'], 'intent');
+      // 四新偏移（µs）。
+      expect(context['intentToSuppressUs'], 200);
+      expect(context['suppressToSnapUs'], 200);
+      expect(context['intentToSnapUs'], 400);
+      expect(context['snapToUiSwapUs'], 100);
+      // v1 连续性字段照旧公式输出 — F14 后 uiSwapToSnapUs 翻负（-100）。
+      expect(context['intentToUiSwapUs'], 500);
+      expect(context['uiSwapToSnapUs'], -100);
+      // 无边沿到达：逐帧几何 = 会话开启 seed 尺寸、纪元 0、tUs = 到达时刻；
+      // 计数窗末端开放（全部 uiSwap 后帧按纪元滞后面计数）。
+      final frames = context['frameSequence']! as List<dynamic>;
+      expect(frames.first['tUs'], 500);
+      expect(frames.first['windowPhysicalWidth'], 1280);
+      expect(frames.first['windowPhysicalHeight'], 720);
+      expect(frames.first['geometryEpoch'], 0);
+      expect(frames.last['tUs'], 600);
+      expect(context['mismatchFrameCount'], 2);
+    });
+
+    test('几何边沿时间线：入有界表 + 纪元推进 + 逐帧快照随边沿更新 + 会话外边沿缓存为下一会话 seed', () {
+      final sink = RecordingLogSink();
+      var nowUs = 0;
+      final trace = ModeTransitionTrace(
+        logger: KernelLoggerImpl(sink),
+        monotonicNow: () => Duration(microseconds: nowUs),
+        physicalSizeOverride: () => const Size(1280, 720),
+        frameWindowSize: 2,
+      );
+
+      trace.onMoment(ModeController.momentIntent, WindowMode.fullscreen);
+      nowUs = 100;
+      trace.noteGeometryEdge(1920, 1080);
+      nowUs = 150;
+      trace.recordSamplesForTesting(const [
+        ModeTransitionFrameSample(
+          index: 0,
+          buildUs: 1000,
+          rasterUs: 8000,
+          totalSpanUs: 12000,
+        ),
+      ]);
+      nowUs = 200;
+      trace.noteGeometryEdge(2560, 1440);
+      nowUs = 250;
+      trace.recordSamplesForTesting(const [
+        ModeTransitionFrameSample(
+          index: 1,
+          buildUs: 1000,
+          rasterUs: 8000,
+          totalSpanUs: 12000,
+        ),
+      ]);
+
+      expect(sink.records, hasLength(1));
+      final (_, _, context) = sink.records.single;
+      final edges = context!['edges']! as List<dynamic>;
+      expect(edges, hasLength(2));
+      expect(edges.first['tUs'], 100);
+      expect(edges.first['width'], 1920);
+      expect(edges.first['height'], 1080);
+      expect(edges.first['epoch'], 1);
+      expect(edges.last['epoch'], 2);
+      final frames = context['frameSequence']! as List<dynamic>;
+      expect(frames.first['windowPhysicalWidth'], 1920);
+      expect(frames.first['windowPhysicalHeight'], 1080);
+      expect(frames.first['geometryEpoch'], 1);
+      expect(frames.last['windowPhysicalWidth'], 2560);
+      expect(frames.last['geometryEpoch'], 2);
+
+      // 会话外到达的边沿 → 缓存为下一会话开启 seed（纪元重 0）。
+      nowUs = 400;
+      trace.noteGeometryEdge(800, 600);
+      nowUs = 500;
+      trace.onMoment(ModeController.momentUiSwap, WindowMode.windowed);
+      nowUs = 550;
+      trace.recordSamplesForTesting(const [
+        ModeTransitionFrameSample(
+          index: 0,
+          buildUs: 1000,
+          rasterUs: 8000,
+          totalSpanUs: 12000,
+        ),
+      ]);
+      nowUs = 600;
+      trace.recordSamplesForTesting(const [
+        ModeTransitionFrameSample(
+          index: 1,
+          buildUs: 1000,
+          rasterUs: 8000,
+          totalSpanUs: 12000,
+        ),
+      ]);
+
+      expect(sink.records, hasLength(2));
+      final (_, _, context2) = sink.records.last;
+      final frames2 = context2!['frameSequence']! as List<dynamic>;
+      expect(frames2.first['windowPhysicalWidth'], 800);
+      expect(frames2.first['windowPhysicalHeight'], 600);
+      expect(frames2.first['geometryEpoch'], 0);
+    });
+
+    test('边沿表有界 — 超 32 条丢最旧（无界增长防），纪元计数不受截断影响', () {
+      final sink = RecordingLogSink();
+      var nowUs = 0;
+      final trace = ModeTransitionTrace(
+        logger: KernelLoggerImpl(sink),
+        monotonicNow: () => Duration(microseconds: nowUs),
+        frameWindowSize: 2,
+      );
+
+      trace.onMoment(ModeController.momentIntent, WindowMode.fullscreen);
+      for (var i = 1; i <= 40; i++) {
+        nowUs = i * 10;
+        trace.noteGeometryEdge(i, 999);
+      }
+      trace.recordSamplesForTesting(const [
+        ModeTransitionFrameSample(
+          index: 0,
+          buildUs: 1000,
+          rasterUs: 8000,
+          totalSpanUs: 12000,
+        ),
+        ModeTransitionFrameSample(
+          index: 1,
+          buildUs: 1000,
+          rasterUs: 8000,
+          totalSpanUs: 12000,
+        ),
+      ]);
+
+      final (_, _, context) = sink.records.single;
+      final edges = context!['edges']! as List<dynamic>;
+      expect(edges, hasLength(32));
+      expect(edges.first['epoch'], 9); // 最旧 8 条已丢
+      expect(edges.last['epoch'], 40);
+      final frames = context['frameSequence']! as List<dynamic>;
+      expect(frames.first['geometryEpoch'], 40);
+      expect(frames.first['windowPhysicalWidth'], 40);
+    });
+
+    test(
+      'mismatchFrameCount（uiSwap 锚定）：post-uiSwap 旧纪元帧恰计 1；pre-uiSwap 与终态后帧不计',
+      () {
+        final sink = RecordingLogSink();
+        var nowUs = 0;
+        final trace = ModeTransitionTrace(
+          logger: KernelLoggerImpl(sink),
+          monotonicNow: () => Duration(microseconds: nowUs),
+          physicalSizeOverride: () => const Size(1280, 720), // seed 旧尺寸（纪元 0）
+          frameWindowSize: 3,
+        );
+
+        nowUs = 0;
+        trace.onMoment(ModeController.momentIntent, WindowMode.fullscreen);
+        nowUs = 50;
+        trace.recordSamplesForTesting(const [
+          ModeTransitionFrameSample(
+            index: 0,
+            buildUs: 1000,
+            rasterUs: 8000,
+            totalSpanUs: 12000,
+            tUs: 50, // pre-uiSwap 旧纪元 — 合法 pre-snap 帧，不计数
+          ),
+        ]);
+        nowUs = 100;
+        trace.onMoment(ModeController.momentUiSwap, WindowMode.fullscreen);
+        nowUs = 150;
+        trace.recordSamplesForTesting(const [
+          ModeTransitionFrameSample(
+            index: 1,
+            buildUs: 1000,
+            rasterUs: 8000,
+            totalSpanUs: 12000,
+            tUs: 150, // post-uiSwap 旧纪元 — 「模式已切、几何未达」病灶帧
+          ),
+        ]);
+        nowUs = 200;
+        trace.noteGeometryEdge(3840, 2160); // 终态几何边沿（纪元 1）
+        nowUs = 250;
+        trace.recordSamplesForTesting(const [
+          ModeTransitionFrameSample(
+            index: 2,
+            buildUs: 1000,
+            rasterUs: 8000,
+            totalSpanUs: 12000,
+            tUs: 250, // 终态边沿后新纪元 — 健康帧，不计数
+          ),
+        ]);
+
+        final (_, _, context) = sink.records.single;
+        expect(context!['mismatchFrameCount'], 1);
+      },
+    );
+
+    test('mismatchFrameCount：终态边沿先于 uiSwap（全对齐）→ 0', () {
+      final sink = RecordingLogSink();
+      var nowUs = 0;
+      final trace = ModeTransitionTrace(
+        logger: KernelLoggerImpl(sink),
+        monotonicNow: () => Duration(microseconds: nowUs),
+        physicalSizeOverride: () => const Size(1280, 720),
+        frameWindowSize: 1,
+      );
+
+      nowUs = 0;
+      trace.onMoment(ModeController.momentIntent, WindowMode.fullscreen);
+      nowUs = 50;
+      trace.noteGeometryEdge(3840, 2160); // 终态边沿先于 uiSwap
+      nowUs = 100;
+      trace.onMoment(ModeController.momentUiSwap, WindowMode.fullscreen);
+      nowUs = 150;
+      trace.recordSamplesForTesting(const [
+        ModeTransitionFrameSample(
+          index: 0,
+          buildUs: 1000,
+          rasterUs: 8000,
+          totalSpanUs: 12000,
+          tUs: 150,
+        ),
+      ]);
+
+      final (_, _, context) = sink.records.single;
+      expect(context!['mismatchFrameCount'], 0);
+    });
+
+    test('尺寸源降级（null）— 逐帧几何 null 不抛、记录照常输出（binding 未初始化同型）', () {
+      final sink = RecordingLogSink();
+      final trace = ModeTransitionTrace(
+        logger: KernelLoggerImpl(sink),
+        physicalSizeOverride: () => null,
+        frameWindowSize: 1,
+      );
+
+      trace.onMoment(ModeController.momentIntent, WindowMode.fullscreen);
+      trace.recordSamplesForTesting(const [
+        ModeTransitionFrameSample(
+          index: 0,
+          buildUs: 1000,
+          rasterUs: 8000,
+          totalSpanUs: 12000,
+        ),
+      ]);
+
+      final (_, _, context) = sink.records.single;
+      final frames = context!['frameSequence']! as List<dynamic>;
+      expect(frames.first['windowPhysicalWidth'], isNull);
+      expect(frames.first['windowPhysicalHeight'], isNull);
+      expect(frames.first['geometryEpoch'], 0);
+      expect(context['schemaVersion'], 2);
+    });
+
+    test(
+      'dispose 幂等（边沿在场）+ 会话内 dispose 无输出；Release 门下 noteGeometryEdge 忽略',
+      () {
+        final sink = RecordingLogSink();
+        final trace = ModeTransitionTrace(
+          logger: KernelLoggerImpl(sink),
+          frameWindowSize: 15,
+        );
+
+        trace.onMoment(ModeController.momentIntent, WindowMode.fullscreen);
+        trace.noteGeometryEdge(100, 200);
+        trace.dispose();
+        trace.dispose(); // 幂等
+        expect(sink.records, isEmpty); // dispose 不输出（沿 v1 纪律）
+
+        // Release 门：enabled=false 下边沿入口同被忽略 — 无会话无 seed 无输出。
+        final releaseSink = RecordingLogSink();
+        final releaseTrace = ModeTransitionTrace(
+          logger: KernelLoggerImpl(releaseSink),
+          enabled: false,
+        );
+        releaseTrace.noteGeometryEdge(100, 200);
+        releaseTrace.onMoment(
+          ModeController.momentIntent,
+          WindowMode.fullscreen,
+        );
+        releaseTrace.recordSamplesForTesting(fifteenFrames());
+        expect(releaseSink.records, isEmpty);
+        releaseTrace.dispose();
+      },
+    );
   });
 }

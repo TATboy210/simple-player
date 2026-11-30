@@ -19,6 +19,12 @@
    几何边沿由现查 `isMaximized` 校准；全屏意图/全屏期间校准让位。
    `setMode` 语义 =「意图立即提交，原生状态在下一几何边沿校准」——
    无落定等待（nativeapi 命令为同步 FFI marshal）。
+   全屏进入序（F14 增补，FE-TRANS-01）= 意图先落（校准让位）→ DWM 框架抑制
+   → 原生全屏（几何 snap）→ mode 提交（UI 壳换出）；UI 壳换出严格后于几何
+   snap——消除「全屏 UI 渲染在窗口化几何上」帧族（FE-BASELINE D 维 before
+   锚：enter uiSwapToSnap median 215000us）。保留子契约：suppress 先于
+   isFullScreen（防边框帧）；fullScreen=false 先于 frameSuppressed=false
+   （退出向，08-02 增补）；全屏意图/全屏期间校准让位。
 5. **生命周期**：`init()` 隐藏态恢复几何（单飞、失败可重试）→ 首帧栅格化后
    `reveal()`（组合根等待，800ms 超时降级亮窗）。持久化的最大化在隐藏态
    完成，窗口以最大化形态首现，无普通→最大化闪变。
