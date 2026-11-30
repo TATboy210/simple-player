@@ -284,5 +284,67 @@ void main() {
         Tokens.titleBarHeight,
       );
     });
+
+    testWidgets(
+      'windowed↔maximized 翻转 _TitleBarAnimatedShell identity 保持，fullscreen 翻转重建（F2 锚）',
+      (tester) async {
+        await tester.pumpWidget(
+          _wrapWithApp(CustomTitleBar(windowService: windowService)),
+        );
+        await tester.pump();
+
+        final shellFinder = find.byWidgetPredicate(
+          (widget) => widget.runtimeType.toString() == '_TitleBarAnimatedShell',
+        );
+        final shellWindowed = tester.widget(shellFinder);
+        expect(find.byIcon(Icons.crop_square), findsOneWidget);
+
+        // windowed → maximized：派生 isFullscreen 未变，shell 不得重建；
+        // 内部最大化按钮窄 VLB 仍按 mode 切换图标（T-09-03）。
+        await windowService.setMode(WindowMode.maximized);
+        await tester.pump();
+
+        expect(
+          identical(shellWindowed, tester.widget(shellFinder)),
+          isTrue,
+          reason: 'windowed→maximized 不应重建 _TitleBarAnimatedShell（F2）',
+        );
+        expect(find.byIcon(Icons.filter_none), findsOneWidget);
+
+        // maximized → windowed：shell 仍保持同一实例，图标切回 crop_square。
+        await windowService.setMode(WindowMode.windowed);
+        await tester.pump();
+
+        expect(
+          identical(shellWindowed, tester.widget(shellFinder)),
+          isTrue,
+          reason: 'maximized→windowed 不应重建 _TitleBarAnimatedShell（F2）',
+        );
+        expect(find.byIcon(Icons.crop_square), findsOneWidget);
+
+        // windowed → fullscreen：全屏边沿必须重建 _TitleBarAnimatedShell 并收起。
+        await windowService.setMode(WindowMode.fullscreen);
+        await tester.pump();
+
+        final shellFullscreen = tester.widget(shellFinder);
+        expect(
+          identical(shellWindowed, shellFullscreen),
+          isFalse,
+          reason: '进入全屏必须重建 _TitleBarAnimatedShell 以触发收起',
+        );
+        expect(find.byKey(const ValueKey('titlebar-close')), findsNothing);
+
+        // fullscreen → windowed：退出全屏必须重建 _TitleBarAnimatedShell 并恢复显示。
+        await windowService.setMode(WindowMode.windowed);
+        await tester.pumpAndSettle();
+
+        expect(
+          identical(shellFullscreen, tester.widget(shellFinder)),
+          isFalse,
+          reason: '退出全屏必须重建 _TitleBarAnimatedShell 以恢复标题栏',
+        );
+        expect(find.byKey(const ValueKey('titlebar-close')), findsOneWidget);
+      },
+    );
   });
 }

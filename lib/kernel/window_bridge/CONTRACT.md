@@ -113,3 +113,16 @@ installCloseNotifier。widget/单元测试经 `makeTestWindowService`
 WindowHandleLocator：策略闭包列表。WindowPlatformProfile.detect：
 osVersion / environment / operatingSystem 探测闭包。
 WindowMetricsObserver：currentSize。NormalBoundsTracker：window/canTrack。
+
+## 派生全屏通知器（WindowService.isFullscreen，F1/F2 增补）
+
+`WindowService.isFullscreen`（`ValueNotifier<bool>`）是从 `WindowService.mode`
+派生的唯一全屏布尔通知源，供仅消费全屏语义的外壳层共享订阅（如 `PlayerScreen`
+窗口壳与 `CustomTitleBar` 动画壳），避免 UI 层重复推导：
+
+- **与 `mode` 同步沿**：每次 `mode` 变化时先于外部 UI 监听者完成投影更新，UI
+  回调读取 `mode` 或 `isFullscreen` 均见一致新值；
+- **distinct-until-changed**：仅在全屏真值边沿通知——`windowed↔maximized`
+  翻转零通知，进/出全屏边沿（含 `maximized→fullscreen`）恰通知一次；
+- **生命周期对称**：`WindowService.dispose()` 对称摘除派生同步钩子并释放
+  `isFullscreen`，既有 `mode` 写点与契约 4 顺序零变化。

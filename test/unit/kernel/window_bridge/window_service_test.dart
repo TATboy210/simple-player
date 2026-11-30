@@ -964,6 +964,132 @@ void main() {
       expect(service.platformProfile.supportsWindowPositioning, isFalse);
     });
   });
+
+  group('derived isFullscreen notifier (F1/F2)', () {
+    test('初始同步: 构造及持久化恢复后与 mode 现值一致', () async {
+      final fresh = makeTestWindowService();
+      addTearDown(fresh.dispose);
+      expect(fresh.mode.value, WindowMode.windowed);
+      expect(fresh.isFullscreen.value, isFalse);
+
+      // 持久化恢复 maximized 路径：mode 落 maximized，派生值跟随为 false 且不误通知。
+      await seed(
+        const PersistedWindowState(
+          size: Size(1000, 600),
+          position: Offset(200, 150),
+          alwaysOnTop: false,
+          isMaximized: true,
+        ),
+      );
+      final restored = createService();
+      addTearDown(restored.dispose);
+      var notifications = 0;
+      restored.isFullscreen.addListener(() => notifications++);
+
+      await restored.init();
+
+      expect(restored.mode.value, WindowMode.maximized);
+      expect(restored.isFullscreen.value, isFalse);
+      expect(notifications, 0);
+
+      // 切入全屏后派生值同步翻 true。
+      await restored.setMode(WindowMode.fullscreen);
+      expect(restored.isFullscreen.value, isTrue);
+      expect(notifications, 1);
+    });
+
+    test('全屏边沿恰通知一次，且同步先于 UI 侧 mode 监听者', () {
+      final service = makeTestWindowService();
+      addTearDown(service.dispose);
+      final seenFullscreen = <bool>[];
+      final modeListenerSawFullscreen = <bool>[];
+      service.isFullscreen.addListener(() {
+        seenFullscreen.add(service.isFullscreen.value);
+      });
+      service.mode.addListener(() {
+        // UI 监听 mode 时，派生 isFullscreen 必须已是新值。
+        modeListenerSawFullscreen.add(service.isFullscreen.value);
+      });
+
+      service.mode.value = WindowMode.fullscreen;
+      expect(service.isFullscreen.value, isTrue);
+      expect(seenFullscreen, [true]);
+      expect(modeListenerSawFullscreen, [true]);
+
+      service.mode.value = WindowMode.windowed;
+      expect(service.isFullscreen.value, isFalse);
+      expect(seenFullscreen, [true, false]);
+      expect(modeListenerSawFullscreen, [true, false]);
+    });
+
+    test('distinct-until-changed: windowed↔maximized 反复翻转零通知', () {
+      final service = makeTestWindowService();
+      addTearDown(service.dispose);
+      var modeCalls = 0;
+      var fullscreenCalls = 0;
+      service.mode.addListener(() => modeCalls++);
+      service.isFullscreen.addListener(() => fullscreenCalls++);
+
+      service.mode.value = WindowMode.maximized;
+      service.mode.value = WindowMode.windowed;
+      service.mode.value = WindowMode.maximized;
+      service.mode.value = WindowMode.windowed;
+
+      // 反向自证：mode 确实通知了 4 次，而派生层完整滤除。
+      expect(modeCalls, 4);
+      expect(fullscreenCalls, 0);
+      expect(service.isFullscreen.value, isFalse);
+    });
+
+    test('maximized→fullscreen 跨边沿恰通知一次 true（回落恰一次 false）', () {
+      final service = makeTestWindowService();
+      addTearDown(service.dispose);
+      final events = <bool>[];
+      service.isFullscreen.addListener(
+        () => events.add(service.isFullscreen.value),
+      );
+
+      service.mode.value = WindowMode.maximized;
+      expect(events, isEmpty);
+
+      service.mode.value = WindowMode.fullscreen;
+      expect(events, [true]);
+      expect(service.isFullscreen.value, isTrue);
+
+      service.mode.value = WindowMode.maximized;
+      expect(events, [true, false]);
+      expect(service.isFullscreen.value, isFalse);
+    });
+
+    test('dispose 后对称摘除派生同步，mode 翻转不触碰派生回调', () async {
+      final service = makeTestWindowService();
+      await service.init();
+      var fullscreenCalls = 0;
+      service.isFullscreen.addListener(() => fullscreenCalls++);
+
+      // 先证实释放前链路有效，防止空证。
+      service.mode.value = WindowMode.fullscreen;
+      expect(fullscreenCalls, 1);
+      service.mode.value = WindowMode.windowed;
+      expect(fullscreenCalls, 2);
+      fullscreenCalls = 0;
+
+      service.dispose();
+
+      // 释放后 setMode 早退零通知。
+      await service.setMode(WindowMode.fullscreen);
+      expect(fullscreenCalls, 0);
+      expect(service.isFullscreen.value, isFalse);
+
+      // 释放后即使直写 mode，派生钩子已摘除：不触碰 isFullscreen（仅 mode 自身报 disposed）。
+      expect(
+        () => service.mode.value = WindowMode.fullscreen,
+        throwsFlutterError,
+      );
+      expect(fullscreenCalls, 0);
+      expect(service.isFullscreen.value, isFalse);
+    });
+  });
 }
 
 /// 探针 widget — build 内执行交错动作（C-03 帧时序构造：入队与 dispose
