@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show exit;
+import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
@@ -256,6 +257,24 @@ class WindowService {
     // 尺寸变化顺带校准一次模式（外部最大化/还原不再依赖事件）。
     _modeController.syncFromNative(revealed: _revealed);
     _session.noteChanged();
+  }
+
+  /// 带尺寸几何变化入口（v2，B2 方案② sized seam — 观察者
+  /// didChangeMetrics 已在手 physicalSize，直达诊断 trace 几何边沿共采样
+  /// [ModeTransitionTrace.noteGeometryEdge]，随后转发既有 [noteGeometryChanged]
+  /// —— resize 会话/校准/落盘链路零变化，既有零参入口签名与调用方零改动）。
+  /// reveal/disposed 守卫与既有入口同型（契约 6：reveal 前吞掉）。
+  void noteGeometryChangedWithSize(Size physicalSize) {
+    if (_disposed || !_revealed) return;
+    try {
+      _trace?.noteGeometryEdge(
+        physicalSize.width.round(),
+        physicalSize.height.round(),
+      );
+    } on Object {
+      // 诊断面异常不外溢 — 几何共采样不得反噬 resize 会话链路。
+    }
+    noteGeometryChanged();
   }
 
   /// 会话结算（ResizeSession 防抖到期，isResizing 已翻 false）。

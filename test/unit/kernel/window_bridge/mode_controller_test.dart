@@ -335,16 +335,19 @@ void main() {
       );
     });
 
-    test('全屏进：intent → uiSwap → suppress → snap，target 恒 fullscreen', () async {
-      await controller.setMode(WindowMode.fullscreen);
+    test(
+      '全屏进：intent → suppress → snap → uiSwap，target 恒 fullscreen（F14 新序）',
+      () async {
+        await controller.setMode(WindowMode.fullscreen);
 
-      expect(moments, <(String, WindowMode)>[
-        (ModeController.momentIntent, WindowMode.fullscreen),
-        (ModeController.momentUiSwap, WindowMode.fullscreen),
-        (ModeController.momentSuppress, WindowMode.fullscreen),
-        (ModeController.momentSnap, WindowMode.fullscreen),
-      ]);
-    });
+        expect(moments, <(String, WindowMode)>[
+          (ModeController.momentIntent, WindowMode.fullscreen),
+          (ModeController.momentSuppress, WindowMode.fullscreen),
+          (ModeController.momentSnap, WindowMode.fullscreen),
+          (ModeController.momentUiSwap, WindowMode.fullscreen),
+        ]);
+      },
+    );
 
     test('全屏出（宿主非最大化）：uiSwap → snap → suppress，无 calibrate', () async {
       await controller.setMode(WindowMode.fullscreen);
@@ -440,4 +443,70 @@ void main() {
       ]);
     });
   });
+
+  group('ModeController.setMode 进入序重组（F14 swap-after-snap）', () {
+    // F14（FE-TRANS-01 进入侧）：mode 提交（UI 壳换出）移到几何 snap 之后
+    // ——消除「全屏 UI 渲染在窗口化几何上」帧族（FE-BASELINE D 维 enter
+    // uiSwapToSnap median 215000us 病灶窗）。意图先落（契约 4 校准让位锚）
+    // 与「suppress 先于 isFullScreen」（防边框帧）两条 v1.0 实证成果在
+    // 重组后保持原相对序；退出侧与 maximize/unmaximize 路径不属本组。
+    test('swap-after-snap 交错标记序：suppress → fullScreen → modeListener（UI 壳提交严格后于几何 snap）', () async {
+      final mode = ValueNotifier(WindowMode.windowed);
+      // mode 监听器把提交标记追加进 window.calls 同一张流水——三方
+      // （DWM 抑制 / 原生全屏 / mode 提交）在单一列表里交错定序。
+      mode.addListener(
+        () => window.calls.add('modeListener(${mode.value.name})'),
+      );
+      final controller = ModeController(mode: mode, window: () => window);
+
+      await controller.setMode(WindowMode.fullscreen);
+
+      expect(window.calls, <String>[
+        'frameSuppressed=true',
+        'fullScreen=true',
+        'modeListener(fullscreen)',
+      ]);
+      // 保序契约（与交错序等价的位置断言）：suppress 先于 isFullScreen
+      // （防边框帧取舍不变），mode 提交殿后（swap-after-snap）。
+      expect(
+        window.calls.indexOf('frameSuppressed=true'),
+        lessThan(window.calls.indexOf('fullScreen=true')),
+      );
+      expect(
+        window.calls.indexOf('fullScreen=true'),
+        lessThan(window.calls.indexOf('modeListener(fullscreen)')),
+      );
+    });
+
+    test('意图置位先于一切原生命令 — 首个原生命令观察点意图已为 true', () async {
+      late final ModeController controller;
+      final probe = _IntentProbeWindow(() => controller.fullscreenIntent);
+      controller = ModeController(
+        mode: ValueNotifier(WindowMode.windowed),
+        window: () => probe,
+      );
+
+      await controller.setMode(WindowMode.fullscreen);
+
+      expect(
+        probe.intentAtFirstNativeCommand,
+        isTrue,
+        reason: '契约 4 校准让位锚：意图落点必须先于首个原生命令',
+      );
+    });
+  });
+}
+
+/// 意图观察探针 — 在首个原生命令（DWM 抑制）下发时刻记录全屏意图标志。
+class _IntentProbeWindow extends FakeNativeWindow {
+  _IntentProbeWindow(this.intentProbe);
+
+  final bool Function() intentProbe;
+  bool? intentAtFirstNativeCommand;
+
+  @override
+  void setFullscreenFrameSuppressed(bool suppressed) {
+    intentAtFirstNativeCommand ??= intentProbe();
+    super.setFullscreenFrameSuppressed(suppressed);
+  }
 }

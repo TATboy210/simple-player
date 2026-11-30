@@ -142,9 +142,15 @@ Future<void> main() {
 
           // 拖拽会话检测源：引擎视图尺寸变化 → WindowService 会话（阶段一）。
           // nativeapi 事件流已整体退订（阶段二，见 nativeapi_window 类注释）。
+          // v2 接线（B2 方案②）：带尺寸 tear-off — 观察者把已在手
+          // physicalSize 直达诊断 trace 几何共采样，service 内部转发既有
+          // 零参链路（resize 会话链路保持完整）。sized seam 在场时观察者
+          // 不再触发零参回调（零参 tear-off 为必填字段的降级形态保留）。
           WidgetsBinding.instance.addObserver(
             WindowMetricsObserver(
               onGeometryChanged: windowService.noteGeometryChanged,
+              onGeometryChangedWithSize:
+                  windowService.noteGeometryChangedWithSize,
             ),
           );
 
