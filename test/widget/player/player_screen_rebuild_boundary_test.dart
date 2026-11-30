@@ -24,7 +24,10 @@ import 'package:simple_player_flutter/kernel/window_bridge/window_mode.dart';
 import 'package:simple_player_flutter/l10n/app_localizations.dart';
 import 'package:simple_player_flutter/ui/dialogs/settings/settings_panel.dart';
 import 'package:simple_player_flutter/ui/player/drop_handler.dart';
+import 'package:simple_player_flutter/ui/player/keyboard_handler.dart';
 import 'package:simple_player_flutter/ui/player/player_screen.dart';
+import 'package:simple_player_flutter/ui/shared/secondary_surface_visibility.dart';
+import 'package:simple_player_flutter/ui/window/custom_title_bar.dart';
 
 import '../../helpers/fake_engine.dart';
 import '../../helpers/fake_player_controls.dart';
@@ -207,5 +210,139 @@ void main() {
       'C:\\video\\a.mp4',
     ]);
     expect(dropCount, 1);
+  });
+
+  testWidgets(
+    'windowed↔maximized 翻转 — 外壳 builder 不重跑（Scaffold/KeyboardHandler identity 保持，C-14 锚）',
+    (tester) async {
+      await pumpScreen(tester);
+      // 选型理由：Scaffold（_buildScaffold 产物）与 KeyboardHandler（_buildKeyboard
+      // 产物）均在 AnimatedBuilder.builder 体内直接构造且全树唯一，不经 child
+      // 透传——二者 identity 恒等即 builder 未重跑的直接证据。
+      final scaffoldBefore = tester.widget<Scaffold>(find.byType(Scaffold));
+      final keyboardBefore = tester.widget<KeyboardHandler>(
+        find.byType(KeyboardHandler),
+      );
+      final dropHandlerBefore = tester.widget<DropHandler>(
+        find.byType(DropHandler),
+      );
+      final buildsBefore = screenBuilds;
+
+      await windowService.setMode(WindowMode.maximized);
+      await tester.pump();
+
+      expect(windowService.mode.value, WindowMode.maximized);
+      expect(windowService.isFullscreen.value, isFalse);
+      expect(screenBuilds, buildsBefore);
+      expect(
+        identical(
+          scaffoldBefore,
+          tester.widget<Scaffold>(find.byType(Scaffold)),
+        ),
+        isTrue,
+        reason: 'windowed→maximized 不应重跑 PlayerScreen 外壳 builder（F1）',
+      );
+      expect(
+        identical(
+          keyboardBefore,
+          tester.widget<KeyboardHandler>(find.byType(KeyboardHandler)),
+        ),
+        isTrue,
+        reason: 'windowed→maximized 不应重建 KeyboardHandler 壳（F1）',
+      );
+      expect(
+        identical(
+          dropHandlerBefore,
+          tester.widget<DropHandler>(find.byType(DropHandler)),
+        ),
+        isTrue,
+      );
+
+      await windowService.setMode(WindowMode.windowed);
+      await tester.pump();
+
+      expect(windowService.mode.value, WindowMode.windowed);
+      expect(
+        identical(
+          scaffoldBefore,
+          tester.widget<Scaffold>(find.byType(Scaffold)),
+        ),
+        isTrue,
+        reason: 'maximized→windowed 同样不得重跑外壳 builder（F1）',
+      );
+      expect(
+        identical(
+          keyboardBefore,
+          tester.widget<KeyboardHandler>(find.byType(KeyboardHandler)),
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets('windowed↔fullscreen 翻转 — 外壳 builder 正常更新且全屏语义不变（反证锚）', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    final titleBarOwnerFinder = find.ancestor(
+      of: find.byType(CustomTitleBar),
+      matching: find.byType(SecondarySurfaceOwner),
+    );
+    final scaffoldWindowed = tester.widget<Scaffold>(find.byType(Scaffold));
+    final keyboardWindowed = tester.widget<KeyboardHandler>(
+      find.byType(KeyboardHandler),
+    );
+    final dropHandlerBefore = tester.widget<DropHandler>(
+      find.byType(DropHandler),
+    );
+    expect(
+      tester.widget<SecondarySurfaceOwner>(titleBarOwnerFinder).visible,
+      isTrue,
+    );
+
+    await windowService.setMode(WindowMode.fullscreen);
+    await tester.pump();
+
+    final scaffoldFullscreen = tester.widget<Scaffold>(find.byType(Scaffold));
+    final keyboardFullscreen = tester.widget<KeyboardHandler>(
+      find.byType(KeyboardHandler),
+    );
+    expect(windowService.isFullscreen.value, isTrue);
+    expect(
+      identical(scaffoldWindowed, scaffoldFullscreen),
+      isFalse,
+      reason: '进入全屏必须重跑外壳 builder 以切换全屏壳配置',
+    );
+    expect(identical(keyboardWindowed, keyboardFullscreen), isFalse);
+    expect(
+      tester.widget<SecondarySurfaceOwner>(titleBarOwnerFinder).visible,
+      isFalse,
+      reason: '全屏时标题栏 SecondarySurfaceOwner 须标记不可见',
+    );
+    expect(
+      identical(
+        dropHandlerBefore,
+        tester.widget<DropHandler>(find.byType(DropHandler)),
+      ),
+      isTrue,
+      reason: '视频子树经 child 透传，全屏翻转仍保持 identity',
+    );
+
+    await windowService.setMode(WindowMode.windowed);
+    await tester.pump();
+
+    expect(windowService.isFullscreen.value, isFalse);
+    expect(
+      identical(
+        scaffoldFullscreen,
+        tester.widget<Scaffold>(find.byType(Scaffold)),
+      ),
+      isFalse,
+      reason: '退出全屏必须重跑外壳 builder 恢复窗口化配置',
+    );
+    expect(
+      tester.widget<SecondarySurfaceOwner>(titleBarOwnerFinder).visible,
+      isTrue,
+    );
   });
 }

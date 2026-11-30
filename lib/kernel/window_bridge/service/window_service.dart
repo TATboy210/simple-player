@@ -48,7 +48,11 @@ class WindowService {
            installCloseNotifier ?? CloseNotifierBridge.install,
        _bindWindow = bindWindow ?? NativeapiWindow.bind,
        _exitOnClose = exitOnClose ?? exit,
-       _profile = profile ?? WindowPlatformProfile.detect();
+       _profile = profile ?? WindowPlatformProfile.detect() {
+    // 构造期首挂派生同步钩子：先于一切外部 UI 监听者执行，确保无论订阅
+    // mode 还是 isFullscreen 均读到一致新值（D-04 / F1+F2）。
+    _mode.attachDerived(_syncFullscreen);
+  }
 
   final WindowPersistence _persistence;
   final NativeWindow Function() _bindWindow;
@@ -116,10 +120,36 @@ class WindowService {
     },
   );
 
-  final ValueNotifier<WindowMode> mode = ValueNotifier(WindowMode.windowed);
+  final _ModeNotifier _mode = _ModeNotifier(WindowMode.windowed);
+
+  /// 窗口模式（单一数据源）。
+  ValueNotifier<WindowMode> get mode => _mode;
+
+  /// 派生全屏标志（D-04 / F1+F2 唯一派生源，与 [mode] 同步沿更新）。
+  ///
+  /// 语义见 ../CONTRACT.md：
+  /// - distinct-until-changed：仅在全屏真值边沿通知，`windowed↔maximized`
+  ///   来回切换零通知，进/出全屏边沿恰通知一次；
+  /// - 与 [mode] 同沿先更：在 [mode] 通知外部监听者前同步落定，UI 侧无论
+  ///   读哪一者均见一致新值；
+  /// - 供 `PlayerScreen` 外壳与 `CustomTitleBar` 动画壳共享消费，消除最大化
+  ///   翻转时的外壳宽重建；[dispose] 时对称摘除同步钩子并释放。
+  final ValueNotifier<bool> isFullscreen = ValueNotifier<bool>(
+    WindowMode.windowed.isFullscreen,
+  );
+
   final ValueNotifier<bool> isResizing = ValueNotifier(false);
   final ValueNotifier<int> resizeSessionId = ValueNotifier(0);
   final ValueNotifier<bool> isAlwaysOnTop = ValueNotifier(false);
+
+  /// 将最新窗口模式投影到 [isFullscreen]（distinct-until-changed）。
+  void _syncFullscreen(WindowMode current) {
+    if (_disposed) return;
+    final next = current.isFullscreen;
+    if (isFullscreen.value != next) {
+      isFullscreen.value = next;
+    }
+  }
 
   late final ResizeSession _session = ResizeSession(
     isResizing: isResizing,
@@ -369,9 +399,44 @@ class WindowService {
     _modeController.dispose();
     _trace?.dispose();
     _native?.dispose();
+    _mode.detachDerived();
+    isFullscreen.dispose();
     mode.dispose();
     isResizing.dispose();
     resizeSessionId.dispose();
     isAlwaysOnTop.dispose();
+  }
+}
+
+/// 带同步派生钩子的窗口模式通知器 — 支撑 [WindowService.isFullscreen] 唯一
+/// 派生源，在不引入窗口层事件回调注册形态的前提下（契约 1 源码扫门合规）
+/// 保证派生同步先于外部监听者完成。
+class _ModeNotifier extends ValueNotifier<WindowMode> {
+  _ModeNotifier(super.value);
+
+  void Function(WindowMode)? _onDerivedSync;
+
+  /// 挂接派生同步回调（构造期调用）。
+  void attachDerived(void Function(WindowMode) onSync) {
+    _onDerivedSync = onSync;
+  }
+
+  /// 对称摘除派生同步回调（释放期调用）。
+  void detachDerived() {
+    _onDerivedSync = null;
+  }
+
+  @override
+  void notifyListeners() {
+    // 此时 super.value 已落定为新模式：先投影派生全屏标志再广播 mode，
+    // 任一侧监听者触发时两个通知器的现值都已同步。
+    _onDerivedSync?.call(value);
+    super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _onDerivedSync = null;
+    super.dispose();
   }
 }

@@ -28,9 +28,11 @@ class _CustomTitleBarState extends State<CustomTitleBar> {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: widget.windowService.mode,
+      // D-04 (F2): 与 PlayerScreen 共享派生全屏源，windowed↔maximized 翻转
+      // 不再重建动画壳；右侧最大化按钮图标由内部窄 VLB 独立响应。
+      animation: widget.windowService.isFullscreen,
       builder: (context, child) {
-        final isFullscreen = widget.windowService.mode.value.isFullscreen;
+        final isFullscreen = widget.windowService.isFullscreen.value;
         return _TitleBarAnimatedShell(
           isFullscreen: isFullscreen,
           child: child!,

@@ -341,15 +341,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
     // 重建探针只服务测试/调试; kReleaseMode 是编译期常量, Release 下整支树摇剔除
     if (!kReleaseMode) widget.debugOnBuild?.call();
     return AnimatedBuilder(
-      animation: widget.windowService.mode,
+      animation: widget.windowService.isFullscreen,
       // 视频子树经 child 参数传入 — AnimatedBuilder 的 child 在动画帧间
-      // 原样透传，mode 翻转只重组 builder 内的窗口壳，视频链零重建。
+      // 原样透传；订阅 WindowService 派生全屏标志（D-04/F1），仅全屏边沿
+      // 才重组 builder 内的窗口壳，最大化翻转外壳零重跑，视频链零重建。
       child: RepaintBoundary(child: _videoContent),
       builder: (context, videoContent) {
-        // BUG-02: isFullscreen 仅在真正全屏时为 true,
-        // 最大化不应触发全屏 auto-hide 和禁用拖拽.
-        final isFullscreen =
-            widget.windowService.mode.value == WindowMode.fullscreen;
+        // BUG-02 / D-04 (F1): isFullscreen 由 WindowService 派生源按全屏边沿
+        // 过滤，最大化翻转不再触发外壳 builder 重跑，结构性保证最大化不触发
+        // 全屏 auto-hide 与禁用拖拽。
+        final isFullscreen = widget.windowService.isFullscreen.value;
         final keyboardHandler = _buildKeyboard(
           context,
           isFullscreen: isFullscreen,
