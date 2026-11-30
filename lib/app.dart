@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart' as mui;
 import 'features/player/player_feature.dart';
 import 'kernel/diagnostics/startup_timeline.dart';
 import 'kernel/window_bridge/service/window_service.dart';
-import 'kernel/window_bridge/window_mode.dart';
 import 'l10n/app_localizations.dart';
 import 'ui/dialogs/settings/error_feedback_settings.dart';
 import 'ui/player/error_card_host.dart';
@@ -53,22 +52,12 @@ class App extends StatelessWidget {
           ),
         );
 
-    // 语言解析（2026-09-06 中英文切换）：订阅设置 store，切换同帧生效。
-    // system → null = MaterialApp 官方的「跟随系统」语义。
-    return ValueListenableBuilder<ErrorFeedbackSettingsData>(
-      valueListenable: ErrorFeedbackSettings.I.state,
-      builder: (context, settings, _) {
-        final Locale? locale = switch (settings.language) {
-          AppLanguage.system => null,
-          AppLanguage.english => const Locale('en'),
-          AppLanguage.chinese => const Locale('zh'),
-          AppLanguage.korean => const Locale('ko'),
-          AppLanguage.japanese => const Locale('ja'),
-          AppLanguage.spanish => const Locale('es'),
-          AppLanguage.french => const Locale('fr'),
-          AppLanguage.malay => const Locale('ms'),
-          AppLanguage.vietnamese => const Locale('vi'),
-        };
+    // 语言解析（2026-09-06 中英文切换；F3 收窄）：订阅派生 locale 通知源，
+    // 非语言设置写入不再触发 MaterialApp 全树重建；
+    // system → null = MaterialApp 官方的「跟随系统」语义（映射单源归设置 store）。
+    return ValueListenableBuilder<Locale?>(
+      valueListenable: ErrorFeedbackSettings.I.localeListenable,
+      builder: (context, locale, _) {
         return MaterialApp(
           locale: locale,
           // delegates 手工组装（生成文件的 localizationsDelegates 常量不含
@@ -100,8 +89,11 @@ class App extends StatelessWidget {
           // v0.0.5: 模态路由观察 — 控制栏自动隐藏在设置/菜单开启期间冻结.
           navigatorObservers: [ModalHoldObserver()],
           home: _buildPlayerHome(),
-          builder: (context, navigator) =>
-              buildErrorCardMount(context, navigator, mode: windowService.mode),
+          builder: (context, navigator) => buildErrorCardMount(
+            context,
+            navigator,
+            isFullscreen: windowService.isFullscreen,
+          ),
         );
       },
     );
@@ -143,12 +135,13 @@ class App extends StatelessWidget {
 /// D-05 的「设置打开时卡片被覆盖」语义被 D-10 取代；D-05 其余意图
 /// （root Stack 顶层、打开期间存活）保留。
 ///
-/// **双定位语义（G-03-2，UAT「卡片压标题栏」修复）**：[mode] 非 null 时
-/// 订阅窗口模式（CARD-06 ValueListenable 惯例）——全屏（D-10）保持窗口
-/// 左上角 [Tokens.spMd]；窗口化/最大化时卡片顶缘下移到标题栏下缘
-/// （`_errorCardWindowedTop` = 视频区上缘 + 既有呼吸距），不再遮挡自定义
-/// 标题栏。[mode] 为 null 时按窗口化偏移定位（确定性分支，供 tear-off
-/// 调用方与非窗口宿主使用）。
+/// **双定位语义（G-03-2，UAT「卡片压标题栏」修复；F6/SC1 换订派生全屏源）**：
+/// [isFullscreen] 非 null 时订阅派生布尔通知源（CARD-06 ValueListenable 惯例）
+/// ——全屏（D-10）保持窗口左上角 [Tokens.spMd]；窗口化/最大化时卡片顶缘下移到
+/// 标题栏下缘（`_errorCardWindowedTop` = 视频区上缘 + 既有呼吸距），不再遮挡
+/// 自定义标题栏；窗口化与最大化互切时不通知订阅者，消除 [_ErrorCardLayer] 与
+/// 布局代理的无效重配。[isFullscreen] 为 null 时按窗口化偏移定位（确定性分支，
+/// 供 tear-off 调用方与非窗口宿主使用）。
 ///
 /// hit-test 边界（CARD-02 / T-03-04）：卡片层以 Positioned.fill +
 /// CustomSingleChildLayout 铺满 Stack，卡片上限（宽 420、高 0.6×窗口高）在
@@ -158,7 +151,7 @@ class App extends StatelessWidget {
 /// 严禁在这条链上加带背景的 Container/GestureDetector(opaque)/IgnorePointer
 /// 包卡片——任何会 hitTestSelf 的节点都会吞掉全应用的点击。
 /// （Positioned 经 ValueListenableBuilder 构建仍作用于 RenderStack：VLB 不
-/// 引入 render object，ParentData 直达 Stack，仅 top 值随 mode 变化。）
+/// 引入 render object，ParentData 直达 Stack，仅 top 值随全屏边沿变化。）
 ///
 /// 局部 Overlay（CR-01 修复配套）：卡片挂载于 Navigator 之外（D-10，root
 /// Stack 层），子树内没有 Overlay 祖先 —— 展开详情的 SelectableText 在点击
@@ -171,18 +164,18 @@ class App extends StatelessWidget {
 Widget buildErrorCardMount(
   BuildContext _, // 未使用 — 保留位置以兼容 MaterialApp.builder tear-off 签名.
   Widget? navigator, {
-  ValueListenable<WindowMode>? mode,
+  ValueListenable<bool>? isFullscreen,
 }) {
   return Stack(
     children: [
       Positioned.fill(child: navigator ?? const SizedBox.shrink()),
-      if (mode == null)
+      if (isFullscreen == null)
         const _ErrorCardLayer(top: _errorCardWindowedTop)
       else
-        ValueListenableBuilder<WindowMode>(
-          valueListenable: mode,
-          builder: (context, current, _) => _ErrorCardLayer(
-            top: current.isFullscreen ? Tokens.spMd : _errorCardWindowedTop,
+        ValueListenableBuilder<bool>(
+          valueListenable: isFullscreen,
+          builder: (context, fullscreen, _) => _ErrorCardLayer(
+            top: fullscreen ? Tokens.spMd : _errorCardWindowedTop,
           ),
         ),
     ],

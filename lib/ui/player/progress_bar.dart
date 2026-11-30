@@ -72,10 +72,15 @@ class _ProgressBarState extends State<ProgressBar>
   bool _reducedMotion = false;
   double? _dragStartX;
 
-  /// 位置/时长/拖拽/悬停/高度动画/resize 的合并监听源 — 单一
-  /// AnimatedBuilder 订阅, 取代原先"高度 → bar → tooltip"三层嵌套重建.
+  /// 低频/交互状态的合并监听源（不含高频 position，F4）：仅包含
+  /// duration/drag/hover/高度动画/resize，驱动 bar+tooltip 局部重算。
   /// 源替换时整体重建 (见 [_replaceListenable]).
   late _MergedListenable _listenable;
+
+  /// F4 纯 repaint 信号源与整百分比分频源（活跃 position 仅挂 1 个绘制/语义监听）。
+  final _repaint = _RepaintSignal();
+  final _percentNotifier = _PercentNotifier(0);
+  ValueListenable<int>? _positionSource;
   Timer? _seekThrottle;
 
   /// 修 C (事件驱动 v2): dragEnd 后监听 position 到达目标才清 drag, 替代 v1
@@ -112,6 +117,19 @@ class _ProgressBarState extends State<ProgressBar>
 
   bool get _disabled => widget.duration.value <= 0;
 
+  int get _percent => (_effectiveFraction * 100).round();
+  void _syncPercent() => _percentNotifier.update(_percent);
+  void _onPositionTick() {
+    _syncPercent();
+    _repaint.tick();
+  }
+
+  /// 单一 position 监听挂接（先摘旧源防泄漏，缓解 T-09-07）。
+  void _attachPosition(ValueListenable<int> next) {
+    _positionSource?.removeListener(_onPositionTick);
+    _positionSource = next..addListener(_onPositionTick);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -133,7 +151,9 @@ class _ProgressBarState extends State<ProgressBar>
     _tooltipOpacity = Tween<double>(begin: 0, end: 1).animate(
       CurvedAnimation(parent: _tooltipFadeController, curve: Curves.easeOut),
     );
-    _listenable = _buildListenable();
+    _percentNotifier.syncSilent(_percent);
+    _attachPosition(widget.position);
+    _listenable = _buildListenable()..addListener(_syncPercent);
   }
 
   @override
@@ -144,11 +164,10 @@ class _ProgressBarState extends State<ProgressBar>
     _reducedMotion = MediaQuery.disableAnimationsOf(context);
   }
 
-  /// 合并条形绘制/tooltip/semantics 的全部高频状态到单一监听源.
+  /// 合并低频/交互状态（不含高频 position，F4）到单一监听源。
   _MergedListenable _buildListenable() {
     final resizing = widget.resizing;
     return _MergedListenable([
-      widget.position,
       widget.duration,
       _dragNotifier,
       _hoverNotifier,
@@ -160,23 +179,30 @@ class _ProgressBarState extends State<ProgressBar>
   /// Replaces the merged listener as one owned unit, avoiding old-source leaks
   /// when a retained [ProgressBar] receives a replacement PlayerPort.
   void _replaceListenable() {
+    _listenable.removeListener(_syncPercent);
     _listenable.dispose();
-    _listenable = _buildListenable();
+    _listenable = _buildListenable()..addListener(_syncPercent);
   }
 
   @override
   void didUpdateWidget(ProgressBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.position != widget.position ||
+    final position = widget.position;
+    if (oldWidget.position != position ||
         oldWidget.duration != widget.duration ||
         oldWidget.resizing != widget.resizing) {
       _replaceListenable();
-      if (oldWidget.position != widget.position && _seekHold.isActive) {
-        // 源替换: hold 记住旧源, cancel 从旧源摘除; 同目标在新源上重开.
-        final target = _seekHold.targetMs;
-        _seekHold.cancel();
-        if (target != null) _seekHold.begin(widget.position, target);
+      if (oldWidget.position != position) {
+        _attachPosition(position);
+        if (_seekHold.isActive) {
+          // 源替换: hold 记住旧源, cancel 从旧源摘除; 同目标在新源上重开.
+          final target = _seekHold.targetMs;
+          _seekHold.cancel();
+          if (target != null) _seekHold.begin(position, target);
+        }
       }
+      // 父级随即重跑 build 消费最新分频值，不在此触发 build 期 setState。
+      _percentNotifier.syncSilent(_percent);
     }
   }
 
@@ -184,7 +210,12 @@ class _ProgressBarState extends State<ProgressBar>
   void dispose() {
     _seekThrottle?.cancel();
     _seekHold.cancel();
+    _positionSource?.removeListener(_onPositionTick);
+    _positionSource = null;
+    _listenable.removeListener(_syncPercent);
     _listenable.dispose();
+    _repaint.dispose();
+    _percentNotifier.dispose();
     _dragNotifier.dispose();
     _hoverNotifier.dispose();
     _expandController.dispose();
@@ -311,50 +342,53 @@ class _ProgressBarState extends State<ProgressBar>
 
   @override
   Widget build(BuildContext context) {
-    // 单一 AnimatedBuilder 订阅合并监听源 (取代三层嵌套). 修 A 同源遗漏
-    // (光标版): MouseRegion/Semantics/手势必须住进监听 duration 的 builder
-    // 内, duration 迟到后随装载即时切换 cursor, 回调体内判断 duration 避免
-    // _disabled 快照陈旧.
+    // F4：壳经 child 固定脱离 position 高频面；duration 仅刷 cursor，
+    // Semantics 经整 % 分频器驱动，bar 内容经低频源 + painter 纯 repaint 驱动。
     return LayoutBuilder(
       builder: (context, constraints) {
         final barWidth = constraints.maxWidth;
-        return AnimatedBuilder(
-          animation: _listenable,
-          builder: (context, _) => _buildInteractive(context, barWidth),
+        final semanticsShell = AnimatedBuilder(
+          animation: _percentNotifier,
+          child: _buildGestureShell(barWidth),
+          builder: (context, child) => Semantics(
+            label: AppLocalizations.of(context).progressBar,
+            value: '${_percentNotifier.value}%',
+            slider: true,
+            child: child,
+          ),
+        );
+        return ValueListenableBuilder<int>(
+          valueListenable: widget.duration,
+          child: semanticsShell,
+          builder: (context, durationMs, child) => MouseRegion(
+            cursor: durationMs <= 0
+                ? SystemMouseCursors.basic
+                : SystemMouseCursors.click,
+            onEnter: _onEnter,
+            onExit: _onExit,
+            onHover: (details) => _onHover(details, barWidth),
+            child: child,
+          ),
         );
       },
     );
   }
 
-  /// 光标 + hover + Semantics + 手势外壳 — 内容见 [_buildBarStack].
-  Widget _buildInteractive(BuildContext context, double barWidth) {
-    return MouseRegion(
-      cursor: _disabled ? SystemMouseCursors.basic : SystemMouseCursors.click,
-      onEnter: _onEnter,
-      onExit: _onExit,
-      onHover: (details) => _onHover(details, barWidth),
-      // Semantics is outside the painter, so it must listen explicitly
-      // to expose stream-driven progress instead of retaining build-time 0%.
-      child: Semantics(
-        label: AppLocalizations.of(context).progressBar,
-        value: '${(_effectiveFraction * 100).round()}%',
-        slider: true,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          // 修 A: 回调始终非 null,体内判断 duration.
-          onHorizontalDragStart: _onDragStart,
-          onHorizontalDragUpdate: (details) => _onDragUpdate(details, barWidth),
-          onHorizontalDragEnd: (_) => _finishDrag(cancelled: false),
-          // 手势被系统取消 (指针捕获丢失/窗口失焦) 时 Flutter 只调 Cancel
-          // 不调 End — 不配对则 onSeekEnd 丢失, scrubbing 挂起信号卡死,
-          // 三玻璃面模糊永久冻结 (v0.0.8.2 审查 H-1)。End 与 Cancel 互斥,
-          // 不会双调。
-          onHorizontalDragCancel: () => _finishDrag(cancelled: true),
-          onTapDown: (details) => _onTapDown(details, barWidth),
-          child: SizedBox(
-            height: Tokens.progressBarHeight,
-            child: _buildBarStack(barWidth),
-          ),
+  /// 固定手势 + 高度壳（经 child 透传，position tick 零重建，F4）。
+  Widget _buildGestureShell(double barWidth) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      // 修 A: 回调始终非 null,体内判断 duration; H-1: End/Cancel 互斥配对 onSeekEnd。
+      onHorizontalDragStart: _onDragStart,
+      onHorizontalDragUpdate: (details) => _onDragUpdate(details, barWidth),
+      onHorizontalDragEnd: (_) => _finishDrag(cancelled: false),
+      onHorizontalDragCancel: () => _finishDrag(cancelled: true),
+      onTapDown: (details) => _onTapDown(details, barWidth),
+      child: SizedBox(
+        height: Tokens.progressBarHeight,
+        child: AnimatedBuilder(
+          animation: _listenable,
+          builder: (context, _) => _buildBarStack(barWidth),
         ),
       ),
     );
@@ -402,15 +436,59 @@ class _ProgressBarState extends State<ProgressBar>
     }
     final child = CustomPaint(
       size: Size.infinite,
-      painter: _BarPainter(
-        playedFraction: _effectiveFraction,
-        dragging: _dragNotifier.value != null,
-        barHeight: _barHeightAnimation.value,
-        hoverFraction: _hoverNotifier.value.hovering ? _hoverX : null,
-        disabled: _disabled,
-      ),
+      painter: _RepaintBarPainter(() => _effectiveFraction, (
+        _positionSource,
+        widget.duration.value,
+        _dragNotifier.value,
+        _barHeightAnimation.value,
+        _hoverNotifier.value.hovering ? _hoverX : null,
+      ), repaint: _repaint),
     );
     _cachedCustomPaint = child;
     return RepaintBoundary(child: child);
   }
+}
+
+/// 纯 repaint 信号源（F4）：单点转发 position tick 到 RenderCustomPaint。
+class _RepaintSignal extends ChangeNotifier {
+  void tick() => notifyListeners();
+}
+
+/// 整百分比分频通知器（F4 a11y）：仅整 % 边沿异值通知 Semantics；[syncSilent] 供 build 期同步。
+class _PercentNotifier extends ChangeNotifier implements ValueListenable<int> {
+  _PercentNotifier(this._value);
+  int _value;
+  @override
+  int get value => _value;
+
+  void update(int next) {
+    if (_value == next) return;
+    _value = next;
+    notifyListeners();
+  }
+
+  void syncSilent(int next) => _value = next;
+}
+
+/// 纯 repaint 进度绘制器（F4）：paint 时现读进度并委托 [_BarPainter] 绘制（缓解 T-09-05）。
+class _RepaintBarPainter extends CustomPainter {
+  _RepaintBarPainter(this._readFraction, this._key, {required super.repaint});
+
+  final double Function() _readFraction;
+  final (Object?, int, double?, double, double?) _key;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final (_, dur, drag, h, hover) = _key;
+    _BarPainter(
+      playedFraction: _readFraction(),
+      dragging: drag != null,
+      barHeight: h,
+      hoverFraction: hover,
+      disabled: dur <= 0,
+    ).paint(canvas, size);
+  }
+
+  @override
+  bool shouldRepaint(_RepaintBarPainter old) => old._key != _key;
 }
