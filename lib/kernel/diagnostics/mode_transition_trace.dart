@@ -6,7 +6,8 @@
 /// [FrameTiming]（帧数上限 ~15 或墙钟上限 2s，先到即收窗），输出单条
 /// `mode_transition_trace` 结构化 debug 记录（research 盘点四 §4.1 +
 /// FE-BASE-01 D 列 + 采集规程要点 3：过渡样本 = 一次 setMode 提交 →
-/// 后续 ~15 帧闭窗）。
+/// 后续 ~15 帧闭窗）。会话开启时刻集 = intent/uiSwap/snap——F15 后退出/
+/// 还原族首时刻 = snap，originMoment 字段标示原点。
 ///
 /// 输出 schema（字段名在本头注定版，machine-readable，改动须同步
 /// mode_transition_trace_test 锁字段用例）：
@@ -27,8 +28,8 @@
 /// v2 增补（Phase 8 F14 几何共采样，字段名同样锁于测试）：
 ///
 /// - `schemaVersion`: 2
-/// - `originMoment`: 会话开启时刻名（本计划恒 'intent'/'uiSwap'——snap
-///   开启归 08-02）
+/// - `originMoment`: 会话开启时刻名（'intent'/'uiSwap'/'snap'——snap 开启
+///   = F15 后退出族首时刻，08-02 落地）
 /// - `intentToSuppressUs` / `suppressToSnapUs` / `intentToSnapUs` /
 ///   `snapToUiSwapUs`: 追加偏移 µs（时刻缺失为 null）
 /// - `edges`: 会话内几何边沿有界列表 [{tUs, width, height, epoch}]（上限
@@ -289,7 +290,8 @@ final class ModeTransitionTrace {
   bool _disposed = false;
   ModeTransitionSessionKind? _sessionKind;
 
-  /// 会话开启时刻名（originMoment，v2）— 本计划恒 intent/uiSwap。
+  /// 会话开启时刻名（originMoment，v2）— intent/uiSwap/snap（snap = F15
+  /// 后退出族首时刻）。
   String? _originMoment;
 
   /// 本会话五时刻首现时刻戳（µs）— 同名时刻以首点为准（与 StartupTimeline
@@ -376,14 +378,16 @@ final class ModeTransitionTrace {
   /// 五时刻入口 — mode_controller.onTransitionMoment seam 的接线下游。
   ///
   /// 纯同步：记录单调时刻戳 +（会话开启时）挂 FrameTiming 采集与墙钟
-  /// 兜底 Timer。首个 intent/uiSwap 开启会话；无会话时其余时刻忽略
-  /// （残留兜底恢复路径无会话归属，见 mode_controller 的兜底分支）。
+  /// 兜底 Timer。首个 intent/uiSwap/snap 开启会话（snap = F15 后退出族
+  /// 首时刻）；无会话时其余时刻忽略（残留兜底恢复路径无会话归属，见
+  /// mode_controller 的兜底分支）。
   void onMoment(String moment, WindowMode target) {
     if (_disposed || !_isEnabled) return;
     if (!_sessionActive) {
       final opens =
           moment == ModeController.momentIntent ||
-          moment == ModeController.momentUiSwap;
+          moment == ModeController.momentUiSwap ||
+          moment == ModeController.momentSnap;
       if (!opens) return;
       _openSession(moment, target);
     }
@@ -393,9 +397,10 @@ final class ModeTransitionTrace {
   /// 开启一次过渡会话 — 挂 FrameTiming 采集 + 启动墙钟兜底。
   ///
   /// sessionKind 开启即定：intent（或 uiSwap 目标为 fullscreen）=
-  /// fullscreen-enter；uiSwap 目标 maximized = maximize；uiSwap 目标
+  /// fullscreen-enter；uiSwap 目标 maximized = maximize；uiSwap/snap 目标
   /// windowed 时 fullscreen-exit 与 restore 同形（区分依据 = 会话内是否
-  /// 见 suppress 时刻），延迟到收窗时裁决。
+  /// 见 suppress 时刻），延迟到收窗时裁决——snap 开启（F15 退出族首时刻）
+  /// 沿用同一判定链，收窗消歧不变。
   void _openSession(String moment, WindowMode target) {
     _sessionActive = true;
     _moments.clear();
