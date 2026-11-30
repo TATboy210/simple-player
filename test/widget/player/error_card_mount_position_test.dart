@@ -11,6 +11,7 @@ import 'package:simple_player_flutter/ui/player/error_capture_snapshot.dart';
 import 'package:simple_player_flutter/ui/theme/tokens.dart';
 
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
+import '../../helpers/window_service_test_kit.dart';
 
 /// G-03-2 挂载位置回归 —— 错误卡片窗口化时下移到视频区上缘（标题栏之下），
 /// 全屏时保持 D-10（窗口左上角）。
@@ -44,24 +45,24 @@ void main() {
     );
   }
 
-  /// 挂载层 harness：builder 注入 mode notifier 的 buildErrorCardMount。
-  Widget buildHarness(ValueListenable<WindowMode>? mode) => MaterialApp(
+  /// 挂载层 harness：builder 注入派生 isFullscreen notifier 的 buildErrorCardMount（F6）。
+  Widget buildHarness(ValueListenable<bool>? isFullscreen) => MaterialApp(
     locale: const Locale('zh'),
     localizationsDelegates: l10nDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     home: const SizedBox.shrink(),
     builder: (context, navigator) =>
-        buildErrorCardMount(context, navigator, mode: mode),
+        buildErrorCardMount(context, navigator, isFullscreen: isFullscreen),
   );
 
   group('error card mount position (G-03-2)', () {
     testWidgets('windowed mode places the card below the title bar', (
       tester,
     ) async {
-      // Arrange：挂载层收到窗口化 mode，卡片可见。
-      final modeNotifier = ValueNotifier(WindowMode.windowed);
-      addTearDown(modeNotifier.dispose);
-      await tester.pumpWidget(buildHarness(modeNotifier));
+      // Arrange：挂载层收到非全屏信号，卡片可见。
+      final isFullscreen = ValueNotifier<bool>(false);
+      addTearDown(isFullscreen.dispose);
+      await tester.pumpWidget(buildHarness(isFullscreen));
       await tester.pump();
       reportVisibleError();
       await tester.pump();
@@ -79,15 +80,15 @@ void main() {
 
     testWidgets('fullscreen mode keeps D-10 window top-left', (tester) async {
       // Arrange：先窗口化挂载并使卡片可见。
-      final modeNotifier = ValueNotifier(WindowMode.windowed);
-      addTearDown(modeNotifier.dispose);
-      await tester.pumpWidget(buildHarness(modeNotifier));
+      final isFullscreen = ValueNotifier<bool>(false);
+      addTearDown(isFullscreen.dispose);
+      await tester.pumpWidget(buildHarness(isFullscreen));
       await tester.pump();
       reportVisibleError();
       await tester.pump();
 
-      // Act：切到全屏 mode（media_kit 全屏期间卡片仍显示，D-10）。
-      modeNotifier.value = WindowMode.fullscreen;
+      // Act：切到全屏（media_kit 全屏期间卡片仍显示，D-10）。
+      isFullscreen.value = true;
       await tester.pump();
       await tester.pump();
 
@@ -100,7 +101,7 @@ void main() {
     testWidgets(
       'tear-off default (mode omitted) positions at windowed offset',
       (tester) async {
-        // Arrange：builder 直接 tear-off 引用 buildErrorCardMount（mode 缺省，
+        // Arrange：builder 直接 tear-off 引用 buildErrorCardMount（isFullscreen 缺省，
         // error_card_host_test.dart:53 既有用法）——确定性回归锚。
         await tester.pumpWidget(
           const MaterialApp(
@@ -122,7 +123,90 @@ void main() {
         expect(
           topLeft.dy,
           Tokens.titleBarHeight + Tokens.spMd,
-          reason: 'mode 缺省时按窗口化偏移定位（确定性分支）',
+          reason: 'isFullscreen 缺省时按窗口化偏移定位（确定性分支）',
+        );
+      },
+    );
+
+    testWidgets(
+      'F6: windowed<->maximized preserves error card layer identity; fullscreen reconfigures',
+      (tester) async {
+        // Arrange：接真 WindowService 派生 isFullscreen 源（init 绑定确保 setMode 非空证）。
+        final windowService = makeTestWindowService();
+        addTearDown(windowService.dispose);
+        await windowService.init();
+
+        await tester.pumpWidget(buildHarness(windowService.isFullscreen));
+        await tester.pump();
+        reportVisibleError();
+        await tester.pump();
+        await tester.pump();
+
+        final layoutFinder = find.byType(CustomSingleChildLayout);
+        final elementBefore = tester.element(layoutFinder);
+        final layoutBefore = tester.widget<CustomSingleChildLayout>(
+          layoutFinder,
+        );
+        final delegateBefore = layoutBefore.delegate;
+
+        // Act & Assert：windowed ↔ maximized 连续两次翻转，错误卡片层零重配。
+        for (var i = 0; i < 2; i++) {
+          await windowService.setMode(WindowMode.maximized);
+          await tester.pump();
+          expect(windowService.mode.value, WindowMode.maximized);
+          expect(windowService.isFullscreen.value, isFalse);
+          expect(
+            identical(elementBefore, tester.element(layoutFinder)),
+            isTrue,
+          );
+          final layoutMaximized = tester.widget<CustomSingleChildLayout>(
+            layoutFinder,
+          );
+          expect(
+            identical(layoutBefore, layoutMaximized),
+            isTrue,
+            reason: 'windowed→maximized 不得重配 _ErrorCardLayer（F6）',
+          );
+          expect(identical(delegateBefore, layoutMaximized.delegate), isTrue);
+
+          await windowService.setMode(WindowMode.windowed);
+          await tester.pump();
+          expect(windowService.mode.value, WindowMode.windowed);
+          final layoutRestored = tester.widget<CustomSingleChildLayout>(
+            layoutFinder,
+          );
+          expect(
+            identical(layoutBefore, layoutRestored),
+            isTrue,
+            reason: 'maximized→windowed 不得重配 _ErrorCardLayer（F6）',
+          );
+          expect(identical(delegateBefore, layoutRestored.delegate), isTrue);
+        }
+
+        // 正向控制面：进入全屏触发重配且顶缘切换到 Tokens.spMd。
+        await windowService.setMode(WindowMode.fullscreen);
+        await tester.pump();
+        final layoutFullscreen = tester.widget<CustomSingleChildLayout>(
+          layoutFinder,
+        );
+        expect(
+          identical(layoutBefore, layoutFullscreen),
+          isFalse,
+          reason: '进入全屏必须重配 _ErrorCardLayer 以应用顶缘偏移',
+        );
+        expect(identical(delegateBefore, layoutFullscreen.delegate), isFalse);
+        expect(tester.getTopLeft(find.byType(ErrorCardHost)).dy, Tokens.spMd);
+
+        // 退出全屏回到标题栏下缘偏移。
+        await windowService.setMode(WindowMode.windowed);
+        await tester.pump();
+        final layoutBackWindowed = tester.widget<CustomSingleChildLayout>(
+          layoutFinder,
+        );
+        expect(identical(layoutFullscreen, layoutBackWindowed), isFalse);
+        expect(
+          tester.getTopLeft(find.byType(ErrorCardHost)).dy,
+          Tokens.titleBarHeight + Tokens.spMd,
         );
       },
     );

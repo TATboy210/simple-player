@@ -4,12 +4,23 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:simple_player_flutter/kernel/utils/time_utils.dart';
 import 'package:simple_player_flutter/ui/shared/secondary_surface.dart';
+import 'package:simple_player_flutter/ui/theme/tokens.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_player_flutter/l10n/app_localizations.dart';
 import 'package:simple_player_flutter/ui/player/progress_bar.dart';
 
 import '../../helpers/fake_engine.dart';
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
+
+/// 记录 drawRRect 几何的最小 Canvas 假体，用于验证同一 painter 实例纯 repaint 推进进度。
+class _RRectRecordingCanvas extends Fake implements Canvas {
+  final List<RRect> rrects = <RRect>[];
+
+  @override
+  void drawRRect(RRect rrect, Paint paint) {
+    rrects.add(rrect);
+  }
+}
 
 void main() {
   group('ProgressBar', () {
@@ -992,6 +1003,182 @@ void main() {
       // tooltip 渲染: hover fraction 非 null → Positioned tooltip 存在
       expect(find.byType(Positioned), findsWidgets);
       expect(find.byType(ProgressBar), findsOneWidget);
+    });
+
+    // ── Phase 9 F4: position tick 壳重建清零 + Semantics 分频 + painter 纯 repaint ──
+
+    group('F4 position tick rebuild boundary', () {
+      Finder shellMouseRegion() => find.descendant(
+        of: find.byType(ProgressBar),
+        matching: find.byType(MouseRegion),
+      );
+      Finder shellGestureDetector() => find.descendant(
+        of: find.byType(ProgressBar),
+        matching: find.byType(GestureDetector),
+      );
+      Finder shellSizedBox() => find.descendant(
+        of: find.byType(ProgressBar),
+        matching: find.byWidgetPredicate(
+          (w) => w is SizedBox && w.height == Tokens.progressBarHeight,
+        ),
+      );
+      Finder sliderSemantics() => find.descendant(
+        of: find.byType(ProgressBar),
+        matching: find.byWidgetPredicate(
+          (w) => w is Semantics && (w.properties.slider ?? false),
+        ),
+      );
+      Finder barCustomPaint() => find.descendant(
+        of: find.byType(ProgressBar),
+        matching: find.byType(CustomPaint),
+      );
+
+      testWidgets(
+        'F4 rebuild evidence: 20 position ticks preserve MouseRegion/GestureDetector/SizedBox identity',
+        (tester) async {
+          engine.duration.value = 10000;
+          engine.position.value = 0;
+          await tester.pumpWidget(buildSubject());
+
+          final mouseBefore = tester.widget<MouseRegion>(shellMouseRegion());
+          final gestureBefore = tester.widget<GestureDetector>(
+            shellGestureDetector(),
+          );
+          final sizedBoxBefore = tester.widget<SizedBox>(shellSizedBox());
+
+          // 模拟播放中连续 20 次 position tick（跨越多个百分比档位）。
+          for (var tick = 1; tick <= 20; tick++) {
+            engine.position.value = tick * 250;
+            await tester.pump();
+          }
+
+          expect(
+            identical(
+              mouseBefore,
+              tester.widget<MouseRegion>(shellMouseRegion()),
+            ),
+            isTrue,
+            reason: 'position tick 不得重建 MouseRegion 外壳（F4）',
+          );
+          expect(
+            identical(
+              gestureBefore,
+              tester.widget<GestureDetector>(shellGestureDetector()),
+            ),
+            isTrue,
+            reason: 'position tick 不得重建 GestureDetector 外壳（F4）',
+          );
+          expect(
+            identical(sizedBoxBefore, tester.widget<SizedBox>(shellSizedBox())),
+            isTrue,
+            reason: 'position tick 不得重建 SizedBox 外壳（F4）',
+          );
+        },
+      );
+
+      testWidgets(
+        'F4 a11y split: Semantics updates on whole-percent edges and skips sub-percent ticks',
+        (tester) async {
+          // 100 秒时长：1% = 1000ms，便于验证同百分比内零重建与跨百分比更新。
+          engine.duration.value = 100000;
+          engine.position.value = 10000;
+          await tester.pumpWidget(buildSubject());
+
+          final semanticsAt10 = tester.widget<Semantics>(sliderSemantics());
+          expect(semanticsAt10.properties.value, '10%');
+
+          // 同 10% 档位内连续 10 次 tick（10040..10400ms，round 均为 10%）：零重建。
+          for (var i = 1; i <= 10; i++) {
+            engine.position.value = 10000 + i * 40;
+            await tester.pump();
+            expect(
+              identical(
+                semanticsAt10,
+                tester.widget<Semantics>(sliderSemantics()),
+              ),
+              isTrue,
+              reason: '同整百分比内 tick 不应触发 Semantics 层重建（分频契约）',
+            );
+          }
+
+          // 跨越到 50% 档位：Semantics 必须更新以保持 a11y（T-09-06）。
+          engine.position.value = 50000;
+          await tester.pump();
+          final semanticsAt50 = tester.widget<Semantics>(sliderSemantics());
+          expect(identical(semanticsAt10, semanticsAt50), isFalse);
+          expect(semanticsAt50.properties.value, '50%');
+
+          // 50% 档位内继续细粒度 tick：再次零重建。
+          for (var i = 1; i <= 5; i++) {
+            engine.position.value = 50000 + i * 50;
+            await tester.pump();
+            expect(
+              identical(
+                semanticsAt50,
+                tester.widget<Semantics>(sliderSemantics()),
+              ),
+              isTrue,
+            );
+          }
+        },
+      );
+
+      testWidgets(
+        'F4 pure repaint: position ticks reuse CustomPaint/painter and advance painted bar live',
+        (tester) async {
+          engine.duration.value = 10000;
+          engine.position.value = 1000; // 10%
+          await tester.pumpWidget(buildSubject());
+
+          final customPaintBefore = tester.widget<CustomPaint>(
+            barCustomPaint(),
+          );
+          final painterBefore = customPaintBefore.painter;
+          if (painterBefore == null) {
+            fail('CustomPaint painter must be non-null');
+          }
+
+          // painter.addListener 转发到底层 repaint listenable — 挂监听证明位置驱动 repaint。
+          var repaintCount = 0;
+          void onRepaint() => repaintCount++;
+          painterBefore.addListener(onRepaint);
+          addTearDown(() => painterBefore.removeListener(onRepaint));
+
+          final canvas10 = _RRectRecordingCanvas();
+          painterBefore.paint(canvas10, const Size(800, 48));
+          expect(canvas10.rrects.length, greaterThanOrEqualTo(2));
+          expect(canvas10.rrects[1].width, closeTo(80.0, 0.5));
+
+          // 推进 position 到 50%：不重建 CustomPaint/painter，但触发 repaint 且绘制宽推进到 400。
+          engine.position.value = 5000;
+          await tester.pump();
+
+          final customPaintAfter = tester.widget<CustomPaint>(barCustomPaint());
+          expect(
+            identical(customPaintBefore, customPaintAfter),
+            isTrue,
+            reason: 'position tick 不得重建 CustomPaint（F4）',
+          );
+          expect(
+            identical(painterBefore, customPaintAfter.painter),
+            isTrue,
+            reason: 'position tick 不得重造 painter 实例（F4 纯 repaint）',
+          );
+          expect(
+            repaintCount,
+            greaterThanOrEqualTo(1),
+            reason: 'painter 必须挂接 position 侧 repaint listenable 驱动重绘',
+          );
+
+          final canvas50 = _RRectRecordingCanvas();
+          painterBefore.paint(canvas50, const Size(800, 48));
+          expect(
+            canvas50.rrects[1].width,
+            closeTo(400.0, 0.5),
+            reason: '同一 painter 实例在 paint 时须现读 position，不得快照停滞（T-09-05）',
+          );
+        },
+      );
     });
   });
 }

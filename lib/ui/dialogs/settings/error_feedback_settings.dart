@@ -13,6 +13,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show Locale;
 
 import 'package:flutter/foundation.dart';
 
@@ -67,13 +68,17 @@ enum AppLanguage {
   /// 语言基座——用户选过 en-AU 收敛后落到 english，而不是回退 system。
   /// 真正未知值（旧版本/手改）回退 system。
   static AppLanguage fromRaw(Object? raw) => switch (raw) {
-    'english' || 'english-australia' || 'english-newzealand' ||
+    'english' ||
+    'english-australia' ||
+    'english-newzealand' ||
     'english-singapore' => AppLanguage.english,
     'chinese' => AppLanguage.chinese,
     'korean' => AppLanguage.korean,
     'japanese' => AppLanguage.japanese,
-    'spanish' || 'spanish-mexico' || 'spanish-chile' || 'spanish-peru' =>
-      AppLanguage.spanish,
+    'spanish' ||
+    'spanish-mexico' ||
+    'spanish-chile' ||
+    'spanish-peru' => AppLanguage.spanish,
     'french' || 'french-canada' => AppLanguage.french,
     'malay' || 'malay-malaysia' || 'malay-brunei' => AppLanguage.malay,
     'vietnamese' => AppLanguage.vietnamese,
@@ -128,13 +133,18 @@ final class ErrorFeedbackSettingsData {
 /// runApp）。读写失败静默回退默认值（D-01）。
 final class ErrorFeedbackSettings {
   ErrorFeedbackSettings._({File Function()? settingsFile})
-    : _settingsFile = settingsFile ?? defaultSettingsFile;
+    : _settingsFile = settingsFile ?? defaultSettingsFile {
+    // 构造期首挂派生投影：任何 state 写入先经 distinct-until-changed 过滤再通知 locale 订阅者（F3）。
+    state.addListener(_syncLocale);
+  }
 
   /// 测试专用：以注入 seam 构造独立实例（round-trip 重启模拟用），
   /// 不触碰单例 [I] 的内存态（循 ErrorReporterImpl.forTesting 惯例）。
   @visibleForTesting
   ErrorFeedbackSettings.forTesting({File Function()? settingsFile})
-    : _settingsFile = settingsFile ?? defaultSettingsFile;
+    : _settingsFile = settingsFile ?? defaultSettingsFile {
+    state.addListener(_syncLocale);
+  }
 
   /// 全局单例 —— 循 ErrorCaptureSnapshot.I 形态，跨层共享同一份内存态。
   static final ErrorFeedbackSettings I = ErrorFeedbackSettings._();
@@ -157,6 +167,40 @@ final class ErrorFeedbackSettings {
       ValueNotifier<ErrorFeedbackSettingsData>(
         const ErrorFeedbackSettingsData(),
       );
+
+  /// 派生 locale 内部源 —— 初始值与默认语言同步（system → null 跟随系统）。
+  final ValueNotifier<Locale?> _localeListenable = ValueNotifier<Locale?>(
+    _resolveLocale(const ErrorFeedbackSettingsData().language),
+  );
+
+  /// 界面语言派生的只读 [Locale] 监听源（F3 收窄面）。
+  ///
+  /// 任意非语言设置写入（如 errorCardEnabled）在 [localeListenable] 层经
+  /// distinct-until-changed 截停不通知，仅语言真正变化时才触发订阅者，
+  /// 避免非语言设置触发 MaterialApp 全树重建；`system` 映射为 `null`（跟随系统）。
+  ValueListenable<Locale?> get localeListenable => _localeListenable;
+
+  /// 将 [AppLanguage] 映射为 MaterialApp 消费的 [Locale]（唯一映射源，F3）。
+  ///
+  /// `system` 对应 `null`，沿用 MaterialApp 官方「跟随系统」语义。
+  static Locale? _resolveLocale(AppLanguage language) => switch (language) {
+    AppLanguage.system => null,
+    AppLanguage.english => const Locale('en'),
+    AppLanguage.chinese => const Locale('zh'),
+    AppLanguage.korean => const Locale('ko'),
+    AppLanguage.japanese => const Locale('ja'),
+    AppLanguage.spanish => const Locale('es'),
+    AppLanguage.french => const Locale('fr'),
+    AppLanguage.malay => const Locale('ms'),
+    AppLanguage.vietnamese => const Locale('vi'),
+  };
+
+  /// 从 [state] 同步投影当前语言到 [_localeListenable]（异值才写，非语言写入零通知）。
+  void _syncLocale() {
+    final next = _resolveLocale(state.value.language);
+    if (_localeListenable.value == next) return;
+    _localeListenable.value = next;
+  }
 
   /// settings 文件 seam —— 可被 [resetForTesting] 重绑以隔离测试。
   File Function() _settingsFile;
