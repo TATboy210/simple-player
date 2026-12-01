@@ -31,6 +31,11 @@ import 'glass_container.dart';
 ///   性能微优化；冻结底图在播放视频 + 连续几何变化下无法同时满足颜色稳定
 ///   与零位移）；[resizing] 参数保留为通用层契约（生产调用面已退役），
 ///   冻结快照生产服务域收窄为 scrub（F1 世界锚定在 scrub 域恰好正确）。
+/// - **O2 分组模糊治理（#191207 / FE-SMOOTH-01）**：实时模糊构造面使用
+///   [BackdropFilter.grouped]，就近查找祖先 [BackdropGroup] 共享 [BackdropKey]；
+///   同 key + 相同无界滤镜（[GlassTier] 缓存单例无 bounds）且互不重叠的玻璃面
+///   由引擎共享 backdrop 采样并可合并模糊 pass。无 [BackdropGroup] 祖先时自动
+///   回退为 `backdropKey == null` 非分组路径，单测与独立调用面零异常。
 class GlassBlurLayer extends StatefulWidget {
   const GlassBlurLayer({
     super.key,
@@ -287,7 +292,9 @@ final class _GlassBlurLayerState extends State<GlassBlurLayer> {
     required FrozenBackdropSnapshot? frozenSnapshot,
   }) {
     final scope = _scope;
-    final backdrop = BackdropFilter(
+    // O2 分组模糊：就近查找祖先 BackdropGroup 共享 BackdropKey（无组祖先回退 null）；
+    // 仍传 GlassTier 无界缓存单例，enabled/结构恒常/D-01 冻结分支语义保持不变。
+    final backdrop = BackdropFilter.grouped(
       key: scope == null ? null : _backdropKey,
       filter: widget.filter ?? GlassTier.normal.blurFilter,
       // 编译期取证开关在此单点收敛 — A/B 时全应用 blur 经由此处停用。

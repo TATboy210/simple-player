@@ -208,31 +208,37 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
   }
 
   /// 拖拽提示 — 毛玻璃容器 + 图标 + 文字
+  ///
+  /// O2 thin 组（σ8.0，隐式 BackdropKey）：仅包裹本 thin 档玻璃面，不与同居中
+  /// Stack 的 openButton（GlassButton label 路径默认 GlassTier.normal σ11.5）
+  /// 共享 key——避免拖拽交叉淡入淡出期的异 σ 同 key 重叠（SDK 语义红线）。
   Widget _buildDragHint(BuildContext context) {
-    return GlassContainer(
-      tier: GlassTier.thin,
-      borderRadius: BorderRadius.circular(Tokens.radiusPopup),
-      padding: const EdgeInsets.symmetric(
-        horizontal: Tokens.spMd,
-        vertical: Tokens.spSm,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            Icons.play_circle_outline,
-            size: Tokens.iconLg,
-            color: Tokens.accent,
-          ),
-          const SizedBox(width: Tokens.spSm),
-          Text(
-            AppLocalizations.of(context).dragHint,
-            style: const TextStyle(
-              color: Tokens.textSecondary,
-              fontSize: Tokens.fontCaption,
+    return BackdropGroup(
+      child: GlassContainer(
+        tier: GlassTier.thin,
+        borderRadius: BorderRadius.circular(Tokens.radiusPopup),
+        padding: const EdgeInsets.symmetric(
+          horizontal: Tokens.spMd,
+          vertical: Tokens.spSm,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.play_circle_outline,
+              size: Tokens.iconLg,
+              color: Tokens.accent,
             ),
-          ),
-        ],
+            const SizedBox(width: Tokens.spSm),
+            Text(
+              AppLocalizations.of(context).dragHint,
+              style: const TextStyle(
+                color: Tokens.textSecondary,
+                fontSize: Tokens.fontCaption,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

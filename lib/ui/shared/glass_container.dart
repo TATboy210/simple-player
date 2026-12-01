@@ -43,6 +43,10 @@ enum GlassTier {
 /// 性能优化：[blurEnabled] 为 false 时跳过 BackdropFilter，仅渲染 Container（D-14）。
 /// 淡入淡出/resize 门控由 [GlassBlurLayer] 承担，本组件生产仅空置态与
 /// [GlassButton] 带 label 模式使用，不再重复提供这两类门控。
+///
+/// O2 分组模糊治理（#191207 / FE-SMOOTH-01）：模糊分支使用 [BackdropFilter.grouped]，
+/// 就近查找祖先 [BackdropGroup] 共享 [BackdropKey]（同档无界缓存单例可共享采样）；
+/// 无 [BackdropGroup] 祖先时安全回退为 `backdropKey == null` 非分组路径。
 class GlassContainer extends StatelessWidget {
   final Widget child;
   final double? width;
@@ -90,10 +94,13 @@ class GlassContainer extends StatelessWidget {
     // Tokens.blurDisabled 为编译期 A/B 取证开关（v0.0.9 P0-3），复用本分支。
     final Widget result = (!blurEnabled || Tokens.blurDisabled)
         ? ClipRRect(borderRadius: rRect, child: blurContent)
-        // 使用缓存的 ImageFilter 实例，避免每次 build 创建新对象（D-10/D-11）
+        // 使用缓存的无界 ImageFilter 单例 + O2 grouped 共享 BackdropKey（D-10/D-11/FE-SMOOTH-01）
         : ClipRRect(
             borderRadius: rRect,
-            child: BackdropFilter(filter: tier.blurFilter, child: blurContent),
+            child: BackdropFilter.grouped(
+              filter: tier.blurFilter,
+              child: blurContent,
+            ),
           );
 
     // margin 包裹在最外层，确保毛玻璃裁剪不影响间距
