@@ -342,7 +342,7 @@ void main() {
       expect(tester.widget<BackdropFilter>(backdropFinder).enabled, isTrue);
     });
 
-    testWidgets('拖动进度条期间玻璃挂起、松手一帧恢复 (v0.0.8.2)', (tester) async {
+    testWidgets('拖动进度条期间毛玻璃全程实时启用（D-01 终局：全场景 live blur）', (tester) async {
       await pumpControls(tester, actions: const PlayerActions());
 
       // duration > 0 才有 seek 手势 (progress_bar.dart onHorizontalDragStart 守卫).
@@ -353,24 +353,31 @@ void main() {
       final backdropFinder = find.byType(BackdropFilter, skipOffstage: false);
       expect(tester.widget<BackdropFilter>(backdropFinder).enabled, isTrue);
 
-      // 水平拖动进度条 (超过 progressDragThreshold) — onSeekStart 置位挂起.
+      // 水平拖动进度条 (超过 progressDragThreshold) — D-01 终局（2026-12-01 用户裁决）：
+      // scrub 挂起与冻结快照均已退役，拖动期间实时模糊全程在档，跟随 seek 画面实时反馈。
       final barCenter = tester.getCenter(find.byType(progress_bar.ProgressBar));
       final gesture = await tester.startGesture(barCenter);
       await gesture.moveBy(const Offset(60, 0));
       await tester.pump();
       expect(
         tester.widget<BackdropFilter>(backdropFinder).enabled,
-        isFalse,
-        reason: '拖动中视频背景剧烈变化, blur 每帧重算最痛 — 挂起',
+        isTrue,
+        reason: '全场景实时模糊：拖动进度条期间控制栏毛玻璃全程启用（不挂起、不透明化、不定格旧帧）',
       );
+      expect(find.byType(BackdropFilter, skipOffstage: false), findsOneWidget);
 
-      // 松手 — onSeekEnd 一帧恢复.
+      // 拖动中继续推进 — 持续保持实时模糊.
+      await gesture.moveBy(const Offset(40, 0));
+      await tester.pump();
+      expect(tester.widget<BackdropFilter>(backdropFinder).enabled, isTrue);
+
+      // 松手 — 全程连续，无 enabled 翻转跳变.
       await gesture.up();
       await tester.pump();
       expect(
         tester.widget<BackdropFilter>(backdropFinder).enabled,
         isTrue,
-        reason: '松手恢复, 无跳变 (BackdropFilter.enabled 布尔翻转)',
+        reason: '松手后维持实时模糊，交互全程零跳变',
       );
 
       // 排空 seek throttle/hold 定时器, 避免 pending timer 不变量失败.

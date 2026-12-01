@@ -5,9 +5,6 @@
 /// 数据源直接构造 ValueNotifier — 无需协调器与引擎.
 library;
 
-import 'dart:async';
-
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -18,8 +15,6 @@ import 'package:simple_player_flutter/kernel/models/playlist_sort.dart';
 import 'package:simple_player_flutter/l10n/app_localizations.dart';
 import 'package:simple_player_flutter/ui/shared/control_bar_decoration.dart';
 import 'package:simple_player_flutter/ui/shared/edge_glow.dart';
-import 'package:simple_player_flutter/ui/shared/glass_backdrop_scope.dart';
-import 'package:simple_player_flutter/ui/shared/glass_blur_layer.dart';
 import 'package:simple_player_flutter/ui/shared/glass_confirm_strip.dart';
 import 'package:simple_player_flutter/ui/shared/osd_service.dart';
 import 'package:simple_player_flutter/ui/theme/tokens.dart';
@@ -70,7 +65,6 @@ void main() {
       PlaylistSortKey sortKey = PlaylistSortKey.addedOrder,
       bool sortAscending = true,
       void Function(PlaylistSortKey)? onSortSelected,
-      ValueListenable<bool>? scrubbing,
     }) => _wrap(
       PlaylistPanel(
         entries: entries,
@@ -86,7 +80,6 @@ void main() {
         sortKey: sortKey,
         sortAscending: sortAscending,
         onSortSelected: onSortSelected ?? (_) {},
-        scrubbing: scrubbing,
       ),
     );
 
@@ -143,31 +136,6 @@ void main() {
       );
       expect(opened.enabled, isTrue);
       expect(find.byType(BackdropFilter), findsOneWidget, reason: '数量恒定契约');
-    });
-
-    testWidgets('seek 拖动挂起 — suspend 翻转停用/恢复 (v0.0.8.2)', (tester) async {
-      final scrubbing = ValueNotifier<bool>(false);
-      addTearDown(scrubbing.dispose);
-      await tester.pumpWidget(buildPanel(visible: true, scrubbing: scrubbing));
-      await tester.pumpAndSettle();
-
-      final finder = find.descendant(
-        of: find.byType(PlaylistPanel),
-        matching: find.byType(BackdropFilter),
-      );
-      expect(tester.widget<BackdropFilter>(finder).enabled, isTrue);
-
-      scrubbing.value = true;
-      await tester.pump();
-      expect(
-        tester.widget<BackdropFilter>(finder).enabled,
-        isFalse,
-        reason: '拖动进度条期间挂起面板玻璃',
-      );
-
-      scrubbing.value = false;
-      await tester.pump();
-      expect(tester.widget<BackdropFilter>(finder).enabled, isTrue);
     });
 
     testWidgets('visible 翻转触发 forward 动画 — 最终完全显示', (tester) async {
@@ -1004,170 +972,91 @@ void main() {
     });
   });
 
-  group(
-    'D-01 冻结快照 wired（GlassBackdropScope 接入 — scrub 域 + D-02 chrome 接入）',
-    () {
-      testWidgets('scrub gate 冻结生命周期 + resize 门控退役 + EdgeGlow chrome 接入', (
-        tester,
-      ) async {
-        final entries = ValueNotifier<List<PlaylistItem>>([
-          PlaylistItem(path: 'a.mp4'),
-          PlaylistItem(path: 'b.mp4'),
-        ]);
-        final currentIndex = ValueNotifier<int>(0);
-        final lastPlayedPath = ValueNotifier<String?>(null);
-        final playMode = ValueNotifier<PlayMode>(PlayMode.loopAll);
-        addTearDown(() {
-          entries.dispose();
-          currentIndex.dispose();
-          lastPlayedPath.dispose();
-          playMode.dispose();
-        });
-
-        final boundaryKey = GlobalKey();
-        final completer = Completer<FrozenBackdropSnapshot?>();
-        var disposeCalls = 0;
-        final controller = GlassBackdropScopeController(
-          boundaryKey: boundaryKey,
-          captureFnForTesting: (_, _) => completer.future,
-          boundaryResolverForTesting: () => const GlassBackdropBoundaryInfo(
-            logicalSize: Size(800, 600),
-            pixelRatio: 1.0,
-          ),
-        );
-        addTearDown(controller.dispose);
-        final scrubbing = ValueNotifier<bool>(false);
-        addTearDown(scrubbing.dispose);
-
-        await tester.pumpWidget(
-          _wrap(
-            GlassBackdropScope(
-              controller: controller,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  RepaintBoundary(
-                    key: boundaryKey,
-                    child: const ColoredBox(color: Color(0xFF102030)),
-                  ),
-                  PlaylistPanel(
-                    entries: entries,
-                    currentIndex: currentIndex,
-                    lastPlayedPath: lastPlayedPath,
-                    visible: true,
-                    onClose: () {},
-                    onPlayEntry: (_) {},
-                    onResumeEntry: (_) {},
-                    onRemoveEntry: (_) {},
-                    playMode: playMode,
-                    onCyclePlayMode: () {},
-                    sortKey: PlaylistSortKey.addedOrder,
-                    sortAscending: true,
-                    onSortSelected: (_) {},
-                    scrubbing: scrubbing,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        // D-02 视觉规格统一（2026-12-01 三轮裁决）：面板 resize 门控退役 +
-        // 控制栏同款 chrome（EdgeGlow + 顶部渐变光线，单源组件零字面量）。
-        final glassLayer = tester.widget<GlassBlurLayer>(
-          find.descendant(
-            of: find.byType(PlaylistPanel),
-            matching: find.byType(GlassBlurLayer),
-          ),
-        );
-        expect(
-          glassLayer.resizing,
-          isNull,
-          reason: '面板 resize 门控退役：GlassBlurLayer 不再接收 resizing',
-        );
-        expect(glassLayer.suspend, same(scrubbing), reason: 'scrub 冻结保留');
-        expect(
-          find.descendant(
-            of: find.byType(PlaylistPanel),
-            matching: find.byType(EdgeGlow),
-          ),
-          findsOneWidget,
-          reason: '控制栏同款边缘光 chrome 接入（用户裁决 c）',
-        );
-        expect(
-          find.descendant(
-            of: find.byType(PlaylistPanel),
-            matching: find.byType(ControlBarTopGradientLight),
-          ),
-          findsOneWidget,
-          reason: '顶部渐变光线接入（单源组件）',
-        );
-
-        // 组合同构（第四轮 widget-tree 审计的 (i) 类修复）：tint Container 置于
-        // 模糊层之内（叠加在模糊结果上，bar 同构）——旧外层包裹（tint 被自身
-        // 滤镜二次采样 = 颜色深浅/模糊质感差异主源）退役。
-        bool isTintContainer(Widget w) =>
-            w is Container &&
-            w.decoration is BoxDecoration &&
-            (w.decoration as BoxDecoration).color == Tokens.controlBarBg;
-        expect(
-          find.descendant(
-            of: find.byType(EdgeGlow),
-            matching: find.byWidgetPredicate(isTintContainer),
-          ),
-          findsOneWidget,
-          reason: 'tint Container 在 EdgeGlow/模糊层内（控制栏同构序）',
-        );
-        expect(
-          find.byWidgetPredicate(isTintContainer),
-          findsOneWidget,
-          reason: '全树恰一处 tint Container（旧模糊层外包裹已退役）',
-        );
-
-        final finder = find.descendant(
-          of: find.byType(PlaylistPanel),
-          matching: find.byType(BackdropFilter),
-        );
-        expect(find.byType(BackdropFilter), findsOneWidget, reason: '数量恒定契约');
-        expect(tester.widget<BackdropFilter>(finder).enabled, isTrue);
-
-        // scrub 域冻结生命周期（F1 世界锚定在 scrub 域正确——面板静止）。
-        scrubbing.value = true;
-        await tester.pump();
-        expect(
-          tester.widget<BackdropFilter>(finder).enabled,
-          isTrue,
-          reason: '捕获在途保持实时毛玻璃（scrub 起手无透明闪烁）',
-        );
-        expect(find.byType(FrozenBackdropView), findsNothing);
-
-        // 捕获就绪 → 冻结态：enabled=false + 冻结底图在场.
-        completer.complete(
-          FrozenBackdropSnapshot.forTesting(
-            width: 800,
-            height: 600,
-            pixelRatio: 1.0,
-            sourceLogicalSize: const Size(800, 600),
-            onDispose: () => disposeCalls++,
-          ),
-        );
-        await tester.pump();
-        await tester.pump();
-        expect(
-          tester.widget<BackdropFilter>(finder).enabled,
-          isFalse,
-          reason: '冻结期停用实时背景采样（scrub 域零 blur 重算）',
-        );
-        expect(find.byType(FrozenBackdropView), findsOneWidget);
-
-        // gate-fall: 立即回实时 + 底图转存 replay 单槽（F3，下一轮即刻垫底）.
-        scrubbing.value = false;
-        await tester.pump();
-        expect(tester.widget<BackdropFilter>(finder).enabled, isTrue);
-        expect(find.byType(FrozenBackdropView), findsNothing);
-        expect(disposeCalls, 0, reason: '归零转存 replay 单槽（F3，不直接释放）');
+  group('D-02 视觉规格统一（chrome 接入 + 全场景实时模糊 — D-01 冻结退役）', () {
+    testWidgets('EdgeGlow + 顶部渐变光线 chrome 接入 + live blur 恒启用', (tester) async {
+      final entries = ValueNotifier<List<PlaylistItem>>([
+        PlaylistItem(path: 'a.mp4'),
+        PlaylistItem(path: 'b.mp4'),
+      ]);
+      final currentIndex = ValueNotifier<int>(0);
+      final lastPlayedPath = ValueNotifier<String?>(null);
+      final playMode = ValueNotifier<PlayMode>(PlayMode.loopAll);
+      addTearDown(() {
+        entries.dispose();
+        currentIndex.dispose();
+        lastPlayedPath.dispose();
+        playMode.dispose();
       });
-    },
-  );
+
+      await tester.pumpWidget(
+        _wrap(
+          PlaylistPanel(
+            entries: entries,
+            currentIndex: currentIndex,
+            lastPlayedPath: lastPlayedPath,
+            visible: true,
+            onClose: () {},
+            onPlayEntry: (_) {},
+            onResumeEntry: (_) {},
+            onRemoveEntry: (_) {},
+            playMode: playMode,
+            onCyclePlayMode: () {},
+            sortKey: PlaylistSortKey.addedOrder,
+            sortAscending: true,
+            onSortSelected: (_) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // D-02 视觉规格统一（2026-12-01 三轮裁决）：控制栏同款 chrome
+      // （EdgeGlow + 顶部渐变光线，单源组件零字面量）。
+      expect(
+        find.descendant(
+          of: find.byType(PlaylistPanel),
+          matching: find.byType(EdgeGlow),
+        ),
+        findsOneWidget,
+        reason: '控制栏同款边缘光 chrome 接入（用户裁决 c）',
+      );
+      expect(
+        find.descendant(
+          of: find.byType(PlaylistPanel),
+          matching: find.byType(ControlBarTopGradientLight),
+        ),
+        findsOneWidget,
+        reason: '顶部渐变光线接入（单源组件）',
+      );
+
+      // 组合同构（第四轮 widget-tree 审计的 (i) 类修复）：tint Container 置于
+      // 模糊层之内（叠加在模糊结果上，bar 同构）——旧外层包裹（tint 被自身
+      // 滤镜二次采样 = 颜色深浅/模糊质感差异主源）退役。
+      bool isTintContainer(Widget w) =>
+          w is Container &&
+          w.decoration is BoxDecoration &&
+          (w.decoration as BoxDecoration).color == Tokens.controlBarBg;
+      expect(
+        find.descendant(
+          of: find.byType(EdgeGlow),
+          matching: find.byWidgetPredicate(isTintContainer),
+        ),
+        findsOneWidget,
+        reason: 'tint Container 在 EdgeGlow/模糊层内（控制栏同构序）',
+      );
+      expect(
+        find.byWidgetPredicate(isTintContainer),
+        findsOneWidget,
+        reason: '全树恰一处 tint Container（旧模糊层外包裹已退役）',
+      );
+
+      // D-01 终局（2026-12-01 用户裁决「需要做成实时反馈样式」）：scrub 冻结
+      // 退役——面板玻璃 = 全场景实时模糊，可见态恒启用（无冻结分支可偏离）。
+      final finder = find.descendant(
+        of: find.byType(PlaylistPanel),
+        matching: find.byType(BackdropFilter),
+      );
+      expect(find.byType(BackdropFilter), findsOneWidget, reason: '数量恒定契约');
+      expect(tester.widget<BackdropFilter>(finder).enabled, isTrue);
+    });
+  });
 }

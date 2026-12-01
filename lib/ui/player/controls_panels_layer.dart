@@ -23,7 +23,6 @@ class ControlsPanelsLayer extends StatelessWidget {
     required this.focusRegistry,
     required this.settingsSession,
     required this.settingsServices,
-    required this.scrubbing,
     required this.resizing,
     required this.decoration,
   });
@@ -37,7 +36,6 @@ class ControlsPanelsLayer extends StatelessWidget {
   final WorkspaceFocusRegistry? focusRegistry;
   final SettingsPanelSession? settingsSession;
   final SettingsServicesBundle? settingsServices;
-  final ValueListenable<bool> scrubbing;
   final ValueListenable<bool>? resizing;
 
   /// 装饰状态机动画（D-02 视觉规格统一）— 与控制栏共享 playing↔idle 插值。
@@ -55,7 +53,6 @@ class ControlsPanelsLayer extends StatelessWidget {
             ControlsPlaylistHost(
               coordinator: coordinator,
               visible: visible,
-              scrubbing: scrubbing,
               decoration: decoration,
               settingsServices: settingsServices,
             ),
@@ -66,7 +63,6 @@ class ControlsPanelsLayer extends StatelessWidget {
               focusRegistry: focusRegistry,
               session: settingsSession,
               services: settingsServices,
-              scrubbing: scrubbing,
               resizing: resizing,
               decoration: decoration,
             ),

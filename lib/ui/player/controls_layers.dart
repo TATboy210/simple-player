@@ -24,7 +24,6 @@ class ControlsLayers extends StatelessWidget {
     required this.decoration,
     required this.isFullscreen,
     required this.isIdle,
-    required this.scrubbing,
     required this.cursorHidden,
     required this.tap,
     required this.workspaceFocus,
@@ -39,7 +38,6 @@ class ControlsLayers extends StatelessWidget {
   final Animation<double> decoration;
   final ValueNotifier<bool> isFullscreen;
   final ValueNotifier<bool> isIdle;
-  final ValueNotifier<bool> scrubbing;
   final ValueNotifier<bool> cursorHidden;
   final ControlsTapController tap;
   final WorkspaceFocusRegistry? workspaceFocus;
@@ -82,7 +80,6 @@ class ControlsLayers extends StatelessWidget {
                   focusRegistry: workspaceFocus,
                   settingsSession: c.settingsSession,
                   settingsServices: c.settingsServices,
-                  scrubbing: scrubbing,
                   resizing: c.resizing,
                   decoration: decoration,
                 ),
@@ -94,7 +91,6 @@ class ControlsLayers extends StatelessWidget {
                   titleListenable: c.currentFileName,
                   autoHide: autoHide,
                   decoration: decoration,
-                  scrubbing: scrubbing,
                   resizing: c.resizing,
                   workspace: c.workspace,
                   workspaceFocus: workspaceFocus,

@@ -159,11 +159,6 @@ class _PlayerVideoControlsState extends State<PlayerVideoControls>
   /// (项目 `Video` 未传 focusNode，全屏 route 不自带 Focus 键盘事件收不到)。
   final _focusNode = FocusNode();
 
-  /// seek 拖动挂起信号 (v0.0.8.2) — 拖进度条期间玻璃模糊短暂停用。
-  /// 信号源是 ProgressBar 的 onSeekStart/onSeekEnd 链（非 engine.isSeeking，
-  /// 后者拖动中高频抖动且不覆盖 seek-hold 尾窗）。
-  final _seekScrubbing = ValueNotifier<bool>(false);
-
   /// deactivate 标记 — 挡 LayoutBuilder 在 inactive element 上触发的
   /// didUpdateWidget/build 查祖先(会断言)。State.mounted 在此窗口内无效。
   bool _isDeactivating = false;
@@ -360,7 +355,6 @@ class _PlayerVideoControlsState extends State<PlayerVideoControls>
     _focusNode.dispose();
     _popupCloseNotifier.dispose();
     _decor.dispose();
-    _seekScrubbing.dispose();
     _derived.dispose();
     _autoHide.dispose();
     _controlsState.dispose(); // 取消 stream 订阅 + dispose notifiers
@@ -443,7 +437,6 @@ class _PlayerVideoControlsState extends State<PlayerVideoControls>
           decoration: _decor.decoration,
           isFullscreen: _decor.isFullscreen,
           isIdle: _decor.isIdle,
-          scrubbing: _seekScrubbing,
           cursorHidden: _derived.cursorHidden,
           tap: _tap,
           workspaceFocus: workspaceFocus,

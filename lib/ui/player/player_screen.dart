@@ -26,7 +26,6 @@ import 'player_screen_actions.dart';
 import 'player_keyboard_actions.dart';
 import 'panel_workspace_controller.dart';
 import 'workspace_menu_session.dart';
-import '../shared/glass_backdrop_scope.dart';
 import '../shared/secondary_surface_visibility.dart';
 import '../dialogs/settings/settings_panel_session.dart';
 
@@ -145,14 +144,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
   final SettingsPanelSession _settingsSession = SettingsPanelSession();
   final WorkspaceMenuSession _menus = WorkspaceMenuSession();
 
-  /// D-01 冻结毛玻璃底图捕获控制器 — 仅绑定视频源 RepaintBoundary（不含控制层），
-  /// 经 GlassBackdropScope（Scaffold 层）向下透传给控制栏/播放列表/设置面板。
-  /// F2 的 resize 会话源在 initState 接线（字段初始化器不可访问 widget）。
-  final GlassBackdropScopeController _backdropController =
-      GlassBackdropScopeController(
-        boundaryKey: GlobalKey(debugLabel: 'player-video-backdrop'),
-      );
-
   /// 缓存标题栏 widget，避免窗口模式或 resize 导致父级 build 时重新创建标题栏子树。
   ///
   /// 标题栏内部仍自行监听窗口状态；这里只固定外层 widget identity，缩小无关
@@ -203,10 +194,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
-    // F2 冻结帧会话级刷新接线 — windowService 替换时 didUpdateWidget 重挂。
-    _backdropController.attachResizeSessionListenable(
-      widget.windowService.resizeSessionId,
-    );
     // 稳定化 actions — initState 构造一次,纯播放/项目回调闭包现读 widget 字段
     // 避免陈旧捕获. playModeIcon/Label 已下沉, 不需 l10n/context.
     _titleBar = _createTitleBar();
@@ -303,10 +290,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
       // 保险丝同样只认当前服务的 mode notifier — 随服务替换重挂，防悬空
       // 监听旧 notifier（边沿语义不变）。
       _attachExitFuse();
-      // F2 冻结帧会话源随服务迁移 — 防悬空监听旧服务 session id。
-      _backdropController.attachResizeSessionListenable(
-        widget.windowService.resizeSessionId,
-      );
     }
 
     // probe 同时监听窗口 resize 与 controller 的 rect/id；任一来源替换时
@@ -346,7 +329,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _textureProbe?.dispose();
     _resizeMetrics?.dispose();
     _exitFuse?.dispose();
-    _backdropController.dispose();
     _playlistVisible.dispose();
     _workspace.dispose();
     _settingsSession.dispose();
@@ -401,25 +383,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   /// 窗口壳 — 标题栏 + 视频区。[videoContent] 为 AnimatedBuilder 透传的缓存子树.
   ///
-  /// D-01 冻结毛玻璃作用域挂在此层（2026-12-01 用户指令「统一设计语言，播放器
-  /// 其他面板向控制栏的设计看齐」的 scope 上提）：控制栏/播放列表/设置面板
-  /// 三玻璃消费面同处 Scaffold body 子树，经 context 查找自动获得捕获控制器；
-  /// 捕获源（视频面 [RepaintBoundary]）仍锚定 _createVideoSurface 视频子树不变。
+  /// D-01 冻结毛玻璃作用域已随全场景实时化退役（2026-12-01 用户裁决：
+  /// 「需要做成实时反馈样式」——GlassBackdropScope 捕获基建零死代码删除，
+  /// 交互期毛玻璃 = 实时模糊本身）。
   Widget _buildScaffold(bool isFullscreen, Widget? videoContent) {
-    return GlassBackdropScope(
-      controller: _backdropController,
-      child: Scaffold(
-        backgroundColor: Tokens.bgBase,
-        body: Column(
-          children: [
-            // 标题栏 widget identity 在 initState 固定；窗口模式变化只更新
-            // 标题栏内部真正依赖 mode 的局部节点，不重建整棵标题栏子树。
-            SecondarySurfaceOwner(visible: !isFullscreen, child: _titleBar),
-            // 播放列表面板在控制层内 (player_video_controls),
-            // 与视频同属此 Stack, 全屏下同样可见.
-            Expanded(child: Stack(children: [?videoContent])),
-          ],
-        ),
+    return Scaffold(
+      backgroundColor: Tokens.bgBase,
+      body: Column(
+        children: [
+          // 标题栏 widget identity 在 initState 固定；窗口模式变化只更新
+          // 标题栏内部真正依赖 mode 的局部节点，不重建整棵标题栏子树。
+          SecondarySurfaceOwner(visible: !isFullscreen, child: _titleBar),
+          // 播放列表面板在控制层内 (player_video_controls),
+          // 与视频同属此 Stack, 全屏下同样可见.
+          Expanded(child: Stack(children: [?videoContent])),
+        ],
       ),
     );
   }
@@ -492,14 +470,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
       final testVideo = widget.testVideoControls;
       if (testVideo == null) return surface;
       // 测试模式叠加真实 controls widget，端口由纯 Dart fake 提供。
-      // scope 已上提至 _buildScaffold（D-02 全量统一：控制栏/播放列表/设置
-      // 三玻璃面经同一祖先 context 查找即达）；此处仅保留捕获源边界。
       return Stack(
         fit: StackFit.expand,
-        children: [
-          RepaintBoundary(key: _backdropController.boundaryKey, child: surface),
-          _controlsFor(testVideo),
-        ],
+        children: [surface, _controlsFor(testVideo)],
       );
     }
 
@@ -519,15 +492,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
         return Stack(
           fit: StackFit.expand,
           children: [
-            RepaintBoundary(
-              key: _backdropController.boundaryKey,
-              child: ColoredBox(
-                color: Tokens.bgVideo,
-                child: MpvVideo(
-                  controller: video,
-                  resizeDebounce: const Duration(
-                    milliseconds: Tokens.videoResizeDebounceMs,
-                  ),
+            ColoredBox(
+              color: Tokens.bgVideo,
+              child: MpvVideo(
+                controller: video,
+                resizeDebounce: const Duration(
+                  milliseconds: Tokens.videoResizeDebounceMs,
                 ),
               ),
             ),

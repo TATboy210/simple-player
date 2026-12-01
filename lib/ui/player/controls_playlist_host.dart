@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../kernel/services/playlist_coordinator.dart';
@@ -16,7 +15,6 @@ class ControlsPlaylistHost extends StatelessWidget {
     super.key,
     required this.coordinator,
     required this.visible,
-    required this.scrubbing,
     required this.settingsServices,
     required this.decoration,
   });
@@ -26,9 +24,6 @@ class ControlsPlaylistHost extends StatelessWidget {
 
   /// 宿主共享的可见性 notifier。
   final ValueNotifier<bool> visible;
-
-  /// seek 拖动挂起玻璃模糊 (v0.0.8.2)。
-  final ValueListenable<bool> scrubbing;
 
   /// 装饰状态机动画（D-02 视觉规格统一）— 与控制栏共享 playing↔idle 插值。
   final Animation<double>? decoration;
@@ -60,7 +55,6 @@ class ControlsPlaylistHost extends StatelessWidget {
       // v0.0.6.2: 上次播放锚点 — 停止态高亮"上次会话那条"。
       lastPlayedPath: c.lastPlayedPath,
       visible: isVisible,
-      scrubbing: scrubbing,
       decoration: decoration,
       onClose: () => visible.value = false,
       onPlayEntry: (index) => unawaited(c.playEntryAt(index)),

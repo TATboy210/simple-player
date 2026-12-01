@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 // services: LogicalKeyboardKey / KeyEventResult (material.dart 不完整导出).
 import 'package:flutter/services.dart';
@@ -83,10 +82,6 @@ class SettingsPanel extends StatefulWidget {
   /// 左任务标题显式提升动作；中任务不显示提升入口。
   final VoidCallback? onPromote;
 
-  /// seek 拖动挂起信号 (v0.0.8.2, 可选) — true 时玻璃模糊短暂停用,
-  /// 松手恢复. null = 无挂起源 (恒不挂起).
-  final ValueListenable<bool>? scrubbing;
-
   /// 装饰状态机动画（D-02 视觉规格统一）— playing↔idle tween 插值源，与控制栏
   /// 共享同一 [ControlBarDecoration.playingIdleTween]；null = 恒 playing 装饰。
   final Animation<double>? decoration;
@@ -98,7 +93,6 @@ class SettingsPanel extends StatefulWidget {
     this.services,
     this.session,
     this.onPromote,
-    this.scrubbing,
     this.decoration,
   });
 
@@ -390,9 +384,8 @@ class _SettingsPanelState extends State<SettingsPanel>
     return GlassBlurLayer(
       borderRadius: BorderRadius.circular(Tokens.controlBarRadius),
       opacity: _motion.fade,
-      suspend: widget.scrubbing,
-      // resizing 门控退役（2026-12-01 用户三轮裁决：面板 resize 期 live blur
-      // 同控制栏——视觉稳定优先于性能微优化；scrub 冻结保留）。
+      // 全场景实时模糊（D-01 终局，2026-12-01 用户裁决）：scrub/resize 门控
+      // 全部退役——面板毛玻璃实时跟随当前画面（与控制栏/稳态同构单路径）。
       child: EdgeGlow(
         borderRadius: BorderRadius.circular(Tokens.controlBarRadius),
         child: Material(
