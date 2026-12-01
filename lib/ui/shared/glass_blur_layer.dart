@@ -18,8 +18,10 @@ import 'glass_container.dart';
 ///   一帧离屏模糊底图；捕获在途保持实时模糊（零透明闪烁窗）；就绪后切入冻结态
 ///   （底层 [FrozenBackdropView] 垫底 + 实时模糊层 `enabled=false` 零背景采样）；
 ///   门控下降沿先当帧恢复实时模糊，再于 post-frame 调 `release` 归零释放图像。
-/// - 捕获失败（边界缺失/异常/零尺寸/W4 sanity 门未通过）或未接入作用域时，诚实回退
-///   至旧行为 `enabled=false` 透明降级并由控制器写入结构化诊断，不虚构毛玻璃。
+/// - 捕获失败（边界缺失/异常/零尺寸/W4 sanity 门未通过）时保持实时模糊（真实玻璃），
+///   控制器写入结构化诊断（reason 字段）；交互期透明降级已退役（2026-12-01 用户目检
+///   指令：面板向控制栏设计看齐，玻璃全程在档）。未接入作用域的调用面维持原合取
+///   门控行为（含透明降级），逐字节等价。
 /// - 结构恒常与零重建契约：外层拓扑与单模糊层实例恒常（`findsOneWidget` 与 child
 ///   element identity 保持），child 外层恒包 [RepaintBoundary] 且作为常量子树透传。
 /// - 与 [GlassContainer] 分工及 bar 视觉恒定契约（438e76a9）不变：控制栏不传
@@ -265,9 +267,13 @@ final class _GlassBlurLayerState extends State<GlassBlurLayer> {
         blurEnabled: false,
         frozenSnapshot: lease.snapshot,
       ),
-      // 捕获失败/已释放：诚实回退透明降级。
+      // 捕获失败/已释放：保持实时毛玻璃（真实玻璃非虚构），透明降级退役。
+      // 2026-12-01 用户目检指令「其他面板向控制栏的设计看齐」：交互期玻璃
+      // 必须全程在档——捕获失败时回退到实时模糊（快照策略出现前的原行为，
+      // 视觉连续且毛玻璃为真），诚实性保留在结构化诊断面（reason 落日志），
+      // 不再以 enabled=false 透明化呈现。
       GlassBackdropLeaseState.failed || GlassBackdropLeaseState.released => (
-        blurEnabled: false,
+        blurEnabled: true,
         frozenSnapshot: null,
       ),
     };

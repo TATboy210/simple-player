@@ -391,18 +391,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   /// 窗口壳 — 标题栏 + 视频区。[videoContent] 为 AnimatedBuilder 透传的缓存子树.
+  ///
+  /// D-01 冻结毛玻璃作用域挂在此层（2026-12-01 用户指令「统一设计语言，播放器
+  /// 其他面板向控制栏的设计看齐」的 scope 上提）：控制栏/播放列表/设置面板
+  /// 三玻璃消费面同处 Scaffold body 子树，经 context 查找自动获得捕获控制器；
+  /// 捕获源（视频面 [RepaintBoundary]）仍锚定 _createVideoSurface 视频子树不变。
   Widget _buildScaffold(bool isFullscreen, Widget? videoContent) {
-    return Scaffold(
-      backgroundColor: Tokens.bgBase,
-      body: Column(
-        children: [
-          // 标题栏 widget identity 在 initState 固定；窗口模式变化只更新
-          // 标题栏内部真正依赖 mode 的局部节点，不重建整棵标题栏子树。
-          SecondarySurfaceOwner(visible: !isFullscreen, child: _titleBar),
-          // 播放列表面板在控制层内 (player_video_controls),
-          // 与视频同属此 Stack, 全屏下同样可见.
-          Expanded(child: Stack(children: [?videoContent])),
-        ],
+    return GlassBackdropScope(
+      controller: _backdropController,
+      child: Scaffold(
+        backgroundColor: Tokens.bgBase,
+        body: Column(
+          children: [
+            // 标题栏 widget identity 在 initState 固定；窗口模式变化只更新
+            // 标题栏内部真正依赖 mode 的局部节点，不重建整棵标题栏子树。
+            SecondarySurfaceOwner(visible: !isFullscreen, child: _titleBar),
+            // 播放列表面板在控制层内 (player_video_controls),
+            // 与视频同属此 Stack, 全屏下同样可见.
+            Expanded(child: Stack(children: [?videoContent])),
+          ],
+        ),
       ),
     );
   }
@@ -475,18 +483,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
       final testVideo = widget.testVideoControls;
       if (testVideo == null) return surface;
       // 测试模式叠加真实 controls widget，端口由纯 Dart fake 提供。
-      return GlassBackdropScope(
-        controller: _backdropController,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            RepaintBoundary(
-              key: _backdropController.boundaryKey,
-              child: surface,
-            ),
-            _controlsFor(testVideo),
-          ],
-        ),
+      // scope 已上提至 _buildScaffold（D-02 全量统一：控制栏/播放列表/设置
+      // 三玻璃面经同一祖先 context 查找即达）；此处仅保留捕获源边界。
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          RepaintBoundary(key: _backdropController.boundaryKey, child: surface),
+          _controlsFor(testVideo),
+        ],
       );
     }
 
@@ -499,32 +503,29 @@ class _PlayerScreenState extends State<PlayerScreen> {
       surfaceHeight: () => _surfaceHeight,
     );
     final controls = _controlsFor(port);
-    return GlassBackdropScope(
-      controller: _backdropController,
-      child: LayoutBuilder(
-        builder: (_, constraints) {
-          // 只记录, 不 setState — 端口在字幕避让同步时按需读取.
-          _surfaceHeight = constraints.maxHeight;
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              RepaintBoundary(
-                key: _backdropController.boundaryKey,
-                child: ColoredBox(
-                  color: Tokens.bgVideo,
-                  child: MpvVideo(
-                    controller: video,
-                    resizeDebounce: const Duration(
-                      milliseconds: Tokens.videoResizeDebounceMs,
-                    ),
+    return LayoutBuilder(
+      builder: (_, constraints) {
+        // 只记录, 不 setState — 端口在字幕避让同步时按需读取.
+        _surfaceHeight = constraints.maxHeight;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            RepaintBoundary(
+              key: _backdropController.boundaryKey,
+              child: ColoredBox(
+                color: Tokens.bgVideo,
+                child: MpvVideo(
+                  controller: video,
+                  resizeDebounce: const Duration(
+                    milliseconds: Tokens.videoResizeDebounceMs,
                   ),
                 ),
               ),
-              controls,
-            ],
-          );
-        },
-      ),
+            ),
+            controls,
+          ],
+        );
+      },
     );
   }
 
