@@ -75,6 +75,7 @@ class ControlsLayers extends StatelessWidget {
           settingsServices: c.settingsServices,
           scrubbing: scrubbing,
           resizing: c.resizing,
+          decoration: decoration,
         ),
         ControlsBarLayer(
           controlsState: controlsState,

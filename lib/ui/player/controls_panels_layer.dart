@@ -25,6 +25,7 @@ class ControlsPanelsLayer extends StatelessWidget {
     required this.settingsServices,
     required this.scrubbing,
     required this.resizing,
+    required this.decoration,
   });
 
   final PlaylistCoordinator? playlistCoordinator;
@@ -39,6 +40,9 @@ class ControlsPanelsLayer extends StatelessWidget {
   final ValueListenable<bool> scrubbing;
   final ValueListenable<bool>? resizing;
 
+  /// 装饰状态机动画（D-02 视觉规格统一）— 与控制栏共享 playing↔idle 插值。
+  final Animation<double>? decoration;
+
   @override
   Widget build(BuildContext context) {
     final coordinator = playlistCoordinator;
@@ -52,6 +56,7 @@ class ControlsPanelsLayer extends StatelessWidget {
               coordinator: coordinator,
               visible: visible,
               scrubbing: scrubbing,
+              decoration: decoration,
               settingsServices: settingsServices,
             ),
           if (workspace != null || legacySettingsVisible != null)
@@ -63,6 +68,7 @@ class ControlsPanelsLayer extends StatelessWidget {
               services: settingsServices,
               scrubbing: scrubbing,
               resizing: resizing,
+              decoration: decoration,
             ),
         ],
       ),

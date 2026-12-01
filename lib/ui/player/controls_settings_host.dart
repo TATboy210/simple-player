@@ -23,6 +23,7 @@ class ControlsSettingsHost extends StatelessWidget {
     required this.services,
     required this.scrubbing,
     required this.resizing,
+    required this.decoration,
   });
 
   final PanelWorkspaceController? workspace;
@@ -36,6 +37,9 @@ class ControlsSettingsHost extends StatelessWidget {
   final SettingsServicesBundle? services;
   final ValueListenable<bool> scrubbing;
   final ValueListenable<bool>? resizing;
+
+  /// 装饰状态机动画（D-02 视觉规格统一）— 与控制栏共享 playing↔idle 插值。
+  final Animation<double>? decoration;
 
   @override
   Widget build(BuildContext context) {
@@ -97,6 +101,7 @@ class ControlsSettingsHost extends StatelessWidget {
       session: session,
       services: services,
       scrubbing: scrubbing,
+      decoration: decoration,
       onClose: onClose,
       onPromote: onPromote,
     );

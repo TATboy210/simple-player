@@ -18,6 +18,7 @@ class ControlsPlaylistHost extends StatelessWidget {
     required this.visible,
     required this.scrubbing,
     required this.settingsServices,
+    required this.decoration,
   });
 
   /// 面板数据源与动作入口。
@@ -28,6 +29,9 @@ class ControlsPlaylistHost extends StatelessWidget {
 
   /// seek 拖动挂起玻璃模糊 (v0.0.8.2)。
   final ValueListenable<bool> scrubbing;
+
+  /// 装饰状态机动画（D-02 视觉规格统一）— 与控制栏共享 playing↔idle 插值。
+  final Animation<double>? decoration;
 
   /// 设置服务集合 — 提供断点续播总开关 (v0.0.6)。
   final SettingsServicesBundle? settingsServices;
@@ -57,6 +61,7 @@ class ControlsPlaylistHost extends StatelessWidget {
       lastPlayedPath: c.lastPlayedPath,
       visible: isVisible,
       scrubbing: scrubbing,
+      decoration: decoration,
       onClose: () => visible.value = false,
       onPlayEntry: (index) => unawaited(c.playEntryAt(index)),
       onResumeEntry: (index) => unawaited(c.resumeEntryAt(index)),

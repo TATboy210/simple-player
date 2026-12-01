@@ -102,18 +102,20 @@ void main() {
     });
   });
 
-  group('ControlBar 本地 tween 归属 (D-03)', () {
-    test(
-      'control_bar.dart still owns _decorationTween (tween stays local)',
-      () {
-        // D-03：playing/idle 提取至共享，DecorationTween 保留在 control_bar.dart
-        // 本地。私有静态字段无法直接访问，用源码存在性断言锁定归属不被误迁。
-        final source = File('lib/ui/player/control_bar.dart')
-            .readAsStringSync();
-        expect(source, contains('_decorationTween'));
-        expect(source, contains('ControlBarDecoration.playing()'));
-        expect(source, contains('ControlBarDecoration.idle()'));
-      },
-    );
+  group('tween 单源归属（2026-12-01 D-02 视觉规格统一，退役 Phase 31 D-03 本地口径）', () {
+    test('playingIdleTween 单源在 ControlBarDecoration，bar/面板 chrome 共同消费', () {
+      // 2026-12-01 用户三轮裁决链 + 第四轮 widget-tree 审计：tween 从
+      // control_bar.dart 本地收归 ControlBarDecoration 单源——面板 chrome
+      // （playlist/settings）与控制栏共用同一 playing↔idle 状态机插值。
+      // 私有字段无法直接访问，用源码存在性断言锁定归属不被回迁。
+      final source = File('lib/ui/player/control_bar.dart').readAsStringSync();
+      expect(source, contains('ControlBarDecoration.playingIdleTween'));
+      expect(source, isNot(contains('DecorationTween(')));
+      expect(source, contains('ControlBarDecoration.playing()'));
+      final shared = File('lib/ui/shared/control_bar_decoration.dart')
+          .readAsStringSync();
+      expect(shared, contains('playingIdleTween'));
+      expect(shared, contains('DecorationTween('));
+    });
   });
 }

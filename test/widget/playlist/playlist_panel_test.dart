@@ -1104,6 +1104,27 @@ void main() {
           reason: '顶部渐变光线接入（单源组件）',
         );
 
+        // 组合同构（第四轮 widget-tree 审计的 (i) 类修复）：tint Container 置于
+        // 模糊层之内（叠加在模糊结果上，bar 同构）——旧外层包裹（tint 被自身
+        // 滤镜二次采样 = 颜色深浅/模糊质感差异主源）退役。
+        bool isTintContainer(Widget w) =>
+            w is Container &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).color == Tokens.controlBarBg;
+        expect(
+          find.descendant(
+            of: find.byType(EdgeGlow),
+            matching: find.byWidgetPredicate(isTintContainer),
+          ),
+          findsOneWidget,
+          reason: 'tint Container 在 EdgeGlow/模糊层内（控制栏同构序）',
+        );
+        expect(
+          find.byWidgetPredicate(isTintContainer),
+          findsOneWidget,
+          reason: '全树恰一处 tint Container（旧模糊层外包裹已退役）',
+        );
+
         final finder = find.descendant(
           of: find.byType(PlaylistPanel),
           matching: find.byType(BackdropFilter),
