@@ -45,10 +45,20 @@ final class StartupTimeline {
   /// 时延的测量终点）。
   static const phaseRevealed = 'revealed';
 
-  /// 首内容帧锚 — 首个非空壳内容帧（player_feature _ready 置位后的
-  /// 首帧；此前栅格化的首帧是 SizedBox.shrink 空壳，research 盘点二
-  /// §2.1）。时序上天然晚于 [ready]，是 startup_anchors 的输出触发锚。
+  /// 首内容帧锚 — 首个非空壳内容帧。F10 (FE-RESP-02) 起触发点前移到渐进壳
+  /// 首帧（player_feature initState postFrameCallback；此前壳帧是空壳，
+  /// research 盘点二 §2.1）——壳含品牌 + 打开按钮 + 极光背景，语义
+  /// 「首个非空壳内容帧」不变，口径为**壳帧**。真实内容帧口径由 additive
+  /// [phaseContentReady] 承载（同口径对照 FE-BASELINE）。
+  /// B1 路线 b：本锚不再是输出触发锚（记录与输出触发拆分，见
+  /// [_anchorTriggerSet]）。
   static const phaseFirstContentFrame = 'firstContentFrame';
+
+  /// 真实内容帧锚（F10 additive，B1-2 取舍 = 加）— _ready 置位后的首帧
+  /// （post-ready 真源实例挂载帧），与 FE-BASELINE 2064/2419 的「真实内容
+  /// 帧」口径同口径对照。firstContentFrame（壳帧口径）与本锚的差值即
+  /// 「壳 → 真实内容」段；对照叙述禁把壳帧口径与基线并列成「内容提前」。
+  static const phaseContentReady = 'contentReady';
 
   StartupTimeline({
     KernelLogger? logger,
@@ -89,6 +99,20 @@ final class StartupTimeline {
 
   /// 锚点时间戳表（µs，锚点时钟起点 = 构造时刻）— 同名锚点以首点为准。
   final Map<String, int> _anchorUs = {};
+
+  /// startup_anchors 一次性输出触发集（B1 路线 b）— 三 G4 锚 +
+  /// [phaseContentReady] 同口径对照锚。记录与输出触发拆分：[anchor] 任意
+  /// 时刻首点记录不变（putIfAbsent 语义不变）；触发集内全部锚点已记录
+  /// （最后到达者）才输出一次 — 解除「壳帧先到 → 带 null 字段输出并丢弃
+  /// 真实值」的静默垃圾形态（W-NEW-1：触发集含 contentReady，正常会话
+  /// 输出时各 Ms 字段全已记录）；缺锚（degraded-reveal 等）整体不输出，
+  /// 失败路径如实成文。
+  static const List<String> _anchorTriggerSet = <String>[
+    phaseFirstFrameRasterized,
+    phaseRevealed,
+    phaseFirstContentFrame,
+    phaseContentReady,
+  ];
 
   /// G8 reveal 超时结构化计数 — main.dart 超时路径置 1，随 startup_anchors
   /// 输出（基线采集可机器数出超时次数，不再只活在 warn 文本里）。
@@ -139,17 +163,21 @@ final class StartupTimeline {
   }
 
   /// 记录一个 G4 启动锚点（[phaseFirstFrameRasterized] /
-  /// [phaseRevealed] / [phaseFirstContentFrame]）。
+  /// [phaseRevealed] / [phaseFirstContentFrame] / [phaseContentReady]）。
   ///
   /// 与 [mark]/[ready] 的停表完全解耦：锚点无论发生在 [ready] 之前还是
   /// 之后都被记录（时间戳来自永不停表的锚点时钟，ready 后仍递增）。
-  /// 同名锚点以首点为准；[phaseFirstContentFrame] 为时序最后一锚，到达
-  /// 即输出单条 startup_anchors 记录；重复输出 no-op；Release（_enabled
+  /// 同名锚点以首点为准；B1 输出触发不变量 = 触发集（[_anchorTriggerSet]）
+  /// 内全部锚点已记录，最后到达者触发一次性输出 — firstContentFrame
+  /// （壳帧）先到时输出等待其余锚点；重复输出 no-op；Release（_enabled
   /// =false）全链 no-op。
   void anchor(String name) {
     if (!_enabled || _anchorsReported) return;
     _anchorUs.putIfAbsent(name, _nowAnchorUs);
-    if (name == phaseFirstContentFrame) _reportAnchors();
+    for (final required in _anchorTriggerSet) {
+      if (!_anchorUs.containsKey(required)) return;
+    }
+    _reportAnchors();
   }
 
   /// G8 — reveal 超时结构化计数：main.dart 首帧等待超时路径调用一次，
@@ -162,10 +190,13 @@ final class StartupTimeline {
   /// 输出 startup_anchors — 单条 debug 结构化记录（machine-readable，
   /// grep 单面可解析，沿 resize_frame_metrics 的 context 风格）。
   ///
-  /// schema（FE-BASE-01 A 列字段名定版，改动须同步 startup_timeline_test
-  /// 锁字段用例）：schemaVersion: 1 / firstFrameRasterizedMs / revealedMs /
-  /// firstContentFrameMs（相对锚点时钟的毫秒，µs~/1000 取整）/
-  /// revealTimeoutCount。缺锚防御（理论不可达的乱序到达）：已到锚输出
+  /// schema（FE-BASE-01 A 列字段名定版 + F10 additive 尾部追加，改动须同步
+  /// startup_timeline_test 锁字段用例）：schemaVersion: 1 /
+  /// firstFrameRasterizedMs / revealedMs / firstContentFrameMs /
+  /// revealTimeoutCount（相对锚点时钟的毫秒，µs~/1000 取整）/
+  /// contentReadyMs（additive 同口径对照锚）。既有四字段位置/名称/语义
+  /// 守恒；parse_metrics.py 按字段名选取不受追加影响。缺锚防御：触发集
+  /// 齐后才输出（触发集内缺锚不可达），保留作鲁棒性防御 — 已到锚输出
   /// 实测值、缺锚字段置 null，不抛。
   void _reportAnchors() {
     _anchorsReported = true;
@@ -183,6 +214,7 @@ final class StartupTimeline {
         'revealedMs': msOf(phaseRevealed),
         'firstContentFrameMs': msOf(phaseFirstContentFrame),
         'revealTimeoutCount': _revealTimeoutCount,
+        'contentReadyMs': msOf(phaseContentReady),
       },
     );
   }
