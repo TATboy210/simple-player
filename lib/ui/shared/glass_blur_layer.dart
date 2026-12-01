@@ -1,34 +1,30 @@
 import 'dart:ui' show ImageFilter;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, kReleaseMode;
 import 'package:material_ui/material_ui.dart';
 
-import 'glass_container.dart';
 import '../theme/tokens.dart';
+import 'glass_backdrop_scope.dart';
+import 'glass_container.dart';
 
-/// 统一玻璃模糊层 — ClipRRect + BackdropFilter + 门控收敛点 (v0.0.8.2)。
+/// 统一玻璃模糊层 — ClipRRect + 模糊层 + D-01 冻结快照门控收敛点 (v0.0.8.2 → Phase 9)。
 ///
-/// Unified glass blur layer — single gating funnel for all raw
-/// [BackdropFilter] sites (control bar / panels / dialogs / menus).
+/// Unified glass blur layer — single gating funnel for all raw backdrop blur
+/// sites (control bar / panels / dialogs / menus).
 ///
-/// 性能语义（与既有先例逐字一致）：
-/// - filter 恒传 [GlassTier] 缓存单例（零分配，glass_container.dart 先例）；
-///   blur 成本 ≈ 面积×sigma，本层负责在**不可见/挂起时把 enabled 置 false**
-///   停用 GPU 背景采样（BackdropFilter.enabled=false 时跳过 saveLayer）
-/// - enabled 翻转只换 `BackdropFilter.enabled` 布尔，子树与祖先拓扑恒定
-///   （resize 冻结先例 glass_container.dart 同款语义）— 无渲染层结构
-///   重建，AX 链不破坏，恢复无跳变
-/// - child 外层恒包 [RepaintBoundary]：仅隔离 enabled 翻转时 child 的
-///   重绘（µs 级收益）。**它不隔断"视频每帧变化 → blur 重算"链** —
-///   backdrop 采样由 layer tree 中背景内容变化触发，与 child 侧边界
-///   无关；停掉视频期 blur 重算的唯一手段是 enabled=false 门控
-///
-/// 与 [GlassContainer] 的分工：本层只管"裸模糊层"（菜单/确认条/对话框/
-/// 面板壳的 BackdropFilter 散点收敛）；完整玻璃容器（装饰+容器+blur 一体）
-/// 仍用 GlassContainer，两者并存。resize：控制栏视觉恒定契约要求 blur 恒开
-/// （438e76a9 实测量裁），故 [resizing] 默认 null；面板壳显式传入以在拖拽
-/// 缩放期间挂起 blur（面板常驻视频之上，σ11.5 采样是 raster 主成本之一）。
-class GlassBlurLayer extends StatelessWidget {
+/// D-01 冻结快照策略（取代旧版「交互期停用即透明」语义）：
+/// - 接入 [GlassBackdropScope] 且滤镜属 [GlassTier] 缓存单例族时：门控上升沿
+///   （`suspend` 拖进度条或 `resizing` 拖拽缩放 `0→1`）经 `scope.acquire` 异步捕获
+///   一帧离屏模糊底图；捕获在途保持实时模糊（零透明闪烁窗）；就绪后切入冻结态
+///   （底层 [FrozenBackdropView] 垫底 + 实时模糊层 `enabled=false` 零背景采样）；
+///   门控下降沿先当帧恢复实时模糊，再于 post-frame 调 `release` 归零释放图像。
+/// - 捕获失败（边界缺失/异常/零尺寸/W4 sanity 门未通过）或未接入作用域时，诚实回退
+///   至旧行为 `enabled=false` 透明降级并由控制器写入结构化诊断，不虚构毛玻璃。
+/// - 结构恒常与零重建契约：外层拓扑与单模糊层实例恒常（`findsOneWidget` 与 child
+///   element identity 保持），child 外层恒包 [RepaintBoundary] 且作为常量子树透传。
+/// - 与 [GlassContainer] 分工及 bar 视觉恒定契约（438e76a9）不变：控制栏不传
+///   [resizing]，resize 期维持实时模糊，仅 scrub 挂起时走冻结快照。
+class GlassBlurLayer extends StatefulWidget {
   const GlassBlurLayer({
     super.key,
     required this.child,
@@ -40,6 +36,10 @@ class GlassBlurLayer extends StatelessWidget {
     this.enabled = true,
   });
 
+  /// 测试覆盖开关 — 仅非 Release 生效，用于验证 `Tokens.blurDisabled` 编译开关等价行为。
+  @visibleForTesting
+  static bool? debugBlurDisabledOverride;
+
   /// 玻璃面内容 — build 期间作为常量子树传入 AnimatedBuilder，
   /// 门控翻转不重建此子树。
   final Widget child;
@@ -50,29 +50,174 @@ class GlassBlurLayer extends StatelessWidget {
   /// 模糊滤镜 — 缺省 normal 档缓存单例。
   final ImageFilter? filter;
 
-  /// 淡入门控 — value < 0.01 时停用模糊（隐藏/淡出尾段零合成成本；
+  /// 淡入门控 — value < 0.01 时停用模糊与冻结层（隐藏/淡出尾段零合成成本；
   /// ControlBar opacity 门控同语义）。通常传面板的 fade Animation。
   final Animation<double>? opacity;
 
-  /// 挂起门控 — true 时强制停用（如 seek 拖动期间，v0.0.8.2 C1）。
+  /// 交互挂起门控 — true 时优先走 D-01 冻结快照（如 seek 拖动期间，保持毛玻璃连续
+  /// 且零背景采样）；未接入 [GlassBackdropScope] 或捕获失败时回退为透明停用。
   final ValueListenable<bool>? suspend;
 
-  /// 窗口 resize 挂起门控（可选）— true 时停用模糊，拖拽缩放期间不再对
-  /// 每帧变化的视频纹理做 σ≈11.5 的背景采样。仅面板壳接入；控制栏走自身
-  /// 淡出路径，不传此参数（视觉恒定契约不变）。
+  /// 窗口 resize 门控（可选）— true 时优先走 D-01 冻结快照，拖拽缩放期间复用烘焙
+  /// 底图按全局几何差数学跟随（零背景采样、零重捕）；未接作用域或捕获失败回退透明。
+  /// 仅面板壳接入；控制栏不传此参数（438e76a9 视觉恒定契约不变）。
   final ValueListenable<bool>? resizing;
 
-  /// 静态总开关 — false 恒停用（低配降级通路，D-14 同义）。
+  /// 静态总开关 — false 恒停用且不触发捕获（低配降级通路，D-14 同义）。
   final bool enabled;
 
   @override
+  State<GlassBlurLayer> createState() => _GlassBlurLayerState();
+}
+
+final class _GlassBlurLayerState extends State<GlassBlurLayer> {
+  static const Key _backdropKey = ValueKey<String>('glass-blur-backdrop');
+
+  GlassBackdropScopeController? _scope;
+  GlassBackdropLease? _lease;
+  GlassTier? _leaseTier;
+  final List<GlassBackdropLease> _pendingReleases = <GlassBackdropLease>[];
+  bool _releaseScheduled = false;
+
+  bool get _isBlurDisabled =>
+      Tokens.blurDisabled ||
+      (!kReleaseMode && (GlassBlurLayer.debugBlurDisabledOverride ?? false));
+
+  @override
+  void initState() {
+    super.initState();
+    _attachGateListeners(widget);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextScope = GlassBackdropScope.of(context);
+    if (!identical(_scope, nextScope)) {
+      _detachActiveLease(defer: false);
+      _scope = nextScope;
+    }
+    _syncFreezeLifecycle(notify: false);
+  }
+
+  @override
+  void didUpdateWidget(covariant GlassBlurLayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.opacity, widget.opacity) ||
+        !identical(oldWidget.suspend, widget.suspend) ||
+        !identical(oldWidget.resizing, widget.resizing)) {
+      _detachGateListeners(oldWidget);
+      _attachGateListeners(widget);
+    }
+    _syncFreezeLifecycle(notify: false);
+  }
+
+  @override
+  void dispose() {
+    _detachGateListeners(widget);
+    _detachActiveLease(defer: false);
+    _flushPendingReleases();
+    super.dispose();
+  }
+
+  void _attachGateListeners(GlassBlurLayer target) {
+    target.opacity?.addListener(_onGateChanged);
+    target.suspend?.addListener(_onGateChanged);
+    target.resizing?.addListener(_onGateChanged);
+  }
+
+  void _detachGateListeners(GlassBlurLayer target) {
+    target.opacity?.removeListener(_onGateChanged);
+    target.suspend?.removeListener(_onGateChanged);
+    target.resizing?.removeListener(_onGateChanged);
+  }
+
+  void _onGateChanged() => _syncFreezeLifecycle(notify: true);
+
+  void _onLeaseChanged() {
+    if (!mounted) return;
+    final lease = _lease;
+    if (lease != null && lease.state != GlassBackdropLeaseState.awaiting) {
+      lease.removeListener(_onLeaseChanged);
+    }
+    setState(() {});
+  }
+
+  /// 同步冻结租约状态机：gate-rise 申请捕获、gate-fall 先回实时再 post-frame 释放。
+  void _syncFreezeLifecycle({required bool notify}) {
+    final scope = _scope;
+    final tier = resolveGlassTier(widget.filter);
+    final visible = (widget.opacity?.value ?? 1.0) >= 0.01;
+    final suspended =
+        (widget.suspend?.value ?? false) || (widget.resizing?.value ?? false);
+    final wantFrozen =
+        scope != null &&
+        tier != null &&
+        widget.enabled &&
+        !_isBlurDisabled &&
+        visible &&
+        suspended;
+
+    if (wantFrozen) {
+      if (_lease != null && _leaseTier == tier) return;
+      if (_lease != null) _detachActiveLease(defer: true);
+      final lease = scope.acquire(tier);
+      _lease = lease;
+      _leaseTier = tier;
+      if (lease.state == GlassBackdropLeaseState.awaiting) {
+        lease.addListener(_onLeaseChanged);
+      }
+      if (notify && mounted) setState(() {});
+      return;
+    }
+
+    if (_lease == null) return;
+    // 先清当前租约使本帧立即恢复实时模糊，再在帧尾释放旧底图（先回实时后释放）。
+    _detachActiveLease(defer: true);
+    if (notify && mounted) setState(() {});
+  }
+
+  void _detachActiveLease({required bool defer}) {
+    final lease = _lease;
+    if (lease == null) return;
+    lease.removeListener(_onLeaseChanged);
+    _lease = null;
+    _leaseTier = null;
+    if (!defer) {
+      lease.release();
+      return;
+    }
+    _pendingReleases.add(lease);
+    if (_releaseScheduled) return;
+    _releaseScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _releaseScheduled = false;
+      _flushPendingReleases();
+    });
+  }
+
+  void _flushPendingReleases() {
+    if (_pendingReleases.isEmpty) return;
+    final batch = _pendingReleases.toList(growable: false);
+    _pendingReleases.clear();
+    for (final lease in batch) {
+      lease.release();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final opacity = this.opacity;
-    final suspend = this.suspend;
-    final resizing = this.resizing;
+    final opacity = widget.opacity;
+    final suspend = widget.suspend;
+    final resizing = widget.resizing;
+    final constantChild = RepaintBoundary(child: widget.child);
     // 无任何动态门控源 → 恒定结构，不引入 AnimatedBuilder。
     if (opacity == null && suspend == null && resizing == null) {
-      return _buildBlur(constantChild, enabled: enabled);
+      return _buildBlur(
+        constantChild,
+        enabled: widget.enabled,
+        frozenSnapshot: null,
+      );
     }
     final sources = <Listenable>[?opacity, ?suspend, ?resizing];
     return AnimatedBuilder(
@@ -83,24 +228,81 @@ class GlassBlurLayer extends StatelessWidget {
         // 编程错误守卫: child 缺失会让每帧 builder 新建子树, 静默破坏
         // 零重建契约 — debug 下立即失败优于静默退化.
         assert(child != null, 'child 必须传入 AnimatedBuilder 以保零重建契约');
-        // 门控语义: enabled(静态) && 可见(opacity≥0.01) && 未挂起(!suspend).
         final visible = (opacity?.value ?? 1) >= 0.01;
         final suspended =
             (suspend?.value ?? false) || (resizing?.value ?? false);
-        return _buildBlur(child!, enabled: enabled && visible && !suspended);
+        final (:blurEnabled, :frozenSnapshot) = _resolveRenderMode(
+          visible: visible,
+          suspended: suspended,
+        );
+        return _buildBlur(
+          child!,
+          enabled: blurEnabled,
+          frozenSnapshot: frozenSnapshot,
+        );
       },
     );
   }
 
-  Widget get constantChild => RepaintBoundary(child: child);
+  ({bool blurEnabled, FrozenBackdropSnapshot? frozenSnapshot})
+  _resolveRenderMode({required bool visible, required bool suspended}) {
+    final lease = _lease;
+    if (lease == null || !visible || !widget.enabled || _isBlurDisabled) {
+      // 未接作用域/淡出尾段/静态禁用/未挂起 → 原合取门控公式逐字节等价。
+      return (
+        blurEnabled: widget.enabled && visible && !suspended,
+        frozenSnapshot: null,
+      );
+    }
+    return switch (lease.state) {
+      // 捕获在途保持实时 blur（1-2 帧无透明闪屏窗）。
+      GlassBackdropLeaseState.awaiting => (
+        blurEnabled: true,
+        frozenSnapshot: null,
+      ),
+      // 冻结态：关闭实时背景采样 + 渲染烘焙底图垫底。
+      GlassBackdropLeaseState.ready => (
+        blurEnabled: false,
+        frozenSnapshot: lease.snapshot,
+      ),
+      // 捕获失败/已释放：诚实回退透明降级。
+      GlassBackdropLeaseState.failed || GlassBackdropLeaseState.released => (
+        blurEnabled: false,
+        frozenSnapshot: null,
+      ),
+    };
+  }
 
-  Widget _buildBlur(Widget child, {required bool enabled}) => ClipRRect(
-    borderRadius: borderRadius,
-    child: BackdropFilter(
-      filter: filter ?? GlassTier.normal.blurFilter,
+  Widget _buildBlur(
+    Widget child, {
+    required bool enabled,
+    required FrozenBackdropSnapshot? frozenSnapshot,
+  }) {
+    final scope = _scope;
+    final backdrop = BackdropFilter(
+      key: scope == null ? null : _backdropKey,
+      filter: widget.filter ?? GlassTier.normal.blurFilter,
       // 编译期取证开关在此单点收敛 — A/B 时全应用 blur 经由此处停用。
-      enabled: enabled && !Tokens.blurDisabled,
+      enabled: enabled && !_isBlurDisabled,
       child: child,
-    ),
-  );
+    );
+    return ClipRRect(
+      borderRadius: widget.borderRadius,
+      child: scope == null
+          ? backdrop
+          : Stack(
+              fit: StackFit.passthrough,
+              children: <Widget>[
+                if (frozenSnapshot != null)
+                  Positioned.fill(
+                    child: FrozenBackdropView(
+                      snapshot: frozenSnapshot,
+                      sourceBoundaryKey: scope.boundaryKey,
+                    ),
+                  ),
+                backdrop,
+              ],
+            ),
+    );
+  }
 }

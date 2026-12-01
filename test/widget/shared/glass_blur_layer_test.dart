@@ -1,10 +1,30 @@
+import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
+import 'package:simple_player_flutter/kernel/persistence/settings_store.dart';
+import 'package:simple_player_flutter/kernel/services/app_settings_service.dart';
+import 'package:simple_player_flutter/kernel/services/playback_controller.dart';
+import 'package:simple_player_flutter/kernel/services/playlist_coordinator.dart';
+import 'package:simple_player_flutter/kernel/services/video_processing_service.dart';
+import 'package:simple_player_flutter/l10n/app_localizations.dart';
+import 'package:simple_player_flutter/ui/dialogs/settings/settings_panel.dart';
+import 'package:simple_player_flutter/ui/player/player_screen.dart';
+import 'package:simple_player_flutter/ui/player/player_video_controls.dart';
+import 'package:simple_player_flutter/ui/shared/glass_backdrop_scope.dart';
 import 'package:simple_player_flutter/ui/shared/glass_blur_layer.dart';
 import 'package:simple_player_flutter/ui/shared/glass_container.dart';
+
+import '../../helpers/fake_engine.dart';
+import '../../helpers/fake_player_controls.dart';
+import '../../helpers/fake_video_controls.dart';
+import '../../helpers/l10n_delegates.dart' show l10nDelegates;
+import '../../helpers/window_service_test_kit.dart';
 
 /// GlassBlurLayer 统一玻璃门控层契约 (v0.0.8.2) —
 /// 门控翻转只换 BackdropFilter.enabled 布尔, 子树恒挂载 (渲染结构恒定),
@@ -166,6 +186,384 @@ void main() {
       suspend.value = false;
       await tester.pump();
       expect(backdrop(tester).enabled, isTrue);
+    });
+  });
+
+  group('D-01 冻结快照 wired 契约（GlassBackdropScope 接入）', () {
+    const boundaryLogicalSize = Size(400, 200);
+    const dpr = 1.0;
+
+    GlassBackdropScopeController makeScopedController(
+      GlobalKey boundaryKey, {
+      required GlassBackdropCaptureFn captureFn,
+    }) {
+      return GlassBackdropScopeController(
+        boundaryKey: boundaryKey,
+        captureFnForTesting: captureFn,
+        boundaryResolverForTesting: () => const GlassBackdropBoundaryInfo(
+          logicalSize: boundaryLogicalSize,
+          pixelRatio: dpr,
+        ),
+      );
+    }
+
+    Future<void> pumpWiredLayer(
+      WidgetTester tester, {
+      required GlassBackdropScopeController controller,
+      required GlobalKey boundaryKey,
+      Animation<double>? opacity,
+      ValueListenable<bool>? suspend,
+      ValueListenable<bool>? resizing,
+      bool enabled = true,
+      ImageFilter? filter,
+      Widget child = const Text('glass-content'),
+    }) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: GlassBackdropScope(
+              controller: controller,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  RepaintBoundary(
+                    key: boundaryKey,
+                    child: const ColoredBox(color: Color(0xFF102030)),
+                  ),
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: GlassBlurLayer(
+                      opacity: opacity,
+                      suspend: suspend,
+                      resizing: resizing,
+                      enabled: enabled,
+                      filter: filter,
+                      child: child,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    testWidgets('用例① wired suspend 冻结生命周期 + 先回实时后释放次序断言', (tester) async {
+      final boundaryKey = GlobalKey();
+      final completer = Completer<FrozenBackdropSnapshot?>();
+      final events = <String>[];
+      var disposeCalls = 0;
+
+      final controller = makeScopedController(
+        boundaryKey,
+        captureFn: (_, _) => completer.future,
+      );
+      addTearDown(controller.dispose);
+      final suspend = ValueNotifier<bool>(false);
+      addTearDown(suspend.dispose);
+
+      await pumpWiredLayer(
+        tester,
+        controller: controller,
+        boundaryKey: boundaryKey,
+        suspend: suspend,
+      );
+
+      expect(backdrop(tester).enabled, isTrue);
+      expect(find.byType(FrozenBackdropView), findsNothing);
+
+      // gate-rise: 捕获未完成前保持实时 blur（无透明窗）
+      suspend.value = true;
+      await tester.pump();
+      expect(backdrop(tester).enabled, isTrue, reason: '捕获在途保持实时 blur');
+      expect(find.byType(FrozenBackdropView), findsNothing);
+
+      // 捕获完成 → 冻结态（enabled=false + 冻结底图在场 + 内容子树仍在）
+      completer.complete(
+        FrozenBackdropSnapshot.forTesting(
+          width: 400,
+          height: 200,
+          pixelRatio: dpr,
+          sourceLogicalSize: boundaryLogicalSize,
+          onDispose: () {
+            disposeCalls++;
+            events.add('snapshot-disposed');
+          },
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(backdrop(tester).enabled, isFalse, reason: '冻结期停用实时背景采样');
+      expect(find.byType(FrozenBackdropView), findsOneWidget);
+      expect(find.text('glass-content'), findsOneWidget);
+      expect(disposeCalls, 0);
+
+      // gate-fall: 先在当帧恢复实时 blur，再于 post-frame 释放底图
+      // 先挂帧尾探针（早于 _detachActiveLease 注册的释放回调），锁死次序
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (disposeCalls == 0 && backdrop(tester).enabled) {
+          events.add('live-restored');
+        }
+      });
+      suspend.value = false;
+      await tester.pump();
+
+      expect(backdrop(tester).enabled, isTrue, reason: 'gate-fall 立即回实时');
+      expect(find.byType(FrozenBackdropView), findsNothing, reason: '冻结层移除');
+      expect(disposeCalls, 1, reason: 'post-frame 引用计数归零释放图像');
+      expect(
+        events,
+        orderedEquals(<String>['live-restored', 'snapshot-disposed']),
+        reason: '必须先恢复实时模糊，再在帧尾释放冻结底图',
+      );
+    });
+
+    testWidgets('用例② wired resizing 同构生命周期（面板缩放域）', (tester) async {
+      final boundaryKey = GlobalKey();
+      final completer = Completer<FrozenBackdropSnapshot?>();
+      var disposeCalls = 0;
+
+      final controller = makeScopedController(
+        boundaryKey,
+        captureFn: (_, _) => completer.future,
+      );
+      addTearDown(controller.dispose);
+      final resizing = ValueNotifier<bool>(false);
+      addTearDown(resizing.dispose);
+
+      await pumpWiredLayer(
+        tester,
+        controller: controller,
+        boundaryKey: boundaryKey,
+        resizing: resizing,
+      );
+
+      resizing.value = true;
+      await tester.pump();
+      expect(backdrop(tester).enabled, isTrue, reason: '缩放起手捕获在途保实时');
+      expect(find.byType(FrozenBackdropView), findsNothing);
+
+      completer.complete(
+        FrozenBackdropSnapshot.forTesting(
+          width: 400,
+          height: 200,
+          pixelRatio: dpr,
+          sourceLogicalSize: boundaryLogicalSize,
+          onDispose: () => disposeCalls++,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(backdrop(tester).enabled, isFalse);
+      expect(find.byType(FrozenBackdropView), findsOneWidget);
+
+      resizing.value = false;
+      await tester.pump();
+      expect(backdrop(tester).enabled, isTrue);
+      expect(find.byType(FrozenBackdropView), findsNothing);
+      expect(disposeCalls, 1);
+    });
+
+    testWidgets('用例③ 捕获失败诚实透明降级且无异常外溢', (tester) async {
+      final boundaryKey = GlobalKey();
+      final controller = makeScopedController(
+        boundaryKey,
+        captureFn: (_, _) => Future<FrozenBackdropSnapshot?>.error(
+          Exception('mock-capture-error'),
+        ),
+      );
+      addTearDown(controller.dispose);
+      final suspend = ValueNotifier<bool>(false);
+      addTearDown(suspend.dispose);
+
+      await pumpWiredLayer(
+        tester,
+        controller: controller,
+        boundaryKey: boundaryKey,
+        suspend: suspend,
+      );
+
+      suspend.value = true;
+      await tester.pump();
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(backdrop(tester).enabled, isFalse, reason: '失败回退透明降级');
+      expect(find.byType(FrozenBackdropView), findsNothing);
+
+      suspend.value = false;
+      await tester.pump();
+      expect(backdrop(tester).enabled, isTrue);
+    });
+
+    testWidgets('用例⑤ 全生命周期结构恒常：BackdropFilter 恒 1 且 child identity 保持', (
+      tester,
+    ) async {
+      final boundaryKey = GlobalKey();
+      final completer = Completer<FrozenBackdropSnapshot?>();
+      final controller = makeScopedController(
+        boundaryKey,
+        captureFn: (_, _) => completer.future,
+      );
+      addTearDown(controller.dispose);
+      final suspend = ValueNotifier<bool>(false);
+      addTearDown(suspend.dispose);
+
+      await pumpWiredLayer(
+        tester,
+        controller: controller,
+        boundaryKey: boundaryKey,
+        suspend: suspend,
+      );
+
+      final childElementBefore = tester.element(find.text('glass-content'));
+      final backdropElementBefore = tester.element(find.byType(BackdropFilter));
+      expect(find.byType(BackdropFilter), findsOneWidget);
+
+      suspend.value = true;
+      await tester.pump();
+      expect(find.byType(BackdropFilter), findsOneWidget);
+      expect(
+        tester.element(find.text('glass-content')),
+        same(childElementBefore),
+      );
+
+      completer.complete(
+        FrozenBackdropSnapshot.forTesting(
+          width: 400,
+          height: 200,
+          pixelRatio: dpr,
+          sourceLogicalSize: boundaryLogicalSize,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(BackdropFilter), findsOneWidget);
+      expect(find.byType(FrozenBackdropView), findsOneWidget);
+      expect(
+        tester.element(find.text('glass-content')),
+        same(childElementBefore),
+      );
+      expect(
+        tester.element(find.byType(BackdropFilter)),
+        same(backdropElementBefore),
+      );
+
+      suspend.value = false;
+      await tester.pump();
+      expect(find.byType(BackdropFilter), findsOneWidget);
+      expect(find.byType(FrozenBackdropView), findsNothing);
+      expect(
+        tester.element(find.text('glass-content')),
+        same(childElementBefore),
+      );
+      expect(
+        tester.element(find.byType(BackdropFilter)),
+        same(backdropElementBefore),
+      );
+    });
+
+    testWidgets('用例⑥ blurDisabled 等价面下冻结分支不激活且零捕获', (tester) async {
+      GlassBlurLayer.debugBlurDisabledOverride = true;
+      addTearDown(() => GlassBlurLayer.debugBlurDisabledOverride = null);
+
+      final boundaryKey = GlobalKey();
+      var captureCalls = 0;
+      final controller = makeScopedController(
+        boundaryKey,
+        captureFn: (_, _) async {
+          captureCalls++;
+          return FrozenBackdropSnapshot.forTesting(
+            width: 400,
+            height: 200,
+            pixelRatio: dpr,
+            sourceLogicalSize: boundaryLogicalSize,
+          );
+        },
+      );
+      addTearDown(controller.dispose);
+      final suspend = ValueNotifier<bool>(false);
+      addTearDown(suspend.dispose);
+
+      await pumpWiredLayer(
+        tester,
+        controller: controller,
+        boundaryKey: boundaryKey,
+        suspend: suspend,
+      );
+
+      expect(backdrop(tester).enabled, isFalse);
+      suspend.value = true;
+      await tester.pump();
+      await tester.pump();
+
+      expect(captureCalls, 0, reason: 'blurDisabled 关停时不得发起捕获');
+      expect(backdrop(tester).enabled, isFalse);
+      expect(find.byType(FrozenBackdropView), findsNothing);
+    });
+
+    testWidgets('用例⑦ PlayerScreen 生产接线冒烟：scope 与视频源边界键在树中可达', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      KernelLoggerImpl.resetForTesting();
+      KernelLoggerImpl.init();
+
+      final engine = FakeEngine();
+      final playerPort = FakePlayerControls();
+      final videoPort = FakeVideoControlsPort(player: playerPort);
+      final videoProcessing = VideoProcessingService(engine);
+      final settings = AppSettingsService(
+        engine: engine,
+        videoProcessing: videoProcessing,
+        store: AppSettingsStore(),
+      );
+      final coordinator = PlaylistCoordinator(
+        engine: engine,
+        resumeEnabled: settings.resumeEnabled,
+      );
+      final playback = PlaybackController(engine: engine);
+      final windowService = makeTestWindowService();
+      addTearDown(() {
+        windowService.dispose();
+        playback.dispose();
+        coordinator.dispose();
+        settings.dispose();
+        videoProcessing.dispose();
+        engine.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: l10nDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: PlayerScreen(
+            engine: engine,
+            controller: playback,
+            playlistCoordinator: coordinator,
+            settingsServices: SettingsServicesBundle(
+              videoProcessing: videoProcessing,
+              settings: settings,
+            ),
+            windowService: windowService,
+            videoSurfaceBuilder: () => const SizedBox.expand(),
+            testVideoControls: videoPort,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final controlsContext = tester.element(find.byType(PlayerVideoControls));
+      final scopeController = GlassBackdropScope.of(controlsContext);
+      expect(scopeController, isNotNull, reason: '控制层须经 context 查找命中 scope');
+
+      final boundaryRo = scopeController?.boundaryKey.currentContext
+          ?.findRenderObject();
+      expect(
+        boundaryRo,
+        isA<RenderRepaintBoundary>(),
+        reason: '视频子树源 RepaintBoundary 须挂载并经 boundaryKey 可达',
+      );
     });
   });
 }
