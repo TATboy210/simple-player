@@ -3,6 +3,8 @@
 /// Tests the DI container construction and dispose lifecycle.
 library;
 
+import 'dart:async';
+
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -148,6 +150,76 @@ void main() {
 
         expect(engine.switchAudioTrackCallCount, 1);
         expect(engine.lastSwitchAudioTrack, 1);
+      });
+    });
+
+    group('readiness face (F7 attach 前命令门禁)', () {
+      test('init 前 isReady=false 且 whenReady 不完成; init 后 true 且幂等完成', () async {
+        final windowService = makeTestWindowService();
+        final services = PlayerServices(
+          windowService: windowService,
+          testingDependencies: PlayerServicesDependencies(
+            engineFactory: FakeEngine.new,
+            reporter: _reporter(),
+          ),
+        );
+
+        expect(services.isReady, isFalse);
+        var firstGate = false;
+        var secondGate = false;
+        final first = services.whenReady.then((_) => firstGate = true);
+        final second = services.whenReady.then((_) => secondGate = true);
+        expect(firstGate, isFalse, reason: 'init 前 whenReady 不得完成');
+
+        await services.init();
+        await first;
+        await second;
+        expect(firstGate, isTrue);
+        expect(secondGate, isTrue, reason: '重复调用同一完成态 (幂等)');
+        expect(services.isReady, isTrue);
+
+        services.dispose();
+        windowService.dispose();
+      });
+
+      test('init 失败 — whenReady 以错误完成 (排队方优雅退出), isReady 保持 false', () async {
+        final windowService = makeTestWindowService();
+        final services = PlayerServices(
+          windowService: windowService,
+          testingDependencies: PlayerServicesDependencies(
+            engineFactory: () => throw StateError('boom'),
+            reporter: _reporter(),
+          ),
+        );
+
+        final initDone = services.init();
+        await expectLater(initDone, throwsA(isA<StateError>()));
+        await expectLater(services.whenReady, throwsA(isA<StateError>()));
+        expect(services.isReady, isFalse);
+
+        windowService.dispose();
+      });
+
+      test('readinessBarrier 缝 — 挂起就绪置位, 释放后 init 完成', () async {
+        final windowService = makeTestWindowService();
+        final gate = Completer<void>();
+        final services = PlayerServices(
+          windowService: windowService,
+          testingDependencies: PlayerServicesDependencies(
+            engineFactory: FakeEngine.new,
+            reporter: _reporter(),
+            readinessBarrier: gate.future,
+          ),
+        );
+
+        final initFuture = services.init();
+        expect(services.isReady, isFalse, reason: 'barrier 未释放 → 就绪置位挂起');
+        gate.complete();
+        await initFuture;
+        expect(services.isReady, isTrue);
+
+        services.dispose();
+        windowService.dispose();
       });
     });
 
