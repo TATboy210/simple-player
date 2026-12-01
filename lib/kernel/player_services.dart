@@ -21,6 +21,8 @@
 /// 队列/断点/持久化由 [PlaylistCoordinator] 持有, 本容器只负责创建与释放.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart' show PaintingBinding;
 
@@ -139,6 +141,25 @@ class PlayerServices {
   bool _videoProcessingCreated = false;
   bool _playlistCoordinatorCreated = false;
   Future<void>? _initOperation;
+
+  /// F7 readiness 门 (FE-RESP-01 attach 前命令门禁) — 惰性 Completer:
+  /// [_initOnce] 成功路径完成 / 失败路径以错误完成 (让排队方优雅退出).
+  ///
+  /// 惰性 = init 前 [whenReady] 不完成; 成功前多次取 [whenReady] 返回同一
+  /// Future (重复调用同一完成态, 幂等).
+  final Completer<void> _readyCompleter = Completer<void>();
+
+  /// 服务图是否已就绪 — `_initialized` 直读 (init 成功完成即 true).
+  ///
+  /// F7 门禁判定面: 未就绪时 UI 命令入口不得触达 `_engine!`/`_controller!`
+  /// 等 bang getter (T-10-01 崩溃面), 须先排队待 [whenReady].
+  bool get isReady => _initialized;
+
+  /// 就绪 Future — init 成功后完成; init 失败以错误完成.
+  ///
+  /// 排队方约定: `whenReady.then(..., onError: ...)` — 失败路径收到 init
+  /// 原始错误, 据此清空待处理意图 (成功路径恰分发一次).
+  Future<void> get whenReady => _readyCompleter.future;
 
   /// 关窗持久化监听摘除函数 (v0.0.6.2) — init 时注册 flushForExit,
   /// dispose 时先摘除 (借用规则: notifier 持有者销毁前解除窗口回调).
@@ -268,8 +289,16 @@ class PlayerServices {
         if (coordinator == null) return;
         await coordinator.flushForExit();
       });
+      // F7 readiness 缝 (test-only) — 生产恒 null 零时序影响; widget 测试
+      // 经此构造 pre-ready 窗口锁门禁排队行为 (readinessBarrier 注入先例 =
+      // engineFactory 同款协作对象).
+      final barrier = dependencies?.readinessBarrier;
+      if (barrier != null) {
+        await barrier;
+      }
       _initialized = true;
-    } catch (_) {
+      _readyCompleter.complete();
+    } catch (error, stackTrace) {
       // Cleanup must be best-effort: a failure in one disposer must not mask
       // the initialization error or prevent dependent resources from closing.
       _disposeCreatedResources();
@@ -278,6 +307,13 @@ class PlayerServices {
       _controller = null;
       _engine = null;
       _mpvKitEngine = null;
+      // F7 失败路径 — whenReady 以 init 原始错误完成 (排队方优雅退出清空
+      // 待处理意图); .ignore() 兜底无监听者情形防 zone 未处理错误,
+      // 后续真实监听者仍各自收到该错误.
+      if (!_readyCompleter.isCompleted) {
+        _readyCompleter.completeError(error, stackTrace);
+        _readyCompleter.future.ignore();
+      }
       rethrow;
     } finally {
       _initOperation = null;
@@ -366,6 +402,7 @@ final class PlayerServicesDependencies {
   const PlayerServicesDependencies({
     required this.engineFactory,
     required this.reporter,
+    this.readinessBarrier,
   });
 
   /// Creates the project-owned [MediaEngine] substitute.
@@ -373,4 +410,9 @@ final class PlayerServicesDependencies {
 
   /// Receives diagnostics from the one owned bridge.
   final ErrorReporter reporter;
+
+  /// Test-only readiness barrier — 挂起 [_initOnce] 于 `_initialized` 置位前,
+  /// 供 widget 测试构造 pre-ready 窗口锁 F7 门禁排队行为; 生产恒 null
+  /// (`await` 不执行, 零时序影响).
+  final Future<void>? readinessBarrier;
 }

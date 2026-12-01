@@ -50,10 +50,35 @@ class PlayerFeature extends StatefulWidget {
   /// Win32 窗口桥接服务，用于全屏/窗口控制等原生操作
   final WindowService windowService;
 
+  /// Test-only 依赖缝 — 透传 [PlayerServicesDependencies]（沿
+  /// PlayerServices testingDependencies 先例）：引擎工厂注入让 widget 测试
+  /// 在无 libmpv 下泵真实 PlayerFeature（F7 延后时序 + 门禁行为锁）。
+  /// 生产默认 null，构造链零变化。
+  // 跨库类型标注 use（kernel 测试缝类型经 features 层透传）— 有据豁免:
+  // ignore: invalid_use_of_visible_for_testing_member
+  // （沿 ThumbnailService.cacheLength 生产读取面同款 ignore 先例）。
+  @visibleForTesting
+  // ignore: invalid_use_of_visible_for_testing_member
+  final PlayerServicesDependencies? testingDependencies;
+
+  /// Test-only 文件选择器缝 — pre-ready 门禁行为锁注入 fake picker；
+  /// 生产默认 null（原生 FilePickerMediaGateway）。
+  @visibleForTesting
+  final FilePickerGateway? testFilePickerGateway;
+
+  /// Test-only 渲染面缝 — FakeEngine 注入时 [PlayerServices.mpvKitEngine]
+  /// 为 null，PlayerScreen 断言要求测试渲染面（PlayerScreen.videoSurfaceBuilder
+  /// 同款先例）；生产默认 null（真实 MpvVideo 纹理面）。
+  @visibleForTesting
+  final Widget Function()? testVideoSurfaceBuilder;
+
   const PlayerFeature({
     super.key,
     required this.startupTimeline,
     required this.windowService,
+    this.testingDependencies,
+    this.testFilePickerGateway,
+    this.testVideoSurfaceBuilder,
   });
 
   @override
@@ -95,6 +120,15 @@ class _PlayerFeatureState extends State<PlayerFeature> {
     engineState: _services.engine.state,
   );
 
+  /// F7 attach 前命令门禁 — pre-ready 待处理意图单槽（latest-wins）。
+  ///
+  /// wave 1 pre-ready 无交互面（build 返回空壳），本门禁为结构护航
+  /// （T-10-01：`_engine!`/`_controller!` bang 崩溃面零触达）；
+  /// wave 2 F10 挂载可交互壳后成为用户可达路径。
+  /// 后到意图覆盖前到意图（沿 coordinator「用户恢复前拖入文件快照让位」
+  /// 语义），ready 后恰分发一次；init 失败清空待处理意图走既有错误 UI。
+  _PendingMediaCommand? _pendingMediaCommand;
+
   /// 内置快捷键映射，移除用户设置后不再从磁盘读取。
   static const Map<String, String> _customBindings = {};
 
@@ -102,9 +136,12 @@ class _PlayerFeatureState extends State<PlayerFeature> {
   void initState() {
     super.initState();
     // 创建服务容器（同步构造），然后异步初始化
-    _services = PlayerServices(windowService: widget.windowService);
+    _services = PlayerServices(
+      windowService: widget.windowService,
+      testingDependencies: widget.testingDependencies,
+    );
     _filePickerCoordinator = FilePickerCoordinator(
-      picker: const FilePickerMediaGateway(),
+      picker: widget.testFilePickerGateway ?? const FilePickerMediaGateway(),
       attention: const MethodChannelFilePickerAttention(),
       openAndPlay: (path) async {
         await _services.controller.openAndPlay(path);
@@ -116,15 +153,21 @@ class _PlayerFeatureState extends State<PlayerFeature> {
   /// 异步初始化播放器服务
   ///
   /// 初始化序列：
-  /// 1. 调用 PlayerServices.init() — 初始化引擎、控制器与视频处理服务
-  /// 2. 恢复播放列表 (v0.0.5) — 从磁盘读队列/断点/模式, 不装载不自动播
-  /// 3. 打点 playerInit 并输出启动 Timeline 日志
+  /// 1. 等待首帧栅格化（F7 / FE-RESP-01 — 引擎构造移出首帧关键路径）
+  /// 2. 调用 PlayerServices.init() — 初始化引擎、控制器与视频处理服务
+  /// 3. 恢复播放列表 (v0.0.5) — 从磁盘读队列/断点/模式, 不装载不自动播
+  /// 4. 打点 playerInit 并输出启动 Timeline 日志
   ///
   /// 错误处理：任何步骤失败都会捕获异常，设置 _error 状态显示错误 UI，
   /// 不会向上传播导致 App 崩溃。使用 Stopwatch 记录初始化耗时用于性能分析。
   Future<void> _init() async {
     final sw = Stopwatch()..start();
     try {
+      // F7 (FE-RESP-01) — 引擎构造移出首帧关键路径: 本函数同步前缀止于
+      // endOfFrame 等待, libmpv DLL 加载 + mpv_initialize + attachVideo 整段
+      // 落到首帧栅格化之后（此前 initState 同步构造 = 启动最大单墙）。
+      // startup_timeline 打点 API 零改动（schemaVersion 1 守恒）。
+      await WidgetsBinding.instance.endOfFrame;
       // 打点细化 (v0.0.9 P1) — playerServices 段独立可观测, 此前
       // 粗粒度 playerInit 无法区分慢在 engine/settings 哪一步.
       widget.startupTimeline.mark(StartupTimeline.phasePlayerServices);
@@ -177,16 +220,34 @@ class _PlayerFeatureState extends State<PlayerFeature> {
   ///
   /// 选择、路径过滤与顺序播放由 [FilePickerCoordinator] 统一处理，确保按钮和
   /// 快捷键触发同一单开会话语义。
-  Future<void> _openFile() => _filePickerCoordinator.open();
+  /// F7 门禁：未就绪时意图入单槽排队（latest-wins），ready 后分发。
+  Future<void> _openFile() {
+    if (!_services.isReady) {
+      _queuePendingMediaCommand(
+        const _PendingMediaCommand(_PendingMediaCommandKind.openFile),
+      );
+      return Future<void>.value();
+    }
+    _pendingMediaCommand = null; // 直达分发让更早的排队意图让位（latest-wins）
+    return _filePickerCoordinator.open();
+  }
 
   /// 处理文件拖放事件 (v0.0.5 队列语义).
   ///
   /// 单文件 → [PlaybackController.openAndPlay] (自动装载同目录队列);
   /// 多文件 → 按拖入顺序整体装载队列并从第一个起播。路径安全校验统一
   /// 由引擎装载前各层执行 (多文件路径交引擎镜像, 单文件走 controller 安检)。
+  /// F7 门禁：单文件分支未就绪时排队，多文件分支在 _openDroppedQueue 门禁。
   void _onFilesDropped(List<String> paths) {
     if (paths.isEmpty) return;
     if (paths.length == 1) {
+      if (!_services.isReady) {
+        _queuePendingMediaCommand(
+          _PendingMediaCommand(_PendingMediaCommandKind.playFile, paths),
+        );
+        return;
+      }
+      _pendingMediaCommand = null; // 直达分发让更早的排队意图让位
       unawaited(_services.controller.openAndPlay(paths.first));
       return;
     }
@@ -194,7 +255,15 @@ class _PlayerFeatureState extends State<PlayerFeature> {
   }
 
   /// 多文件拖入 → 整体装载队列 (替换语义), 从第一个起播.
+  /// F7 门禁：未就绪时意图入单槽排队（latest-wins），ready 后分发。
   Future<void> _openDroppedQueue(List<String> paths) async {
+    if (!_services.isReady) {
+      _queuePendingMediaCommand(
+        _PendingMediaCommand(_PendingMediaCommandKind.openQueue, paths),
+      );
+      return;
+    }
+    _pendingMediaCommand = null; // 直达分发让更早的排队意图让位
     final engine = _services.engine;
     final result = await engine.openPlaylist(paths, startIndex: 0);
     switch (result) {
@@ -206,6 +275,53 @@ class _PlayerFeatureState extends State<PlayerFeature> {
         break;
     }
   }
+
+  /// F7 门禁排队 — 记录待处理意图并挂 whenReady 分发回调。
+  ///
+  /// 单槽 latest-wins：新意图直接覆盖 `_pendingMediaCommand`；whenReady 完成
+  /// 后各回调按注册序取槽，非空者分发并清槽（恰好一次）；空槽者静默退出。
+  /// init 失败（whenReady 以错误完成）→ 清空待处理意图，错误 UI 已由
+  /// _init 的 catch 呈现，排队方优雅退出。
+  void _queuePendingMediaCommand(_PendingMediaCommand command) {
+    _pendingMediaCommand = command;
+    unawaited(
+      _services.whenReady.then(
+        (_) {
+          if (!mounted) return;
+          final pending = _pendingMediaCommand;
+          if (pending == null) return;
+          _pendingMediaCommand = null;
+          _dispatchPendingMediaCommand(pending);
+        },
+        onError: (Object error) {
+          // init 失败: 清空待处理意图（既有错误 UI 已呈现, 零分发）
+          _pendingMediaCommand = null;
+        },
+      ),
+    );
+  }
+
+  /// F7 门禁分发 — 复用三个命令入口（此时 isReady 恒 true, 直达分支）。
+  void _dispatchPendingMediaCommand(_PendingMediaCommand command) {
+    switch (command.kind) {
+      case _PendingMediaCommandKind.openFile:
+        unawaited(_openFile());
+      case _PendingMediaCommandKind.playFile:
+        unawaited(_services.controller.openAndPlay(command.paths!.single));
+      case _PendingMediaCommandKind.openQueue:
+        unawaited(_openDroppedQueue(command.paths!));
+    }
+  }
+
+  /// Test-only 门禁触发面 — wave 1 pre-ready 无交互面（build 返回空壳），
+  /// 结构护航行为锁经本缝直触发命令入口（生产路径零改动；wave 2 F10 挂载
+  /// 可交互壳后门禁经既有 UI 回调自然触达）。
+  @visibleForTesting
+  Future<void> debugOpenFile() => _openFile();
+
+  /// Test-only 门禁触发面 — 拖放入口直触发（同上）。
+  @visibleForTesting
+  void debugFilesDropped(List<String> paths) => _onFilesDropped(paths);
 
   @override
   void dispose() {
@@ -277,6 +393,9 @@ class _PlayerFeatureState extends State<PlayerFeature> {
       ),
       customBindings: _customBindings,
       windowService: _services.windowService,
+      // Test-only 渲染面缝透传 — FakeEngine 下 mpvKitEngine 为 null,
+      // PlayerScreen 断言要求测试渲染面 (生产恒 null, 真实 MpvVideo 纹理面).
+      videoSurfaceBuilder: widget.testVideoSurfaceBuilder,
       onOpenFile: () => unawaited(_openFile()),
       onFilesDropped: _onFilesDropped,
       // hover 直写 notifier（不 setState）— PlayerFeature.build 仅在
@@ -285,4 +404,26 @@ class _PlayerFeatureState extends State<PlayerFeature> {
       emptyState: _emptyState,
     );
   }
+}
+
+/// F7 attach 前命令门禁 — 待处理媒体命令意图（单槽 latest-wins 载荷）。
+enum _PendingMediaCommandKind {
+  /// 文件选择器入口（[FilePickerCoordinator.open]）。
+  openFile,
+
+  /// 单文件拖放（[PlaybackController.openAndPlay]）。
+  playFile,
+
+  /// 多文件拖放队列（引擎 openPlaylist 装载 + 起播）。
+  openQueue,
+}
+
+/// 待处理意图 — [openFile] 无路径载荷, 其余持拖入路径列表。
+class _PendingMediaCommand {
+  const _PendingMediaCommand(this.kind, [this.paths]);
+
+  final _PendingMediaCommandKind kind;
+
+  /// 拖入路径 — openFile 为 null；playFile 恰 1 条；openQueue ≥ 2 条。
+  final List<String>? paths;
 }
