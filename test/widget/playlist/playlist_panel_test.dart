@@ -1104,12 +1104,12 @@ void main() {
       );
       expect(find.byType(FrozenBackdropView), findsOneWidget);
 
-      // gate-fall: 立即回实时 + post-frame 释放冻结底图.
+      // gate-fall: 立即回实时 + 底图转存 replay 单槽（F3，下一轮即刻垫底）.
       resizing.value = false;
       await tester.pump();
       expect(tester.widget<BackdropFilter>(finder).enabled, isTrue);
       expect(find.byType(FrozenBackdropView), findsNothing);
-      expect(disposeCalls, 1, reason: '引用计数归零即释放（先回实时后释放）');
+      expect(disposeCalls, 0, reason: '归零转存 replay 单槽（F3，不直接释放）');
     });
   });
 }

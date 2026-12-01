@@ -138,10 +138,7 @@ final class _GlassBlurLayerState extends State<GlassBlurLayer> {
 
   void _onLeaseChanged() {
     if (!mounted) return;
-    final lease = _lease;
-    if (lease != null && lease.state != GlassBackdropLeaseState.awaiting) {
-      lease.removeListener(_onLeaseChanged);
-    }
+    // 持有期内持续监听（F2 重捕换图 / F3 replay 垫底转换均经 notify 驱动重绘）。
     setState(() {});
   }
 
@@ -166,9 +163,8 @@ final class _GlassBlurLayerState extends State<GlassBlurLayer> {
       final lease = scope.acquire(tier);
       _lease = lease;
       _leaseTier = tier;
-      if (lease.state == GlassBackdropLeaseState.awaiting) {
-        lease.addListener(_onLeaseChanged);
-      }
+      // 持有期内全程监听：awaiting→ready 与 F2 重捕换图均经 notify 驱动重建。
+      lease.addListener(_onLeaseChanged);
       if (notify && mounted) setState(() {});
       return;
     }
@@ -257,7 +253,8 @@ final class _GlassBlurLayerState extends State<GlassBlurLayer> {
       );
     }
     return switch (lease.state) {
-      // 捕获在途保持实时 blur（1-2 帧无透明闪屏窗）。
+      // 捕获在途：F3 replay 有历史帧时以 replay 帧垫底（见 acquireReplay），
+      // 仅控制器生命周期内首次捕获（无任何历史帧）短暂保持实时 blur。
       GlassBackdropLeaseState.awaiting => (
         blurEnabled: true,
         frozenSnapshot: null,

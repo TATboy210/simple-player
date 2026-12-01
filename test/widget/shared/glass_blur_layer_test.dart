@@ -250,15 +250,20 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('用例① wired suspend 冻结生命周期 + 先回实时后释放次序断言', (tester) async {
+    testWidgets('用例① wired suspend 冻结生命周期 + F3 replay 垫底与原位换图', (tester) async {
       final boundaryKey = GlobalKey();
       final completer = Completer<FrozenBackdropSnapshot?>();
+      final completer2 = Completer<FrozenBackdropSnapshot?>();
+      final completers = <Completer<FrozenBackdropSnapshot?>>[
+        completer,
+        completer2,
+      ];
       final events = <String>[];
       var disposeCalls = 0;
 
       final controller = makeScopedController(
         boundaryKey,
-        captureFn: (_, _) => completer.future,
+        captureFn: (_, _) => completers.removeAt(0).future,
       );
       addTearDown(controller.dispose);
       final suspend = ValueNotifier<bool>(false);
@@ -300,8 +305,7 @@ void main() {
       expect(find.text('glass-content'), findsOneWidget);
       expect(disposeCalls, 0);
 
-      // gate-fall: 先在当帧恢复实时 blur，再于 post-frame 释放底图
-      // 先挂帧尾探针（早于 _detachActiveLease 注册的释放回调），锁死次序
+      // gate-fall: 先在当帧恢复实时 blur；底图转存 replay 单槽（F3，不直接释放）
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (disposeCalls == 0 && backdrop(tester).enabled) {
           events.add('live-restored');
@@ -312,12 +316,37 @@ void main() {
 
       expect(backdrop(tester).enabled, isTrue, reason: 'gate-fall 立即回实时');
       expect(find.byType(FrozenBackdropView), findsNothing, reason: '冻结层移除');
-      expect(disposeCalls, 1, reason: 'post-frame 引用计数归零释放图像');
+      expect(disposeCalls, 0, reason: '归零转存 replay 单槽（F3，不直接释放）');
+      expect(events, ['live-restored'], reason: '当帧恢复实时模糊在案');
+
+      // F3 re-rise: 再次 gate-rise → replay 帧即刻垫底（无实时 blur 窗），
+      // 同时重捕在途；新帧就绪后原位换图。
+      suspend.value = true;
+      await tester.pump();
       expect(
-        events,
-        orderedEquals(<String>['live-restored', 'snapshot-disposed']),
-        reason: '必须先恢复实时模糊，再在帧尾释放冻结底图',
+        backdrop(tester).enabled,
+        isFalse,
+        reason: 'F3：replay 帧垫底，gate-rise 即冻结（无实时 blur 窗）',
       );
+      expect(find.byType(FrozenBackdropView), findsOneWidget);
+      completer2.complete(
+        FrozenBackdropSnapshot.forTesting(
+          width: 400,
+          height: 200,
+          pixelRatio: dpr,
+          sourceLogicalSize: boundaryLogicalSize,
+          onDispose: () => disposeCalls++,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(backdrop(tester).enabled, isFalse);
+      expect(find.byType(FrozenBackdropView), findsOneWidget);
+      expect(disposeCalls, 1, reason: '重捕就绪原位换图：旧 replay 帧（first）换新即弃');
+      suspend.value = false;
+      await tester.pump();
+      expect(backdrop(tester).enabled, isTrue);
+      expect(find.byType(FrozenBackdropView), findsNothing);
     });
 
     testWidgets('用例② wired resizing 同构生命周期（面板缩放域）', (tester) async {
@@ -363,7 +392,7 @@ void main() {
       await tester.pump();
       expect(backdrop(tester).enabled, isTrue);
       expect(find.byType(FrozenBackdropView), findsNothing);
-      expect(disposeCalls, 1);
+      expect(disposeCalls, 0, reason: '归零转存 replay 单槽（F3，不直接释放）');
     });
 
     testWidgets('用例③ 捕获失败保持实时毛玻璃（透明降级退役）且无异常外溢', (tester) async {
