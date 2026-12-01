@@ -120,11 +120,25 @@ class _PlayerFeatureState extends State<PlayerFeature> {
     engineState: _services.engine.state,
   );
 
+  /// F10 渐进壳实例 — 未就绪期挂载（pre-ready 渐进挂载，首帧内容非空壳：
+  /// 品牌 + 打开按钮 + 极光背景，窗口出现即有内容）。与 post-ready 真源
+  /// [_emptyState] 双实例策略：壳实例 engineState 置 null（壳期引擎安全 —
+  /// 不触引擎 bang 读法；Aurora ticker 壳期常驱仅启动数秒，可接受）；
+  /// onOpenFile 走同一 _openFile 入口（10-01 门禁：未就绪入单槽
+  /// latest-wins 排队，ready 后恰分发一次 — T-10-03 崩溃面 mitigation）。
+  /// late final + 全生命周期稳定参数（notifier/tear-off 闭包）— 实例恒定
+  /// identity（同 [_emptyState] 注释纪律），壳期内 build 重建不侵蚀子树缓存。
+  late final EmptyState _progressiveShell = EmptyState(
+    onOpenFile: () => unawaited(_openFile()),
+    dragHoveringListenable: _dragHovering,
+    engineState: null,
+  );
+
   /// F7 attach 前命令门禁 — pre-ready 待处理意图单槽（latest-wins）。
   ///
-  /// wave 1 pre-ready 无交互面（build 返回空壳），本门禁为结构护航
-  /// （T-10-01：`_engine!`/`_controller!` bang 崩溃面零触达）；
-  /// wave 2 F10 挂载可交互壳后成为用户可达路径。
+  /// wave 1 为结构护航（T-10-01：`_engine!`/`_controller!` bang 崩溃面
+  /// 零触达）；wave 2 F10 起渐进壳首帧即可交互，壳的打开按钮经本门禁
+  /// 成为用户可达路径（T-10-03 mitigation）。
   /// 后到意图覆盖前到意图（沿 coordinator「用户恢复前拖入文件快照让位」
   /// 语义），ready 后恰分发一次；init 失败清空待处理意图走既有错误 UI。
   _PendingMediaCommand? _pendingMediaCommand;
@@ -148,6 +162,15 @@ class _PlayerFeatureState extends State<PlayerFeature> {
       },
     );
     _init();
+    // G4 首内容帧锚（F10 触发点前移）— 渐进壳首帧即打点。post-frame 只进
+    // 诊断面，零 UI/时序副作用；语义「首个非空壳内容帧」不变（壳含品牌 +
+    // 打开按钮 + 极光背景），触发点从 _ready 置位帧提前到壳帧，口径为
+    // **壳帧**。真实内容帧口径另由 ready 块的 contentReady 锚承载（同口径
+    // 对照锚）；输出触发在 startup_timeline 侧（B1：锚齐才输出，壳帧先到
+    // 不产生带 null 字段的记录）。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.startupTimeline.anchor(StartupTimeline.phaseFirstContentFrame);
+    });
   }
 
   /// 异步初始化播放器服务
@@ -201,12 +224,14 @@ class _PlayerFeatureState extends State<PlayerFeature> {
     widget.startupTimeline.ready();
     if (mounted) {
       setState(() => _ready = true);
-      // G4 首内容帧锚 — _ready 置位后的首帧 = 非空壳内容帧（此前 build 返回
-      // SizedBox.shrink 空壳，research 盘点二 §2.1/§2.3）。post-frame 打点
-      // 只进诊断面，零 UI/时序副作用；锚点走 StartupTimeline 独立锚点时钟
-      //（ready() 已停既有停表，首内容帧锚天然晚于 ready — 禁复用已停表）。
+      // G4 contentReady 锚（F10 additive，B1-2）— _ready 置位后的首帧 =
+      // 真实内容帧（post-ready 真源实例挂载），与 FE-BASELINE 真实内容帧
+      // 口径同口径对照；firstContentFrame（壳帧口径）与本锚差值即
+      // 「壳 → 真实内容」段。post-frame 打点只进诊断面，零 UI/时序副作用；
+      // 锚点走 StartupTimeline 独立锚点时钟（ready() 已停既有停表 — 禁复用
+      // 已停表，锚点时钟 ready 后仍递增）。
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        widget.startupTimeline.anchor(StartupTimeline.phaseFirstContentFrame);
+        widget.startupTimeline.anchor(StartupTimeline.phaseContentReady);
       });
     }
   }
@@ -334,7 +359,10 @@ class _PlayerFeatureState extends State<PlayerFeature> {
   @override
   Widget build(BuildContext context) {
     if (_error) return _buildErrorState(context);
-    if (!_ready) return const SizedBox.shrink();
+    // F10 渐进挂载 — 未就绪分支挂渐进壳（品牌 + 打开按钮 + 极光背景），
+    // 窗口出现即有真实内容；壳实例 engineState 为 null（壳期引擎安全），
+    // 壳的打开按钮经 10-01 门禁入口自然排队（同一 _openFile 路径）。
+    if (!_ready) return _progressiveShell;
     return _buildPlayerScreen();
   }
 

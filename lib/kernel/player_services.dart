@@ -167,11 +167,11 @@ class PlayerServices {
 
   /// 初始化所有播放服务.
   ///
-  /// Initialization order (sequential — each step depends on the previous):
+  /// Initialization order (F8 FE-RESP-02 — 设置初始化与 attachVideo 并行):
   /// 1. MemoryMonitor using the logger initialized by the composition root
-  /// 2. MpvKitEngine (engine + video output)
-  /// 3. PlaybackController (orchestration)
-  /// 4. VideoProcessingService (video effects)
+  /// 2. Engine + videoProcessing (同步廉价构造) + 设置初始化启动 (不 await)
+  /// 3. attachVideo — 与设置盘 I/O 重叠执行
+  /// 4. join 设置初始化 → controller → coordinator (resumeEnabled 已持久值)
   Future<void> init() {
     if (_disposed) return Future<void>.value();
     if (_initialized) return Future<void>.value();
@@ -179,6 +179,10 @@ class PlayerServices {
   }
 
   Future<void> _initOnce() async {
+    // F8 (FE-RESP-02) — 在途设置初始化 Future 引用: 启动处立即挂日志型
+    // 容纳 (W2), 覆盖同步失败 (join 前无监听窗口) 与「attachVideo 先失败
+    // 上抛、在途设置 Future 滞后失败」两种 unhandled 形态 → 零 unhandled。
+    Future<void>? settingsInitialize;
     try {
       // Release 构建不构造 MemoryMonitor：快照数据唯一运行时消费方是
       // DebugExporter（debug 快捷键导出），release 下无消费者，30s 定时器
@@ -215,9 +219,57 @@ class PlayerServices {
         _ => null,
       };
       _engineCreated = true;
+
+      _throwIfDisposed();
+      // F8 (FE-RESP-02) 并行化前置 — videoProcessing 构造同步廉价且只依赖
+      // engine 引用, 提前到设置构造之前 (设置构造依赖其实例)。
+      final videoProcessing = VideoProcessingService(engine);
+      _videoProcessing = videoProcessing;
+      _videoProcessingCreated = true;
+
+      _throwIfDisposed();
+      // v0.0.6: 偏好回放先于 controller/coordinator — 后者构造时
+      // resumeEnabled 已是持久值 (依赖单向: settings 只依赖 engine/videoProcessing).
+      // 防录屏 apply/重放走 windowService 桥 (D4) — 生产时序上本容器在
+      // 组合根 WindowService.init() 之后才创建, bridge-dep 重放天然晚于绑定.
+      // F8 并行化 (inventory 判定: 设置初始化只依赖 engine 对象引用与 store,
+      // 不依赖 attachVideo 产物) — 构造后立即启动异步初始化, 与下方
+      // attachVideo 重叠执行, 消除设置盘 I/O 对 attach 的串行等待;
+      // join 于 PlaylistCoordinator 构造前 (resumeEnabled 届时已是持久值)。
+      final settingsFactory = dependencies?.settingsFactory;
+      _settings = settingsFactory != null
+          ? settingsFactory(engine, videoProcessing)
+          : AppSettingsService(
+              engine: engine,
+              videoProcessing: videoProcessing,
+              store: AppSettingsStore(),
+              windowService: windowService,
+            );
+      settingsInitialize = _settings!.initialize();
+      // W2 错误容纳 — 启动即挂日志型监听: 设置初始化若同步失败, join 前存在
+      // 无监听窗口 (attach await 让出微任务队列) → unhandled async error;
+      // 错误多路投递 — join await 与本监听各自收到一次, 两处均视为已处理。
+      // 滞后失败 (本容器 catch/回滚后才完成) 亦由此监听消化, 只记 warn
+      // 保留可观测面, 不以 unhandled 形态逸出。
+      unawaited(
+        settingsInitialize.catchError((Object settingsError) {
+          KernelLogger.I.w(
+            '[PlayerServices] settings init failed',
+            context: <String, Object?>{'error': '$settingsError'},
+          );
+        }),
+      );
+
       // 视频渲染上下文异步创建 (Vulkan 零拷贝, 失败回退软件); 失败走
       // 下方统一清理路径, 由 PlayerFeature 呈现初始化错误.
-      await _mpvKitEngine?.attachVideo();
+      // F8 — 设置初始化已先行启动 (上方), 本步等待与设置盘 I/O 并行;
+      // 测试缝注入时替换该步以记录时点 (fake 引擎无 MpvKit 实体)。
+      final attachStep = dependencies?.attachVideoStep;
+      if (attachStep != null) {
+        await attachStep();
+      } else {
+        await _mpvKitEngine?.attachVideo();
+      }
 
       // 内存治理锚点 (v0.0.9, debug/profile) — 播放状态每次变化即时采样
       // RSS 并带状态名入日志, 切曲 +60MB 阶梯可直接归因到具体状态事件。
@@ -240,6 +292,12 @@ class PlayerServices {
       }
 
       _throwIfDisposed();
+      // F8 join — attachVideo 完成后等待设置初始化完成; 二者全部完成后才
+      // 构造 controller/coordinator。失败与串行版一致: 同一 try 块, 走下方
+      // 统一回滚并 rethrow 原始错误。
+      await settingsInitialize;
+
+      _throwIfDisposed();
       _playerErrorBridge = PlayerErrorReportBridge(
         engine: engine,
         reporter: dependencies?.reporter ?? ErrorReporterImpl.I,
@@ -255,24 +313,6 @@ class PlayerServices {
         trackPreferenceService: TrackPreferenceService(engine),
       );
       _controllerCreated = true;
-
-      _throwIfDisposed();
-      final videoProcessing = VideoProcessingService(engine);
-      _videoProcessing = videoProcessing;
-      _videoProcessingCreated = true;
-
-      _throwIfDisposed();
-      // v0.0.6: 偏好回放先于 controller/coordinator — 后者构造时
-      // resumeEnabled 已是持久值 (依赖单向: settings 只依赖 engine/videoProcessing).
-      // 防录屏 apply/重放走 windowService 桥 (D4) — 生产时序上本容器在
-      // 组合根 WindowService.init() 之后才创建, bridge-dep 重放天然晚于绑定.
-      _settings = AppSettingsService(
-        engine: engine,
-        videoProcessing: videoProcessing,
-        store: AppSettingsStore(),
-        windowService: windowService,
-      );
-      await _settings!.initialize();
 
       _throwIfDisposed();
       _playlistCoordinator = PlaylistCoordinator(
@@ -403,6 +443,8 @@ final class PlayerServicesDependencies {
     required this.engineFactory,
     required this.reporter,
     this.readinessBarrier,
+    this.settingsFactory,
+    this.attachVideoStep,
   });
 
   /// Creates the project-owned [MediaEngine] substitute.
@@ -415,4 +457,19 @@ final class PlayerServicesDependencies {
   /// 供 widget 测试构造 pre-ready 窗口锁 F7 门禁排队行为; 生产恒 null
   /// (`await` 不执行, 零时序影响).
   final Future<void>? readinessBarrier;
+
+  /// Test-only 设置服务工厂 — 生产恒 null (容器内以真实 [AppSettingsStore]
+  /// 构造 [AppSettingsService]); 注入时替换构造 (fake 服务覆写 initialize
+  /// 带可控延迟/失败钩子 — F8 并行时序锁的观察面, 沿 engineFactory 先例)。
+  final AppSettingsService Function(
+    MediaEngine engine,
+    VideoProcessingService videoProcessing,
+  )?
+  settingsFactory;
+
+  /// Test-only attach 步缝 — 生产恒 null (init 链直调 MpvKit 的视频输出
+  /// attach); 注入时替换该步 (记录时点 + 可控延迟钩子 — F8 并行时序锁的
+  /// attachVideo 完成观察面, fake 引擎侧无 MpvKit 实体, 沿 readinessBarrier
+  /// 先例)。
+  final Future<void> Function()? attachVideoStep;
 }

@@ -12,7 +12,9 @@ import 'package:simple_player_flutter/kernel/diagnostics/clock.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/error_reporter.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
 import 'package:simple_player_flutter/kernel/engine/models/audio_track_info.dart';
+import 'package:simple_player_flutter/kernel/persistence/settings_store.dart';
 import 'package:simple_player_flutter/kernel/player_services.dart';
+import 'package:simple_player_flutter/kernel/services/app_settings_service.dart';
 import 'package:simple_player_flutter/kernel/window_bridge/service/window_service.dart';
 
 import '../helpers/fake_engine.dart';
@@ -223,6 +225,168 @@ void main() {
       });
     });
 
+    group('F8 设置初始化 ∥ attachVideo 并行化 (join-before-coordinator)', () {
+      test('事件序 — 设置初始化启动先于 attachVideo 完成 (重叠), coordinator 晚于二者完成', () async {
+        final events = <String>[];
+        final attachGate = Completer<void>();
+        final settingsGate = Completer<void>();
+        final windowService = makeTestWindowService();
+        final services = PlayerServices(
+          windowService: windowService,
+          testingDependencies: PlayerServicesDependencies(
+            engineFactory: FakeEngine.new,
+            reporter: _reporter(),
+            attachVideoStep: () async {
+              events.add('attach-start');
+              await attachGate.future;
+              events.add('attach-done');
+            },
+            settingsFactory: (engine, videoProcessing) => _FakeSettingsService(
+              engine: engine,
+              videoProcessing: videoProcessing,
+              events: events,
+              initGate: settingsGate,
+              // 模拟持久值非默认 — join 后 coordinator 读到的须是持久值.
+              persistedResumeEnabled: false,
+            ),
+          ),
+        );
+
+        final initFuture = services.init();
+        // 泵至两段启动事件就位 (fake 双方同步启动段, 数轮微任务即落地).
+        for (var i = 0; i < 10 && events.length < 2; i++) {
+          await pumpEventQueue();
+        }
+        expect(events, <String>[
+          'settings-init-start',
+          'attach-start',
+        ], reason: '设置初始化构造后立即启动 (不在此 await), 先于 attach 步在途');
+
+        // attach 先完成 — settings 初始化仍在途 → 并行重叠发生.
+        attachGate.complete();
+        await pumpEventQueue();
+        expect(
+          events,
+          containsAllInOrder(<String>['settings-init-start', 'attach-done']),
+          reason: 'settings 启动时点早于 attachVideo 完成时点 (重叠发生)',
+        );
+        expect(services.isReady, isFalse);
+        expect(
+          windowService.closingListeners,
+          isEmpty,
+          reason: 'join 未完成 → coordinator 未构造 (closing-listener 未注册)',
+        );
+
+        // settings 后完成 → join → controller/coordinator 构造 → 就绪.
+        settingsGate.complete();
+        await initFuture;
+        expect(
+          events,
+          containsAllInOrder(<String>['attach-done', 'settings-init-done']),
+          reason: '保序: join 于 attachVideo 完成之后',
+        );
+        expect(
+          windowService.closingListeners,
+          hasLength(1),
+          reason: 'coordinator 构造晚于 attachVideo 完成与设置初始化完成 (注册观察位)',
+        );
+        expect(services.isReady, isTrue);
+        expect(
+          services.settings.resumeEnabled.value,
+          isFalse,
+          reason: 'resumeEnabled 时序契约: coordinator 构造前设置初始化已完成 (持久值非默认)',
+        );
+
+        services.dispose();
+        windowService.dispose();
+      });
+
+      test('设置初始化失败 — 仍走统一回滚路径 rethrow, 行为与串行版一致', () async {
+        final windowService = makeTestWindowService();
+        final engine = FakeEngine();
+        final services = PlayerServices(
+          windowService: windowService,
+          testingDependencies: PlayerServicesDependencies(
+            engineFactory: () => engine,
+            reporter: _reporter(),
+            settingsFactory: (engine, videoProcessing) => _FakeSettingsService(
+              engine: engine,
+              videoProcessing: videoProcessing,
+              failure: StateError('settings boom'),
+            ),
+          ),
+        );
+
+        await expectLater(services.init(), throwsA(isA<StateError>()));
+        await expectLater(services.whenReady, throwsA(isA<StateError>()));
+        expect(services.isReady, isFalse);
+        expect(windowService.closingListeners, isEmpty, reason: '失败路径零注册');
+        // 统一回滚实证 — 引擎已随回滚销毁 (对已释放 notifier 置值即抛).
+        expect(
+          () => engine.textureId.value = 1,
+          throwsA(anything),
+          reason: 'init 失败后引擎随统一回滚路径释放',
+        );
+
+        windowService.dispose();
+      });
+
+      test('双失败注入 — attach 失败上抛后在途设置初始化滞后失败零 unhandled async error', () async {
+        // W2 容纳面: catch 路径 rethrow 前对在途设置初始化挂日志型容纳 —
+        // 无容纳时下方 completeError 无监听者 → unhandled async error →
+        // test 框架判红; 本用例全绿即为「零 unhandled」断言.
+        final events = <String>[];
+        final settingsGate = Completer<void>();
+        final windowService = makeTestWindowService();
+        final services = PlayerServices(
+          windowService: windowService,
+          testingDependencies: PlayerServicesDependencies(
+            engineFactory: FakeEngine.new,
+            reporter: _reporter(),
+            attachVideoStep: () async => throw StateError('attach boom'),
+            settingsFactory: (engine, videoProcessing) => _FakeSettingsService(
+              engine: engine,
+              videoProcessing: videoProcessing,
+              events: events,
+              initGate: settingsGate,
+            ),
+          ),
+        );
+
+        await expectLater(services.init(), throwsA(isA<StateError>()));
+        expect(events, <String>['settings-init-start'], reason: '设置初始化已启动且仍在途');
+        expect(services.isReady, isFalse);
+
+        // 释放在途设置初始化 → 滞后失败 — 容纳链消化, 零 unhandled.
+        settingsGate.completeError(StateError('settings boom'));
+        await pumpEventQueue();
+        await pumpEventQueue();
+        expect(windowService.closingListeners, isEmpty, reason: '失败路径零注册');
+        windowService.dispose();
+      });
+
+      test('attachVideo 失败 — 失败照常上抛, join 语义不吞设置初始化成功结果', () async {
+        final windowService = makeTestWindowService();
+        final services = PlayerServices(
+          windowService: windowService,
+          testingDependencies: PlayerServicesDependencies(
+            engineFactory: FakeEngine.new,
+            reporter: _reporter(),
+            attachVideoStep: () async => throw StateError('attach boom'),
+            settingsFactory: (engine, videoProcessing) => _FakeSettingsService(
+              engine: engine,
+              videoProcessing: videoProcessing,
+            ),
+          ),
+        );
+
+        await expectLater(services.init(), throwsA(isA<StateError>()));
+        expect(services.isReady, isFalse);
+        expect(windowService.closingListeners, isEmpty);
+        windowService.dispose();
+      });
+    });
+
     group('closing listener wiring (v0.0.6.2)', () {
       test('init 注册 flushForExit 到关窗链; 触发即落盘不抛', () async {
         final windowService = makeTestWindowService();
@@ -280,4 +444,42 @@ ErrorReporterImpl _reporter() {
     eventIdGenerator: () => 'service-${++sequence}',
     currentMediaPath: () => null,
   );
+}
+
+/// F8 测试台 — fake 设置服务 (真实服务子类, 仅覆写 initialize).
+///
+/// 覆写 initialize 带事件记录 + 可控延迟/失败钩子; store 给默认构造
+/// (覆写后 store.load 永不触达, 不读 shared_preferences)。
+class _FakeSettingsService extends AppSettingsService {
+  _FakeSettingsService({
+    required super.engine,
+    required super.videoProcessing,
+    this.events,
+    this.initGate,
+    this.failure,
+    this.persistedResumeEnabled = true,
+  }) : super(store: AppSettingsStore());
+
+  /// 共享事件日志 — 与 fake attachVideo 步共记一条时序 (containsAllInOrder 断言).
+  final List<String>? events;
+
+  /// initialize 可控延迟钩子 — 非 null 时等待 gate 完成再续跑 (构造并行窗口).
+  final Completer<void>? initGate;
+
+  /// 非 null 时 initialize 以该错误失败 (gate 释放后 / 无 gate 即刻).
+  final Object? failure;
+
+  /// 模拟持久值 — false 以证明 join 后 coordinator 读到持久值 (时序契约).
+  final bool persistedResumeEnabled;
+
+  @override
+  Future<void> initialize() async {
+    events?.add('settings-init-start');
+    final gate = initGate;
+    if (gate != null) await gate.future;
+    final failure = this.failure;
+    if (failure != null) throw failure;
+    resumeEnabled.value = persistedResumeEnabled;
+    events?.add('settings-init-done');
+  }
 }
