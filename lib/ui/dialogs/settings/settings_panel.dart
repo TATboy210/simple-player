@@ -7,6 +7,7 @@ import '../../../kernel/services/app_settings_service.dart';
 import '../../../kernel/services/video_processing_service.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../shared/control_bar_decoration.dart';
+import '../../shared/edge_glow.dart';
 import '../../shared/glass_blur_layer.dart';
 import '../../shared/glass_container.dart' show GlassButton;
 import '../../shared/loop_marquee_text.dart';
@@ -86,9 +87,6 @@ class SettingsPanel extends StatefulWidget {
   /// 松手恢复. null = 无挂起源 (恒不挂起).
   final ValueListenable<bool>? scrubbing;
 
-  /// 窗口 resize 信号 (可选) — true 时玻璃模糊挂起, 结束恢复. null = 不挂起.
-  final ValueListenable<bool>? resizing;
-
   const SettingsPanel({
     super.key,
     required this.visible,
@@ -97,7 +95,6 @@ class SettingsPanel extends StatefulWidget {
     this.session,
     this.onPromote,
     this.scrubbing,
-    this.resizing,
   });
 
   @override
@@ -388,18 +385,35 @@ class _SettingsPanelState extends State<SettingsPanel>
         borderRadius: BorderRadius.circular(Tokens.controlBarRadius),
         opacity: _motion.fade,
         suspend: widget.scrubbing,
-        resizing: widget.resizing,
-        child: Material(
-          // 透明 Material 祖先 — InkWell hover 色阶与 About 链接依赖它.
-          color: Colors.transparent,
-          child: FocusScope(
-            node: _taskScope,
-            child: Focus(
-              focusNode: _focusNode,
-              // Tab 遍历不进面板（requestFocus 不受影响）.
-              skipTraversal: true,
-              onKeyEvent: _handleKeyEvent,
-              child: _buildContent(context),
+        // resizing 门控退役（2026-12-01 用户三轮裁决：面板 resize 期 live blur
+        // 同控制栏——视觉稳定优先于性能微优化；scrub 冻结保留）。
+        child: EdgeGlow(
+          borderRadius: BorderRadius.circular(Tokens.controlBarRadius),
+          child: Material(
+            // 透明 Material 祖先 — InkWell hover 色阶与 About 链接依赖它.
+            color: Colors.transparent,
+            child: FocusScope(
+              node: _taskScope,
+              child: Focus(
+                focusNode: _focusNode,
+                // Tab 遍历不进面板（requestFocus 不受影响）.
+                skipTraversal: true,
+                onKeyEvent: _handleKeyEvent,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // 控制栏同款 chrome：顶部渐变光线（单源组件）。
+                    const Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: Tokens.controlBarGradientHeight,
+                      child: ControlBarTopGradientLight(),
+                    ),
+                    _buildContent(context),
+                  ],
+                ),
+              ),
             ),
           ),
         ),

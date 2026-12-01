@@ -87,3 +87,29 @@ class ControlBarDecoration {
     ],
   );
 }
+
+/// 顶部渐变光线 — CSS `.player-controls::before` 的单一事实源组件。
+///
+/// 2026-12-01 用户裁决 c)「要加控制栏同款边缘光细节」：面板 chrome（playlist/
+/// settings）与控制栏共用本组件——token 全经 [Tokens] 引用，零字面量
+/// （Design Directive 硬规则 1/2）。宿主以 `Positioned(top:0,left:0,right:0,
+/// height: Tokens.controlBarGradientHeight)` 挂在自身内容 Stack 顶缘。
+class ControlBarTopGradientLight extends StatelessWidget {
+  const ControlBarTopGradientLight({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            Tokens.glowTransparent,
+            Tokens.glowAccent,
+            Tokens.glowTransparent,
+          ],
+        ),
+      ),
+      child: SizedBox.expand(),
+    );
+  }
+}

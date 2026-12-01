@@ -97,7 +97,6 @@ class ControlsSettingsHost extends StatelessWidget {
       session: session,
       services: services,
       scrubbing: scrubbing,
-      resizing: resizing,
       onClose: onClose,
       onPromote: onPromote,
     );

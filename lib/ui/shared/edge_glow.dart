@@ -4,7 +4,8 @@ import '../theme/tokens.dart';
 
 /// 边缘微光容器 — 渐变描边 + 5 层 box-shadow 发光.
 ///
-/// 设计语言中的微光效果；生产仅控制栏使用。历史上的 pulse/omni 变体、
+/// 设计语言中的微光效果；2026-12-01 用户裁决 c) 起面板 chrome（playlist/
+/// settings）与控制栏共用本单源组件。历史上的 pulse/omni 变体、
 /// resize 降级与强度参数均无调用方，已移除（pulse 携带永不停止的
 /// AnimationController.repeat() 每帧动画，留着是误用陷阱）。
 class EdgeGlow extends StatelessWidget {

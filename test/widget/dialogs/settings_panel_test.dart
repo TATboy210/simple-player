@@ -3,6 +3,9 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:simple_player_flutter/ui/shared/control_bar_decoration.dart';
+import 'package:simple_player_flutter/ui/shared/edge_glow.dart';
+import 'package:simple_player_flutter/ui/shared/glass_blur_layer.dart';
 import 'package:simple_player_flutter/ui/shared/plain_slider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
@@ -869,6 +872,43 @@ void main() {
       await tester.pumpAndSettle();
       expect(settings.audioDelayMs, 0, reason: '↓ 回绕后 ← 在行 0 反向步进');
       expect(settings.subtitleDelayMs, 50, reason: '字幕延迟不受行 0 步进影响');
+    });
+
+    testWidgets('D-02 chrome 接入：EdgeGlow + 顶部渐变光线 + resize 门控退役', (
+      tester,
+    ) async {
+      final scrubbing = ValueNotifier<bool>(false);
+      addTearDown(scrubbing.dispose);
+      await openDialog(tester, scrubbing: scrubbing);
+
+      // 用户裁决 c)：控制栏同款边缘光细节——单源组件接入（零复制粘贴）。
+      expect(
+        find.descendant(
+          of: find.byType(SettingsPanel),
+          matching: find.byType(EdgeGlow),
+        ),
+        findsOneWidget,
+        reason: '控制栏同款边缘光 chrome 接入',
+      );
+      expect(
+        find.descendant(
+          of: find.byType(SettingsPanel),
+          matching: find.byType(ControlBarTopGradientLight),
+        ),
+        findsOneWidget,
+        reason: '顶部渐变光线接入（token 单源，零字面量）',
+      );
+
+      // 面板 resize 门控退役（2026-12-01 三轮裁决）：GlassBlurLayer 不再
+      // 接收 resizing——resize 期 live blur 同控制栏；scrub 冻结保留。
+      final glass = tester.widget<GlassBlurLayer>(
+        find.descendant(
+          of: find.byType(SettingsPanel),
+          matching: find.byType(GlassBlurLayer),
+        ),
+      );
+      expect(glass.resizing, isNull, reason: 'resize 门控退役');
+      expect(glass.suspend, same(scrubbing), reason: 'scrub 冻结保留');
     });
   });
 }

@@ -17,7 +17,6 @@ class ControlsPlaylistHost extends StatelessWidget {
     required this.coordinator,
     required this.visible,
     required this.scrubbing,
-    required this.resizing,
     required this.settingsServices,
   });
 
@@ -29,7 +28,6 @@ class ControlsPlaylistHost extends StatelessWidget {
 
   /// seek 拖动挂起玻璃模糊 (v0.0.8.2)。
   final ValueListenable<bool> scrubbing;
-  final ValueListenable<bool>? resizing;
 
   /// 设置服务集合 — 提供断点续播总开关 (v0.0.6)。
   final SettingsServicesBundle? settingsServices;
@@ -59,7 +57,6 @@ class ControlsPlaylistHost extends StatelessWidget {
       lastPlayedPath: c.lastPlayedPath,
       visible: isVisible,
       scrubbing: scrubbing,
-      resizing: resizing,
       onClose: () => visible.value = false,
       onPlayEntry: (index) => unawaited(c.playEntryAt(index)),
       onResumeEntry: (index) => unawaited(c.resumeEntryAt(index)),
