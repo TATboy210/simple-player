@@ -5,6 +5,8 @@
 /// 数据源直接构造 ValueNotifier — 无需协调器与引擎.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -14,11 +16,13 @@ import 'package:simple_player_flutter/kernel/models/play_mode.dart';
 import 'package:simple_player_flutter/kernel/models/playlist_item.dart';
 import 'package:simple_player_flutter/kernel/models/playlist_sort.dart';
 import 'package:simple_player_flutter/l10n/app_localizations.dart';
+import 'package:simple_player_flutter/ui/shared/glass_backdrop_scope.dart';
 import 'package:simple_player_flutter/ui/shared/glass_confirm_strip.dart';
 import 'package:simple_player_flutter/ui/shared/osd_service.dart';
 import 'package:simple_player_flutter/ui/theme/tokens.dart';
 import 'package:simple_player_flutter/ui/playlist/playlist_panel.dart';
 import 'package:simple_player_flutter/ui/playlist/playlist_tile.dart';
+
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
 
 Widget _wrap(Widget child) => MaterialApp(
@@ -994,6 +998,118 @@ void main() {
       expect(playCount, 0, reason: '关闭面板不得被键盘激活播放条目');
       expect(cycleCount, 0, reason: '关闭面板不得被键盘切换播放模式(持久状态)');
       expect(closeCount, 0, reason: '关闭面板不得被键盘触发关闭回调');
+    });
+  });
+
+  group('D-01 冻结快照 wired（GlassBackdropScope 接入 — 窗口缩放域）', () {
+    testWidgets('resizing gate 冻结生命周期 — 捕获在途保实时, 就绪冻结, 落下回实时释放', (
+      tester,
+    ) async {
+      final entries = ValueNotifier<List<PlaylistItem>>([
+        PlaylistItem(path: 'a.mp4'),
+        PlaylistItem(path: 'b.mp4'),
+      ]);
+      final currentIndex = ValueNotifier<int>(0);
+      final lastPlayedPath = ValueNotifier<String?>(null);
+      final playMode = ValueNotifier<PlayMode>(PlayMode.loopAll);
+      addTearDown(() {
+        entries.dispose();
+        currentIndex.dispose();
+        lastPlayedPath.dispose();
+        playMode.dispose();
+      });
+
+      final boundaryKey = GlobalKey();
+      final completer = Completer<FrozenBackdropSnapshot?>();
+      var disposeCalls = 0;
+      final controller = GlassBackdropScopeController(
+        boundaryKey: boundaryKey,
+        captureFnForTesting: (_, _) => completer.future,
+        boundaryResolverForTesting: () => const GlassBackdropBoundaryInfo(
+          logicalSize: Size(800, 600),
+          pixelRatio: 1.0,
+        ),
+      );
+      addTearDown(controller.dispose);
+      final resizing = ValueNotifier<bool>(false);
+      addTearDown(resizing.dispose);
+
+      await tester.pumpWidget(
+        _wrap(
+          GlassBackdropScope(
+            controller: controller,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                RepaintBoundary(
+                  key: boundaryKey,
+                  child: const ColoredBox(color: Color(0xFF102030)),
+                ),
+                PlaylistPanel(
+                  entries: entries,
+                  currentIndex: currentIndex,
+                  lastPlayedPath: lastPlayedPath,
+                  visible: true,
+                  onClose: () {},
+                  onPlayEntry: (_) {},
+                  onResumeEntry: (_) {},
+                  onRemoveEntry: (_) {},
+                  playMode: playMode,
+                  onCyclePlayMode: () {},
+                  sortKey: PlaylistSortKey.addedOrder,
+                  sortAscending: true,
+                  onSortSelected: (_) {},
+                  resizing: resizing,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final finder = find.descendant(
+        of: find.byType(PlaylistPanel),
+        matching: find.byType(BackdropFilter),
+      );
+      expect(find.byType(BackdropFilter), findsOneWidget, reason: '数量恒定契约');
+      expect(tester.widget<BackdropFilter>(finder).enabled, isTrue);
+
+      // gate-rise: 捕获在途保持实时毛玻璃（无透明窗）.
+      resizing.value = true;
+      await tester.pump();
+      expect(
+        tester.widget<BackdropFilter>(finder).enabled,
+        isTrue,
+        reason: '捕获在途保持实时毛玻璃（缩放起手无透明闪烁）',
+      );
+      expect(find.byType(FrozenBackdropView), findsNothing);
+
+      // 捕获就绪 → 冻结态：enabled=false + 冻结底图在场.
+      completer.complete(
+        FrozenBackdropSnapshot.forTesting(
+          width: 800,
+          height: 600,
+          pixelRatio: 1.0,
+          sourceLogicalSize: const Size(800, 600),
+          onDispose: () => disposeCalls++,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(
+        tester.widget<BackdropFilter>(finder).enabled,
+        isFalse,
+        reason: '冻结期停用实时背景采样（零 blur 重算）',
+      );
+      expect(find.byType(FrozenBackdropView), findsOneWidget);
+
+      // gate-fall: 立即回实时 + post-frame 释放冻结底图.
+      resizing.value = false;
+      await tester.pump();
+      expect(tester.widget<BackdropFilter>(finder).enabled, isTrue);
+      expect(find.byType(FrozenBackdropView), findsNothing);
+      expect(disposeCalls, 1, reason: '引用计数归零即释放（先回实时后释放）');
     });
   });
 }

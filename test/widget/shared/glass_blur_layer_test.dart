@@ -366,7 +366,7 @@ void main() {
       expect(disposeCalls, 1);
     });
 
-    testWidgets('用例③ 捕获失败诚实透明降级且无异常外溢', (tester) async {
+    testWidgets('用例③ 捕获失败保持实时毛玻璃（透明降级退役）且无异常外溢', (tester) async {
       final boundaryKey = GlobalKey();
       final controller = makeScopedController(
         boundaryKey,
@@ -390,7 +390,9 @@ void main() {
       await tester.pump();
 
       expect(tester.takeException(), isNull);
-      expect(backdrop(tester).enabled, isFalse, reason: '失败回退透明降级');
+      // 2026-12-01 用户目检指令：交互期透明降级退役——失败回退实时模糊（真实
+      // 玻璃，面板向控制栏设计看齐），诚实性由结构化诊断承载而非视觉面透明化。
+      expect(backdrop(tester).enabled, isTrue, reason: '失败期保持实时毛玻璃');
       expect(find.byType(FrozenBackdropView), findsNothing);
 
       suspend.value = false;
