@@ -18,13 +18,21 @@ import '../theme/tokens.dart';
 /// - settings_overlay_shell.dart / tab_strip.dart：面板 chrome 三段以
 ///   `borderRadius` 参数传 corner-only 圆角（Pitfall 1 段间阴影接缝缓解）。
 ///
-/// tween 保留在 control_bar.dart 本地（D-03），本类只提供静态装饰工厂。
+/// tween 经 [playingIdleTween] 单源提供（2026-12-01 D-02 视觉规格统一：
+/// 控制栏与面板 chrome 共用同一状态机插值，Phase 31「tween 本地」口径退役）。
 class ControlBarDecoration {
   /// 私有构造 — 纯静态工厂类，禁止实例化。
   ControlBarDecoration._();
 
   /// 默认圆角 — 控制栏无参调用使用（D-04: `Tokens.controlBarRadius`）。
   static final _defaultRadius = BorderRadius.circular(Tokens.controlBarRadius);
+
+  /// playing↔idle 装饰插值 — 单一事实源 tween（控制栏与面板 chrome 共用）。
+  /// DecorationTween 按 index lerp shadow 列表，数量不齐会插值断裂（Pitfall 4）。
+  static final DecorationTween playingIdleTween = DecorationTween(
+    begin: idle(),
+    end: playing(),
+  );
 
   /// playing 装饰 — 4-shadow（源: `ControlBar._decorationPlaying`，control_bar.dart L21-49）。
   ///

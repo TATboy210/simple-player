@@ -91,6 +91,11 @@ class PlaylistPanel extends StatefulWidget {
   /// 松手恢复. null = 无挂起源 (恒不挂起).
   final ValueListenable<bool>? scrubbing;
 
+  /// 装饰状态机动画（D-02 视觉规格统一）— playing↔idle tween 插值源，与控制栏
+  /// 共享同一 [ControlBarDecoration.playingIdleTween]；null = 恒 playing 装饰
+  /// （与控制栏 decoration 缺省路径同构）。
+  final Animation<double>? decoration;
+
   const PlaylistPanel({
     super.key,
     required this.entries,
@@ -109,6 +114,7 @@ class PlaylistPanel extends StatefulWidget {
     required this.onSortSelected,
     this.resumeEnabled,
     this.scrubbing,
+    this.decoration,
   });
 
   @override
@@ -252,41 +258,51 @@ class _PlaylistPanelState extends State<PlaylistPanel>
   /// 的是淡出尾段）。enabled 翻转只换 BackdropFilter.enabled 布尔，
   /// 渲染结构恒定 — 开关动画丝滑的根源不变。
   Widget _buildShell(BuildContext context) {
-    return Container(
-      decoration: _panelDecoration,
-      child: GlassBlurLayer(
+    // D-02 视觉规格统一（2026-12-01 第四轮 widget-tree 审计）：组合顺序与
+    // 控制栏逐层同构——GlassBlurLayer 最外层（ClipRRect 裁剪语义一致），tint
+    // Container 置于模糊层之内（叠加在模糊结果之上而非被自身滤镜二次采样——
+    // 颜色深浅/模糊质感差异主源），EdgeGlow/Material 层序同控制栏。
+    return GlassBlurLayer(
+      borderRadius: BorderRadius.circular(Tokens.controlBarRadius),
+      opacity: _fade,
+      suspend: widget.scrubbing,
+      // resizing 门控退役（2026-12-01 用户三轮裁决：面板 resize 期 live blur
+      // 同控制栏——视觉稳定优先于性能微优化；scrub 冻结保留）。
+      child: EdgeGlow(
         borderRadius: BorderRadius.circular(Tokens.controlBarRadius),
-        opacity: _fade,
-        suspend: widget.scrubbing,
-        // resizing 门控退役（2026-12-01 用户三轮裁决：面板 resize 期 live blur
-        // 同控制栏——视觉稳定优先于性能微优化；scrub 冻结保留）。
-        child: EdgeGlow(
-          borderRadius: BorderRadius.circular(Tokens.controlBarRadius),
-          child: Stack(
-            fit: StackFit.expand,
-            clipBehavior: Clip.hardEdge,
-            children: [
-              // 控制栏同款 chrome：顶部渐变光线（单源组件，token 零字面量）。
-              const Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                height: Tokens.controlBarGradientHeight,
-                child: ControlBarTopGradientLight(),
-              ),
-              ExcludeFocus(
-                excluding: _confirm.pending != null,
-                child: _buildContent(context),
-              ),
-              if (_confirm.pending case final pending?)
-                PlaylistConfirmationOverlay(
-                  pending: pending,
-                  cancelFocus: _confirm.cancelFocus,
-                  confirmFocus: _confirm.confirmFocus,
-                  onFinish: _confirm.finish,
-                  onKeyEvent: _confirm.tabTrap,
+        child: Material(
+          color: Colors.transparent,
+          child: Container(
+            decoration: switch (widget.decoration) {
+              final d? => ControlBarDecoration.playingIdleTween.evaluate(d),
+              null => _panelDecoration,
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              clipBehavior: Clip.hardEdge,
+              children: [
+                // 控制栏同款 chrome：顶部渐变光线（单源组件，token 零字面量）。
+                const Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: Tokens.controlBarGradientHeight,
+                  child: ControlBarTopGradientLight(),
                 ),
-            ],
+                ExcludeFocus(
+                  excluding: _confirm.pending != null,
+                  child: _buildContent(context),
+                ),
+                if (_confirm.pending case final pending?)
+                  PlaylistConfirmationOverlay(
+                    pending: pending,
+                    cancelFocus: _confirm.cancelFocus,
+                    confirmFocus: _confirm.confirmFocus,
+                    onFinish: _confirm.finish,
+                    onKeyEvent: _confirm.tabTrap,
+                  ),
+              ],
+            ),
           ),
         ),
       ),

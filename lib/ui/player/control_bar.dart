@@ -14,20 +14,9 @@ class ControlBar extends StatelessWidget {
   static final _borderRadius = BorderRadius.circular(Tokens.controlBarRadius);
 
   /// 播放状态装饰 — 深色毛玻璃 + 蓝色微光边框（Phase 31 D-01: 提取至共享
-  /// [ControlBarDecoration]，本类 static final 缓存 no-arg 实例保持热路径零重建）
+  /// [ControlBarDecoration]；2026-12-01 D-02 视觉规格统一：tween 收归共享
+  /// [ControlBarDecoration.playingIdleTween] 单源，面板 chrome 同构接入）
   static final _decorationPlaying = ControlBarDecoration.playing();
-
-  /// 空状态装饰 — 2% 淡蓝描边（idle，比 playing 淡）+ 4 个 BoxShadow
-  /// （Phase 31 D-03: idle 随 playing 一并提取至共享，保持 shared/local 不混用）
-  static final _decorationIdle = ControlBarDecoration.idle();
-
-  /// DecorationTween — playing/idle 状态插值（Phase 31 D-03: tween 保留本地，
-  /// 仅 begin/end 源装饰改为共享工厂；DecorationTween 按 index lerp shadow 列表，
-  /// idle 的 4-shadow padding 由 ControlBarDecoration.idle 保证）
-  static final _decorationTween = DecorationTween(
-    begin: _decorationIdle,
-    end: _decorationPlaying,
-  );
 
   /// 控制栏数据视图模型 — 路径B Commit1:从 engine 解耦的数据源 + 回调。
   final ControlBarViewModel vm;
@@ -95,7 +84,7 @@ class ControlBar extends StatelessWidget {
     // decoration 非空时用 DecorationTween 插值，否则直接使用 playing 装饰
     // switch 表达式消除字段 `!`
     final effectiveDecoration = switch (decoration) {
-      final d? => _decorationTween.evaluate(d),
+      final d? => ControlBarDecoration.playingIdleTween.evaluate(d),
       null => _decorationPlaying,
     };
 

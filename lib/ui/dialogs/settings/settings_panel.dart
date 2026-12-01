@@ -87,6 +87,10 @@ class SettingsPanel extends StatefulWidget {
   /// 松手恢复. null = 无挂起源 (恒不挂起).
   final ValueListenable<bool>? scrubbing;
 
+  /// 装饰状态机动画（D-02 视觉规格统一）— playing↔idle tween 插值源，与控制栏
+  /// 共享同一 [ControlBarDecoration.playingIdleTween]；null = 恒 playing 装饰。
+  final Animation<double>? decoration;
+
   const SettingsPanel({
     super.key,
     required this.visible,
@@ -95,6 +99,7 @@ class SettingsPanel extends StatefulWidget {
     this.session,
     this.onPromote,
     this.scrubbing,
+    this.decoration,
   });
 
   @override
@@ -379,19 +384,25 @@ class _SettingsPanelState extends State<SettingsPanel>
   /// GPU 背景采样），内容子树仍走常量 child，动画帧只换 enabled 布尔
   /// （零重建契约保持）。
   Widget _buildShell(BuildContext context) {
-    return Container(
-      decoration: _panelDecoration,
-      child: GlassBlurLayer(
+    // D-02 视觉规格统一（2026-12-01 第四轮 widget-tree 审计）：组合顺序与
+    // 控制栏逐层同构——tint Container 置于模糊层之内（叠加在模糊结果之上
+    // 而非被自身滤镜二次采样——颜色深浅/模糊质感差异主源）。
+    return GlassBlurLayer(
+      borderRadius: BorderRadius.circular(Tokens.controlBarRadius),
+      opacity: _motion.fade,
+      suspend: widget.scrubbing,
+      // resizing 门控退役（2026-12-01 用户三轮裁决：面板 resize 期 live blur
+      // 同控制栏——视觉稳定优先于性能微优化；scrub 冻结保留）。
+      child: EdgeGlow(
         borderRadius: BorderRadius.circular(Tokens.controlBarRadius),
-        opacity: _motion.fade,
-        suspend: widget.scrubbing,
-        // resizing 门控退役（2026-12-01 用户三轮裁决：面板 resize 期 live blur
-        // 同控制栏——视觉稳定优先于性能微优化；scrub 冻结保留）。
-        child: EdgeGlow(
-          borderRadius: BorderRadius.circular(Tokens.controlBarRadius),
-          child: Material(
-            // 透明 Material 祖先 — InkWell hover 色阶与 About 链接依赖它.
-            color: Colors.transparent,
+        child: Material(
+          // 透明 Material 祖先 — InkWell hover 色阶与 About 链接依赖它.
+          color: Colors.transparent,
+          child: Container(
+            decoration: switch (widget.decoration) {
+              final d? => ControlBarDecoration.playingIdleTween.evaluate(d),
+              null => _panelDecoration,
+            },
             child: FocusScope(
               node: _taskScope,
               child: Focus(
