@@ -26,6 +26,7 @@ import 'player_screen_actions.dart';
 import 'player_keyboard_actions.dart';
 import 'panel_workspace_controller.dart';
 import 'workspace_menu_session.dart';
+import '../shared/glass_backdrop_scope.dart';
 import '../shared/secondary_surface_visibility.dart';
 import '../dialogs/settings/settings_panel_session.dart';
 
@@ -143,6 +144,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   final PanelWorkspaceController _workspace = PanelWorkspaceController();
   final SettingsPanelSession _settingsSession = SettingsPanelSession();
   final WorkspaceMenuSession _menus = WorkspaceMenuSession();
+
+  /// D-01 冻结毛玻璃底图捕获控制器 — 仅绑定视频源 RepaintBoundary（不含控制层），
+  /// 经 GlassBackdropScope 向下透传给控制栏/播放列表/设置面板。
+  final GlassBackdropScopeController _backdropController =
+      GlassBackdropScopeController(
+        boundaryKey: GlobalKey(debugLabel: 'player-video-backdrop'),
+      );
 
   /// 缓存标题栏 widget，避免窗口模式或 resize 导致父级 build 时重新创建标题栏子树。
   ///
@@ -329,6 +337,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _textureProbe?.dispose();
     _resizeMetrics?.dispose();
     _exitFuse?.dispose();
+    _backdropController.dispose();
     _playlistVisible.dispose();
     _workspace.dispose();
     _settingsSession.dispose();
@@ -466,9 +475,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
       final testVideo = widget.testVideoControls;
       if (testVideo == null) return surface;
       // 测试模式叠加真实 controls widget，端口由纯 Dart fake 提供。
-      return Stack(
-        fit: StackFit.expand,
-        children: [surface, _controlsFor(testVideo)],
+      return GlassBackdropScope(
+        controller: _backdropController,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            RepaintBoundary(
+              key: _backdropController.boundaryKey,
+              child: surface,
+            ),
+            _controlsFor(testVideo),
+          ],
+        ),
       );
     }
 
@@ -481,26 +499,32 @@ class _PlayerScreenState extends State<PlayerScreen> {
       surfaceHeight: () => _surfaceHeight,
     );
     final controls = _controlsFor(port);
-    return LayoutBuilder(
-      builder: (_, constraints) {
-        // 只记录, 不 setState — 端口在字幕避让同步时按需读取.
-        _surfaceHeight = constraints.maxHeight;
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            ColoredBox(
-              color: Tokens.bgVideo,
-              child: MpvVideo(
-                controller: video,
-                resizeDebounce: const Duration(
-                  milliseconds: Tokens.videoResizeDebounceMs,
+    return GlassBackdropScope(
+      controller: _backdropController,
+      child: LayoutBuilder(
+        builder: (_, constraints) {
+          // 只记录, 不 setState — 端口在字幕避让同步时按需读取.
+          _surfaceHeight = constraints.maxHeight;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              RepaintBoundary(
+                key: _backdropController.boundaryKey,
+                child: ColoredBox(
+                  color: Tokens.bgVideo,
+                  child: MpvVideo(
+                    controller: video,
+                    resizeDebounce: const Duration(
+                      milliseconds: Tokens.videoResizeDebounceMs,
+                    ),
+                  ),
                 ),
               ),
-            ),
-            controls,
-          ],
-        );
-      },
+              controls,
+            ],
+          );
+        },
+      ),
     );
   }
 
