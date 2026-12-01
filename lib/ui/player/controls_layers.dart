@@ -65,31 +65,44 @@ class ControlsLayers extends StatelessWidget {
             onEmptyAreaTap: tap.handleEmptyAreaTap,
           ),
         ),
-        ControlsPanelsLayer(
-          playlistCoordinator: c.playlistCoordinator,
-          playlistVisible: c.playlistVisible,
-          workspace: c.workspace,
-          legacySettingsVisible: c.settingsVisible,
-          focusRegistry: workspaceFocus,
-          settingsSession: c.settingsSession,
-          settingsServices: c.settingsServices,
-          scrubbing: scrubbing,
-          resizing: c.resizing,
-          decoration: decoration,
-        ),
-        ControlsBarLayer(
-          controlsState: controlsState,
-          actions: c.actions,
-          isFullscreen: isFullscreen,
-          isIdle: isIdle,
-          titleListenable: c.currentFileName,
-          autoHide: autoHide,
-          decoration: decoration,
-          scrubbing: scrubbing,
-          resizing: c.resizing,
-          workspace: c.workspace,
-          workspaceFocus: workspaceFocus,
-          onToggleFullscreen: onToggleFullscreen,
+        // O2 normal 组（σ11.5，隐式 BackdropKey）：仅包控制层三玻璃面
+        // （PlaylistPanel / SettingsPanel / ControlBar），三面按几何构造两两不相交
+        // （gap = spMd；详见 09-GLASS-EVIDENCE §O2 审计）。刻意不包上方的
+        // ControlsEmptyGestureLayer：空置态可同时打开 SettingsPanel，中列会覆盖
+        // EmptyState 居中按钮，排除后二者不共享 key（零同 key 重叠）。
+        Positioned.fill(
+          child: BackdropGroup(
+            child: Stack(
+              children: [
+                ControlsPanelsLayer(
+                  playlistCoordinator: c.playlistCoordinator,
+                  playlistVisible: c.playlistVisible,
+                  workspace: c.workspace,
+                  legacySettingsVisible: c.settingsVisible,
+                  focusRegistry: workspaceFocus,
+                  settingsSession: c.settingsSession,
+                  settingsServices: c.settingsServices,
+                  scrubbing: scrubbing,
+                  resizing: c.resizing,
+                  decoration: decoration,
+                ),
+                ControlsBarLayer(
+                  controlsState: controlsState,
+                  actions: c.actions,
+                  isFullscreen: isFullscreen,
+                  isIdle: isIdle,
+                  titleListenable: c.currentFileName,
+                  autoHide: autoHide,
+                  decoration: decoration,
+                  scrubbing: scrubbing,
+                  resizing: c.resizing,
+                  workspace: c.workspace,
+                  workspaceFocus: workspaceFocus,
+                  onToggleFullscreen: onToggleFullscreen,
+                ),
+              ],
+            ),
+          ),
         ),
         // 顶层 MouseRegion 监听 auto-hide 可见性 + 面板可见性，保持鼠标交互
         // 与 cursor 语义 (面板开启时用户仍在交互，全屏静置不隐藏鼠标)。
