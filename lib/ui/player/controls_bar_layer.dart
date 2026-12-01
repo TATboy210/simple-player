@@ -29,7 +29,6 @@ class ControlsBarLayer extends StatefulWidget {
     required this.titleListenable,
     required this.autoHide,
     required this.decoration,
-    required this.scrubbing,
     required this.resizing,
     required this.workspace,
     required this.workspaceFocus,
@@ -47,8 +46,6 @@ class ControlsBarLayer extends StatefulWidget {
   /// playing/idle 装饰动画 (共享 AnimationController)。
   final Animation<double> decoration;
 
-  /// seek 拖动挂起信号 — 玻璃模糊短暂停用 (v0.0.8.2)。
-  final ValueNotifier<bool> scrubbing;
   final ValueListenable<bool>? resizing;
   final PanelWorkspaceController? workspace;
   final WorkspaceFocusRegistry? workspaceFocus;
@@ -149,15 +146,13 @@ class _ControlsBarLayerState extends State<ControlsBarLayer> {
     original();
   }
 
-  /// seek 拖动包装 — 置位挂起信号并透传 auto-hide 原语义 (拖动中冻结隐藏
-  /// 计时)。瞬时 tap 的 start/end 同帧配对翻转由 Flutter 合帧消化。
+  /// seek 拖动包装 — 透传 auto-hide 原语义 (拖动中冻结隐藏计时)。
+  /// 玻璃挂起信号已随全场景实时模糊退役（scrub 期玻璃实时跟随 seek 帧）。
   void _handleSeekStart() {
-    widget.scrubbing.value = true;
     widget.autoHide.onSeekStart();
   }
 
   void _handleSeekEnd() {
-    widget.scrubbing.value = false;
     widget.autoHide.onSeekEnd();
   }
 
@@ -173,7 +168,6 @@ class _ControlsBarLayerState extends State<ControlsBarLayer> {
       enableBlur: true,
       decoration: widget.decoration,
       resizing: widget.resizing,
-      scrubbing: widget.scrubbing,
       onToggleFullscreen: widget.onToggleFullscreen,
       onSeekStart: _handleSeekStart,
       onSeekEnd: _handleSeekEnd,

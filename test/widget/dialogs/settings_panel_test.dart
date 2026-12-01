@@ -1,11 +1,9 @@
 // ignore_for_file: no-empty-block
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_player_flutter/ui/shared/control_bar_decoration.dart';
 import 'package:simple_player_flutter/ui/shared/edge_glow.dart';
-import 'package:simple_player_flutter/ui/shared/glass_blur_layer.dart';
 import 'package:simple_player_flutter/ui/shared/plain_slider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
@@ -33,10 +31,7 @@ void main() {
   // 非 route 停靠面板：直接 pump SettingsPanel（生产挂载于控制层 Stack
   // 中列，显隐由宿主 notifier 经 visible 驱动），关闭按钮经 onClose 收口。
   // SizedBox 复现真实槽位几何（生产中三等分 ~273-415 × 槽高）。
-  Widget buildSubject({
-    VoidCallback? onClose,
-    ValueListenable<bool>? scrubbing,
-  }) => MaterialApp(
+  Widget buildSubject({VoidCallback? onClose}) => MaterialApp(
     locale: const Locale('zh'),
     localizationsDelegates: l10nDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
@@ -45,24 +40,14 @@ void main() {
         child: SizedBox(
           width: 400,
           height: 330,
-          child: SettingsPanel(
-            visible: true,
-            onClose: onClose ?? () {},
-            scrubbing: scrubbing,
-          ),
+          child: SettingsPanel(visible: true, onClose: onClose ?? () {}),
         ),
       ),
     ),
   );
 
-  Future<void> openDialog(
-    WidgetTester tester, {
-    VoidCallback? onClose,
-    ValueListenable<bool>? scrubbing,
-  }) async {
-    await tester.pumpWidget(
-      buildSubject(onClose: onClose, scrubbing: scrubbing),
-    );
+  Future<void> openDialog(WidgetTester tester, {VoidCallback? onClose}) async {
+    await tester.pumpWidget(buildSubject(onClose: onClose));
     await tester.pumpAndSettle(); // 内容淡入完成
   }
 
@@ -282,28 +267,20 @@ void main() {
     expect(audioOpacity.opacity, 1.0);
   });
 
-  testWidgets('seek 拖动挂起 — suspend 翻转停用/恢复玻璃 (v0.0.8.2)', (tester) async {
-    final scrubbing = ValueNotifier<bool>(false);
-    addTearDown(scrubbing.dispose);
-    await openDialog(tester, scrubbing: scrubbing);
+  testWidgets('全场景实时模糊 — 玻璃恒启用（D-01 冻结退役，无交互期停用分支）', (tester) async {
+    await openDialog(tester);
 
+    // D-01 终局（2026-12-01 用户裁决）：scrub 挂起门控随冻结基建删除——
+    // 可见面板玻璃恒为实时模糊，除 opacity 淡出尾段外无任何停用路径。
     final finder = find.descendant(
       of: find.byType(SettingsPanel),
       matching: find.byType(BackdropFilter),
     );
-    expect(tester.widget<BackdropFilter>(finder).enabled, isTrue);
-
-    scrubbing.value = true;
-    await tester.pump();
     expect(
       tester.widget<BackdropFilter>(finder).enabled,
-      isFalse,
-      reason: '拖动进度条期间挂起面板玻璃',
+      isTrue,
+      reason: '可见面板玻璃实时启用',
     );
-
-    scrubbing.value = false;
-    await tester.pump();
-    expect(tester.widget<BackdropFilter>(finder).enabled, isTrue);
   });
 
   group('层子树缓存 identity (v0.0.8.2 渲染优化)', () {
@@ -874,12 +851,8 @@ void main() {
       expect(settings.subtitleDelayMs, 50, reason: '字幕延迟不受行 0 步进影响');
     });
 
-    testWidgets('D-02 chrome 接入：EdgeGlow + 顶部渐变光线 + resize 门控退役', (
-      tester,
-    ) async {
-      final scrubbing = ValueNotifier<bool>(false);
-      addTearDown(scrubbing.dispose);
-      await openDialog(tester, scrubbing: scrubbing);
+    testWidgets('D-02 chrome 接入：EdgeGlow + 顶部渐变光线 + 全场景实时模糊', (tester) async {
+      await openDialog(tester);
 
       // 用户裁决 c)：控制栏同款边缘光细节——单源组件接入（零复制粘贴）。
       expect(
@@ -899,16 +872,17 @@ void main() {
         reason: '顶部渐变光线接入（token 单源，零字面量）',
       );
 
-      // 面板 resize 门控退役（2026-12-01 三轮裁决）：GlassBlurLayer 不再
-      // 接收 resizing——resize 期 live blur 同控制栏；scrub 冻结保留。
-      final glass = tester.widget<GlassBlurLayer>(
-        find.descendant(
-          of: find.byType(SettingsPanel),
-          matching: find.byType(GlassBlurLayer),
-        ),
+      // D-01 终局（2026-12-01 用户裁决「需要做成实时反馈样式」）：scrub 冻结
+      // 退役——面板玻璃恒为实时模糊（无 scrub/resizing 门控源）。
+      final finder = find.descendant(
+        of: find.byType(SettingsPanel),
+        matching: find.byType(BackdropFilter),
       );
-      expect(glass.resizing, isNull, reason: 'resize 门控退役');
-      expect(glass.suspend, same(scrubbing), reason: 'scrub 冻结保留');
+      expect(
+        tester.widget<BackdropFilter>(finder).enabled,
+        isTrue,
+        reason: '全场景实时模糊：可见面板玻璃恒启用',
+      );
     });
   });
 }
