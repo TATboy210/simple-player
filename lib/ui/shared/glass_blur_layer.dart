@@ -26,6 +26,11 @@ import 'glass_container.dart';
 ///   element identity 保持），child 外层恒包 [RepaintBoundary] 且作为常量子树透传。
 /// - 与 [GlassContainer] 分工及 bar 视觉恒定契约（438e76a9）不变：控制栏不传
 ///   [resizing]，resize 期维持实时模糊，仅 scrub 挂起时走冻结快照。
+/// - **面板 resize 门控退役（2026-12-01 用户三轮裁决）**：playlist/settings
+///   面板不再传 [resizing]——resize 期 live blur 同控制栏（视觉稳定优先于
+///   性能微优化；冻结底图在播放视频 + 连续几何变化下无法同时满足颜色稳定
+///   与零位移）；[resizing] 参数保留为通用层契约（生产调用面已退役），
+///   冻结快照生产服务域收窄为 scrub（F1 世界锚定在 scrub 域恰好正确）。
 class GlassBlurLayer extends StatefulWidget {
   const GlassBlurLayer({
     super.key,

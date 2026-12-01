@@ -16,7 +16,10 @@ import 'package:simple_player_flutter/kernel/models/play_mode.dart';
 import 'package:simple_player_flutter/kernel/models/playlist_item.dart';
 import 'package:simple_player_flutter/kernel/models/playlist_sort.dart';
 import 'package:simple_player_flutter/l10n/app_localizations.dart';
+import 'package:simple_player_flutter/ui/shared/control_bar_decoration.dart';
+import 'package:simple_player_flutter/ui/shared/edge_glow.dart';
 import 'package:simple_player_flutter/ui/shared/glass_backdrop_scope.dart';
+import 'package:simple_player_flutter/ui/shared/glass_blur_layer.dart';
 import 'package:simple_player_flutter/ui/shared/glass_confirm_strip.dart';
 import 'package:simple_player_flutter/ui/shared/osd_service.dart';
 import 'package:simple_player_flutter/ui/theme/tokens.dart';
@@ -1001,115 +1004,149 @@ void main() {
     });
   });
 
-  group('D-01 冻结快照 wired（GlassBackdropScope 接入 — 窗口缩放域）', () {
-    testWidgets('resizing gate 冻结生命周期 — 捕获在途保实时, 就绪冻结, 落下回实时释放', (
-      tester,
-    ) async {
-      final entries = ValueNotifier<List<PlaylistItem>>([
-        PlaylistItem(path: 'a.mp4'),
-        PlaylistItem(path: 'b.mp4'),
-      ]);
-      final currentIndex = ValueNotifier<int>(0);
-      final lastPlayedPath = ValueNotifier<String?>(null);
-      final playMode = ValueNotifier<PlayMode>(PlayMode.loopAll);
-      addTearDown(() {
-        entries.dispose();
-        currentIndex.dispose();
-        lastPlayedPath.dispose();
-        playMode.dispose();
-      });
+  group(
+    'D-01 冻结快照 wired（GlassBackdropScope 接入 — scrub 域 + D-02 chrome 接入）',
+    () {
+      testWidgets('scrub gate 冻结生命周期 + resize 门控退役 + EdgeGlow chrome 接入', (
+        tester,
+      ) async {
+        final entries = ValueNotifier<List<PlaylistItem>>([
+          PlaylistItem(path: 'a.mp4'),
+          PlaylistItem(path: 'b.mp4'),
+        ]);
+        final currentIndex = ValueNotifier<int>(0);
+        final lastPlayedPath = ValueNotifier<String?>(null);
+        final playMode = ValueNotifier<PlayMode>(PlayMode.loopAll);
+        addTearDown(() {
+          entries.dispose();
+          currentIndex.dispose();
+          lastPlayedPath.dispose();
+          playMode.dispose();
+        });
 
-      final boundaryKey = GlobalKey();
-      final completer = Completer<FrozenBackdropSnapshot?>();
-      var disposeCalls = 0;
-      final controller = GlassBackdropScopeController(
-        boundaryKey: boundaryKey,
-        captureFnForTesting: (_, _) => completer.future,
-        boundaryResolverForTesting: () => const GlassBackdropBoundaryInfo(
-          logicalSize: Size(800, 600),
-          pixelRatio: 1.0,
-        ),
-      );
-      addTearDown(controller.dispose);
-      final resizing = ValueNotifier<bool>(false);
-      addTearDown(resizing.dispose);
+        final boundaryKey = GlobalKey();
+        final completer = Completer<FrozenBackdropSnapshot?>();
+        var disposeCalls = 0;
+        final controller = GlassBackdropScopeController(
+          boundaryKey: boundaryKey,
+          captureFnForTesting: (_, _) => completer.future,
+          boundaryResolverForTesting: () => const GlassBackdropBoundaryInfo(
+            logicalSize: Size(800, 600),
+            pixelRatio: 1.0,
+          ),
+        );
+        addTearDown(controller.dispose);
+        final scrubbing = ValueNotifier<bool>(false);
+        addTearDown(scrubbing.dispose);
 
-      await tester.pumpWidget(
-        _wrap(
-          GlassBackdropScope(
-            controller: controller,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                RepaintBoundary(
-                  key: boundaryKey,
-                  child: const ColoredBox(color: Color(0xFF102030)),
-                ),
-                PlaylistPanel(
-                  entries: entries,
-                  currentIndex: currentIndex,
-                  lastPlayedPath: lastPlayedPath,
-                  visible: true,
-                  onClose: () {},
-                  onPlayEntry: (_) {},
-                  onResumeEntry: (_) {},
-                  onRemoveEntry: (_) {},
-                  playMode: playMode,
-                  onCyclePlayMode: () {},
-                  sortKey: PlaylistSortKey.addedOrder,
-                  sortAscending: true,
-                  onSortSelected: (_) {},
-                  resizing: resizing,
-                ),
-              ],
+        await tester.pumpWidget(
+          _wrap(
+            GlassBackdropScope(
+              controller: controller,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  RepaintBoundary(
+                    key: boundaryKey,
+                    child: const ColoredBox(color: Color(0xFF102030)),
+                  ),
+                  PlaylistPanel(
+                    entries: entries,
+                    currentIndex: currentIndex,
+                    lastPlayedPath: lastPlayedPath,
+                    visible: true,
+                    onClose: () {},
+                    onPlayEntry: (_) {},
+                    onResumeEntry: (_) {},
+                    onRemoveEntry: (_) {},
+                    playMode: playMode,
+                    onCyclePlayMode: () {},
+                    sortKey: PlaylistSortKey.addedOrder,
+                    sortAscending: true,
+                    onSortSelected: (_) {},
+                    scrubbing: scrubbing,
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      final finder = find.descendant(
-        of: find.byType(PlaylistPanel),
-        matching: find.byType(BackdropFilter),
-      );
-      expect(find.byType(BackdropFilter), findsOneWidget, reason: '数量恒定契约');
-      expect(tester.widget<BackdropFilter>(finder).enabled, isTrue);
+        // D-02 视觉规格统一（2026-12-01 三轮裁决）：面板 resize 门控退役 +
+        // 控制栏同款 chrome（EdgeGlow + 顶部渐变光线，单源组件零字面量）。
+        final glassLayer = tester.widget<GlassBlurLayer>(
+          find.descendant(
+            of: find.byType(PlaylistPanel),
+            matching: find.byType(GlassBlurLayer),
+          ),
+        );
+        expect(
+          glassLayer.resizing,
+          isNull,
+          reason: '面板 resize 门控退役：GlassBlurLayer 不再接收 resizing',
+        );
+        expect(glassLayer.suspend, same(scrubbing), reason: 'scrub 冻结保留');
+        expect(
+          find.descendant(
+            of: find.byType(PlaylistPanel),
+            matching: find.byType(EdgeGlow),
+          ),
+          findsOneWidget,
+          reason: '控制栏同款边缘光 chrome 接入（用户裁决 c）',
+        );
+        expect(
+          find.descendant(
+            of: find.byType(PlaylistPanel),
+            matching: find.byType(ControlBarTopGradientLight),
+          ),
+          findsOneWidget,
+          reason: '顶部渐变光线接入（单源组件）',
+        );
 
-      // gate-rise: 捕获在途保持实时毛玻璃（无透明窗）.
-      resizing.value = true;
-      await tester.pump();
-      expect(
-        tester.widget<BackdropFilter>(finder).enabled,
-        isTrue,
-        reason: '捕获在途保持实时毛玻璃（缩放起手无透明闪烁）',
-      );
-      expect(find.byType(FrozenBackdropView), findsNothing);
+        final finder = find.descendant(
+          of: find.byType(PlaylistPanel),
+          matching: find.byType(BackdropFilter),
+        );
+        expect(find.byType(BackdropFilter), findsOneWidget, reason: '数量恒定契约');
+        expect(tester.widget<BackdropFilter>(finder).enabled, isTrue);
 
-      // 捕获就绪 → 冻结态：enabled=false + 冻结底图在场.
-      completer.complete(
-        FrozenBackdropSnapshot.forTesting(
-          width: 800,
-          height: 600,
-          pixelRatio: 1.0,
-          sourceLogicalSize: const Size(800, 600),
-          onDispose: () => disposeCalls++,
-        ),
-      );
-      await tester.pump();
-      await tester.pump();
-      expect(
-        tester.widget<BackdropFilter>(finder).enabled,
-        isFalse,
-        reason: '冻结期停用实时背景采样（零 blur 重算）',
-      );
-      expect(find.byType(FrozenBackdropView), findsOneWidget);
+        // scrub 域冻结生命周期（F1 世界锚定在 scrub 域正确——面板静止）。
+        scrubbing.value = true;
+        await tester.pump();
+        expect(
+          tester.widget<BackdropFilter>(finder).enabled,
+          isTrue,
+          reason: '捕获在途保持实时毛玻璃（scrub 起手无透明闪烁）',
+        );
+        expect(find.byType(FrozenBackdropView), findsNothing);
 
-      // gate-fall: 立即回实时 + 底图转存 replay 单槽（F3，下一轮即刻垫底）.
-      resizing.value = false;
-      await tester.pump();
-      expect(tester.widget<BackdropFilter>(finder).enabled, isTrue);
-      expect(find.byType(FrozenBackdropView), findsNothing);
-      expect(disposeCalls, 0, reason: '归零转存 replay 单槽（F3，不直接释放）');
-    });
-  });
+        // 捕获就绪 → 冻结态：enabled=false + 冻结底图在场.
+        completer.complete(
+          FrozenBackdropSnapshot.forTesting(
+            width: 800,
+            height: 600,
+            pixelRatio: 1.0,
+            sourceLogicalSize: const Size(800, 600),
+            onDispose: () => disposeCalls++,
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(
+          tester.widget<BackdropFilter>(finder).enabled,
+          isFalse,
+          reason: '冻结期停用实时背景采样（scrub 域零 blur 重算）',
+        );
+        expect(find.byType(FrozenBackdropView), findsOneWidget);
+
+        // gate-fall: 立即回实时 + 底图转存 replay 单槽（F3，下一轮即刻垫底）.
+        scrubbing.value = false;
+        await tester.pump();
+        expect(tester.widget<BackdropFilter>(finder).enabled, isTrue);
+        expect(find.byType(FrozenBackdropView), findsNothing);
+        expect(disposeCalls, 0, reason: '归零转存 replay 单槽（F3，不直接释放）');
+      });
+    },
+  );
 }

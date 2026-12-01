@@ -52,7 +52,6 @@ class ControlsPanelsLayer extends StatelessWidget {
               coordinator: coordinator,
               visible: visible,
               scrubbing: scrubbing,
-              resizing: resizing,
               settingsServices: settingsServices,
             ),
           if (workspace != null || legacySettingsVisible != null)

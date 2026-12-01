@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/tokens.dart';
+import '../shared/control_bar_decoration.dart';
 import 'control_bar_actions.dart';
 import 'control_bar_timeline.dart';
 import 'control_bar_title.dart';
@@ -108,23 +109,13 @@ class ControlBarLayout extends StatelessWidget {
     return _BarArrowNavScope(
       child: Stack(
         children: [
-          // CSS .player-controls::before — 顶部渐变光线。
+          // CSS .player-controls::before — 顶部渐变光线（单源组件，面板 chrome 共用）。
           const Positioned(
             top: 0,
             left: 0,
             right: 0,
             height: Tokens.controlBarGradientHeight,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    Tokens.glowTransparent,
-                    Tokens.glowAccent,
-                    Tokens.glowTransparent,
-                  ],
-                ),
-              ),
-            ),
+            child: ControlBarTopGradientLight(),
           ),
           content,
         ],

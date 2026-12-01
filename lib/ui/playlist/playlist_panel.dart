@@ -9,6 +9,7 @@ import '../../kernel/models/playlist_sort.dart';
 import '../../l10n/app_localizations.dart';
 import '../shared/osd_service.dart';
 import '../shared/control_bar_decoration.dart';
+import '../shared/edge_glow.dart';
 import '../shared/glass_blur_layer.dart';
 import '../theme/tokens.dart';
 import 'pending_playlist_confirmation.dart';
@@ -90,9 +91,6 @@ class PlaylistPanel extends StatefulWidget {
   /// 松手恢复. null = 无挂起源 (恒不挂起).
   final ValueListenable<bool>? scrubbing;
 
-  /// 窗口 resize 信号 (可选) — true 时玻璃模糊挂起, 结束恢复. null = 不挂起.
-  final ValueListenable<bool>? resizing;
-
   const PlaylistPanel({
     super.key,
     required this.entries,
@@ -111,7 +109,6 @@ class PlaylistPanel extends StatefulWidget {
     required this.onSortSelected,
     this.resumeEnabled,
     this.scrubbing,
-    this.resizing,
   });
 
   @override
@@ -261,24 +258,36 @@ class _PlaylistPanelState extends State<PlaylistPanel>
         borderRadius: BorderRadius.circular(Tokens.controlBarRadius),
         opacity: _fade,
         suspend: widget.scrubbing,
-        resizing: widget.resizing,
-        child: Stack(
-          fit: StackFit.expand,
-          clipBehavior: Clip.hardEdge,
-          children: [
-            ExcludeFocus(
-              excluding: _confirm.pending != null,
-              child: _buildContent(context),
-            ),
-            if (_confirm.pending case final pending?)
-              PlaylistConfirmationOverlay(
-                pending: pending,
-                cancelFocus: _confirm.cancelFocus,
-                confirmFocus: _confirm.confirmFocus,
-                onFinish: _confirm.finish,
-                onKeyEvent: _confirm.tabTrap,
+        // resizing 门控退役（2026-12-01 用户三轮裁决：面板 resize 期 live blur
+        // 同控制栏——视觉稳定优先于性能微优化；scrub 冻结保留）。
+        child: EdgeGlow(
+          borderRadius: BorderRadius.circular(Tokens.controlBarRadius),
+          child: Stack(
+            fit: StackFit.expand,
+            clipBehavior: Clip.hardEdge,
+            children: [
+              // 控制栏同款 chrome：顶部渐变光线（单源组件，token 零字面量）。
+              const Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: Tokens.controlBarGradientHeight,
+                child: ControlBarTopGradientLight(),
               ),
-          ],
+              ExcludeFocus(
+                excluding: _confirm.pending != null,
+                child: _buildContent(context),
+              ),
+              if (_confirm.pending case final pending?)
+                PlaylistConfirmationOverlay(
+                  pending: pending,
+                  cancelFocus: _confirm.cancelFocus,
+                  confirmFocus: _confirm.confirmFocus,
+                  onFinish: _confirm.finish,
+                  onKeyEvent: _confirm.tabTrap,
+                ),
+            ],
+          ),
         ),
       ),
     );
