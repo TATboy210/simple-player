@@ -97,9 +97,13 @@ void main() {
 
       lease.release();
       expect(lease.state, GlassBackdropLeaseState.released);
-      expect(disposeCalls, 1, reason: '引用计数归零立即释放图像');
-      expect(snapshot.isDisposed, isTrue);
+      // F3：归零转存 replay 单槽（不直接 dispose）；dispose 兜底释放。
+      expect(disposeCalls, 0, reason: '归零转存 replay 单槽，不直接释放');
+      expect(snapshot.isDisposed, isFalse);
+      expect(controller.hasReplayForTesting(GlassTier.normal), isTrue);
       expect(controller.activeRefCountForTesting(GlassTier.normal), 0);
+      controller.dispose();
+      expect(disposeCalls, 1, reason: '控制器 dispose 兜底释放 replay 槽');
     });
 
     test('用例② 并发共享：两方 acquire 共享同一捕获，首方 release 不释放，双方 release 归零释放', () async {
@@ -142,9 +146,10 @@ void main() {
       expect(disposeCalls, 0);
       expect(controller.activeRefCountForTesting(GlassTier.normal), 1);
 
-      // 二方释放：计数 1→0，图像释放
+      // 二方释放：计数 1→0，转存 replay 单槽（不直接释放）
       leaseB.release();
-      expect(disposeCalls, 1);
+      expect(disposeCalls, 0);
+      expect(controller.hasReplayForTesting(GlassTier.normal), isTrue);
       expect(controller.activeRefCountForTesting(GlassTier.normal), 0);
     });
 
@@ -182,7 +187,8 @@ void main() {
       leaseA.release();
       expect(disposeCalls, 0);
       leaseB.release();
-      expect(disposeCalls, 1);
+      expect(disposeCalls, 0, reason: '双方归零转存 replay 单槽');
+      expect(controller.hasReplayForTesting(GlassTier.normal), isTrue);
     });
 
     test(
@@ -341,7 +347,8 @@ void main() {
       expect(identical(leaseB.snapshot, shared), isTrue);
 
       leaseB.release();
-      expect(pairDisposed, 1);
+      expect(pairDisposed, 0, reason: '归零转存 replay 单槽（F3）');
+      expect(pairController.hasReplayForTesting(GlassTier.normal), isTrue);
     });
 
     test('用例⑧ W4 捕获内容 sanity 门：null 图与错尺寸图均拒入冻结态并记诊断', () async {
@@ -473,6 +480,322 @@ void main() {
 
       expect(find.byType(FrozenBackdropView), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('F3 replay 单槽 — gate-rise 即刻垫底与原位换图', () {
+    test('释放后再次 acquire 即 ready（replay 帧垫底）+ 重捕就绪原位换图', () async {
+      var disposeCalls = 0;
+      final first = FrozenBackdropSnapshot.forTesting(
+        width: physicalWidth,
+        height: physicalHeight,
+        pixelRatio: pixelRatio,
+        sourceLogicalSize: logicalSize,
+        onDispose: () => disposeCalls++,
+      );
+      final second = FrozenBackdropSnapshot.forTesting(
+        width: physicalWidth,
+        height: physicalHeight,
+        pixelRatio: pixelRatio,
+        sourceLogicalSize: logicalSize,
+        onDispose: () => disposeCalls++,
+      );
+      final snapshots = [first, second];
+      var captureCalls = 0;
+      final controller = makeController(
+        captureFn: (_, _) async {
+          final i = captureCalls++;
+          return i < snapshots.length ? snapshots[i] : null;
+        },
+      );
+      addTearDown(controller.dispose);
+
+      // 第一轮：fresh 捕获 → finalize 即入 replay 槽（held 期间同帧引用）。
+      final lease1 = controller.acquire(GlassTier.normal);
+      await Future<void>.microtask(() {});
+      expect(lease1.state, GlassBackdropLeaseState.ready);
+      expect(
+        controller.hasReplayForTesting(GlassTier.normal),
+        isTrue,
+        reason: 'finalize 成功即入 replay 槽（与活跃帧同实例，零额外内存）',
+      );
+      lease1.release();
+      expect(controller.hasReplayForTesting(GlassTier.normal), isTrue);
+
+      // 第二轮：replay 即刻 ready（无 awaiting 窗）+ 重捕在途。
+      final lease2 = controller.acquire(GlassTier.normal);
+      expect(
+        lease2.state,
+        GlassBackdropLeaseState.ready,
+        reason: 'F3：replay 帧即刻垫底，无实时 blur 窗',
+      );
+      expect(identical(lease2.snapshot, first), isTrue);
+      expect(captureCalls, 2, reason: 'replay 垫底的同时重捕已在途');
+      await Future<void>.microtask(() {});
+
+      // 重捕就绪 → 原位换图：新帧在场、旧 replay 帧释放、replay 槽替换。
+      expect(lease2.state, GlassBackdropLeaseState.ready);
+      expect(identical(lease2.snapshot, second), isTrue);
+      expect(disposeCalls, 1, reason: '旧 replay 帧（first）换新即弃');
+      expect(controller.hasReplayForTesting(GlassTier.normal), isTrue);
+      lease2.release();
+      expect(disposeCalls, 1, reason: 'second 转存 replay 槽');
+      controller.dispose();
+      expect(disposeCalls, 2, reason: 'dispose 兜底释放 replay 槽（second）');
+    });
+  });
+
+  group('F2 resize 会话级重捕', () {
+    test('会话 id 变化触发重捕换图；重捕失败保旧帧垫底且诊断照记', () async {
+      var disposeCalls = 0;
+      final sessionKey = ValueNotifier<int>(0);
+      addTearDown(sessionKey.dispose);
+      final first = FrozenBackdropSnapshot.forTesting(
+        width: physicalWidth,
+        height: physicalHeight,
+        pixelRatio: pixelRatio,
+        sourceLogicalSize: logicalSize,
+        onDispose: () => disposeCalls++,
+      );
+      var captureCalls = 0;
+      var failNext = false;
+      final controller = makeController(
+        captureFn: (_, _) async {
+          captureCalls++;
+          if (failNext) throw Exception('refresh-capture-error');
+          return first;
+        },
+      );
+      addTearDown(controller.dispose);
+      controller.attachResizeSessionListenable(sessionKey);
+
+      final lease = controller.acquire(GlassTier.normal);
+      await Future<void>.microtask(() {});
+      expect(lease.state, GlassBackdropLeaseState.ready);
+      expect(captureCalls, 1);
+
+      // 新缩放会话起手 → 活跃会话重捕。
+      sessionKey.value = 1;
+      expect(captureCalls, 2, reason: '会话级刷新即刻触发');
+      await Future<void>.microtask(() {}); // 让 value=1 重捕结算（防重入复位）
+      // 重捕失败（保旧帧垫底，不进失败态，诊断 warn 照记）。
+      failNext = true;
+      sessionKey.value = 2;
+      await Future<void>.microtask(() {});
+      expect(lease.state, GlassBackdropLeaseState.ready, reason: '保旧帧垫底');
+      expect(lease.failureReason, isNull, reason: '租约不进失败态');
+      expect(
+        sink.records
+            .where((r) => r.msg == GlassBackdropScopeController.failureLogEvent)
+            .isNotEmpty,
+        isTrue,
+        reason: '重捕失败诊断照记（诚实性在诊断面）',
+      );
+      // 恢复成功 → 换图。
+      failNext = false;
+      sessionKey.value = 3;
+      await Future<void>.microtask(() {});
+      expect(identical(lease.snapshot, first), isTrue);
+      expect(disposeCalls, 0);
+    });
+
+    test('awaiting 会话与会话刷新防重入：重复触发不叠加捕获', () async {
+      final sessionKey = ValueNotifier<int>(0);
+      addTearDown(sessionKey.dispose);
+      final completer = Completer<FrozenBackdropSnapshot?>();
+      var captureCalls = 0;
+      final controller = makeController(
+        captureFn: (_, _) {
+          captureCalls++;
+          return completer.future;
+        },
+      );
+      addTearDown(controller.dispose);
+      controller.attachResizeSessionListenable(sessionKey);
+
+      final lease = controller.acquire(GlassTier.normal);
+      expect(lease.state, GlassBackdropLeaseState.awaiting);
+      // awaiting 期刷新跳过（已在捕获）；replay 无历史帧 → 保持 awaiting。
+      sessionKey.value = 1;
+      expect(captureCalls, 1, reason: '在途捕获防重入');
+      expect(lease.state, GlassBackdropLeaseState.awaiting);
+    });
+  });
+
+  group('P0 glass_freeze_trace 轨迹发射', () {
+    List<Map<String, Object?>> phases(_RecordingLogSink sink) => sink.records
+        .where((r) => r.msg == GlassBackdropScopeController.traceLogEvent)
+        .map((r) => r.context ?? <String, Object?>{})
+        .toList();
+
+    test('acquireFresh→captureReady→releaseReplay 全链路事件带上下文', () async {
+      var captureCalls = 0;
+      final controller = makeController(
+        captureFn: (_, _) async {
+          captureCalls++;
+          return FrozenBackdropSnapshot.forTesting(
+            width: physicalWidth,
+            height: physicalHeight,
+            pixelRatio: pixelRatio,
+            sourceLogicalSize: logicalSize,
+          );
+        },
+      );
+      addTearDown(controller.dispose);
+
+      final lease = controller.acquire(GlassTier.normal);
+      await Future<void>.microtask(() {});
+      lease.release();
+
+      final phaseNames = phases(sink)
+          .map((Map<String, Object?> c) => c['phase'])
+          .toList();
+      expect(
+        phaseNames,
+        containsAll(<String?>['acquireFresh', 'captureReady']),
+      );
+      expect(phaseNames.last, 'releaseReplay');
+      final ready = phases(sink)
+          .firstWhere((Map<String, Object?> c) => c['phase'] == 'captureReady');
+      expect(ready['tier'], 'normal');
+      expect(ready['width'], physicalWidth);
+      expect(ready['height'], physicalHeight);
+      expect(ready['refresh'], isFalse);
+      expect(ready['latencyMs'], isA<int>());
+      expect(
+        sink.records
+            .where((r) => r.msg == GlassBackdropScopeController.traceLogEvent)
+            .last
+            .level,
+        LogLevel.debug,
+        reason: 'P0 轨迹走 debug 级（Release 自动 no-op）',
+      );
+      expect(captureCalls, 1);
+    });
+
+    test('refreshStart/captureKeptPrevious 事件携带会话与 reason 上下文', () async {
+      final sessionKey = ValueNotifier<int>(0);
+      addTearDown(sessionKey.dispose);
+      final good = FrozenBackdropSnapshot.forTesting(
+        width: physicalWidth,
+        height: physicalHeight,
+        pixelRatio: pixelRatio,
+        sourceLogicalSize: logicalSize,
+      );
+      var failNext = false;
+      final controller = makeController(
+        captureFn: (_, _) async {
+          if (failNext) throw Exception('trace-refresh-error');
+          return good;
+        },
+      );
+      addTearDown(controller.dispose);
+      controller.attachResizeSessionListenable(sessionKey);
+
+      final lease = controller.acquire(GlassTier.normal);
+      await Future<void>.microtask(() {});
+      failNext = true;
+      sessionKey.value = 1;
+      await Future<void>.microtask(() {});
+
+      final phaseNames = phases(sink)
+          .map((Map<String, Object?> c) => c['phase'])
+          .toList();
+      expect(phaseNames, contains('refreshStart'));
+      expect(phaseNames.last, 'captureKeptPrevious');
+      final kept = phases(sink).last;
+      expect(kept['reason'], 'exception');
+      expect(kept['tier'], 'normal');
+      expect(lease.state, GlassBackdropLeaseState.ready);
+    });
+  });
+
+  group('F1 frozenPaintParts 1:1 anchored 几何', () {
+    test('恰好覆盖：仅核心区无条带', () {
+      final parts = FrozenBackdropView.frozenPaintParts(
+        selfSize: const Size(100, 100),
+        selfGlobal: Offset.zero,
+        sourceGlobal: Offset.zero,
+        imageWidth: 100,
+        imageHeight: 100,
+        pixelRatio: 1.0,
+      );
+      expect(parts.length, 1);
+      expect(parts.first.dst, const ui.Rect.fromLTWH(0, 0, 100, 100));
+      expect(parts.first.src, const ui.Rect.fromLTWH(0, 0, 100, 100));
+    });
+
+    test('放大拖拽：右/下溢出产生边缘条带与角块（1:1 不放大核心）', () {
+      final parts = FrozenBackdropView.frozenPaintParts(
+        selfSize: const Size(150, 150),
+        selfGlobal: Offset.zero,
+        sourceGlobal: Offset.zero,
+        imageWidth: 100,
+        imageHeight: 100,
+        pixelRatio: 1.0,
+      );
+      // 核心 + 右带 + 下带 + 右下角 = 4。
+      expect(parts.length, 4);
+      expect(parts[0].dst, const ui.Rect.fromLTWH(0, 0, 100, 100));
+      expect(parts[1].src, const ui.Rect.fromLTWH(99, 0, 1, 100));
+      expect(parts[1].dst, const ui.Rect.fromLTWH(100, 0, 50, 100));
+      expect(parts[2].src, const ui.Rect.fromLTWH(0, 99, 100, 1));
+      expect(parts[2].dst, const ui.Rect.fromLTWH(0, 100, 100, 50));
+      expect(parts[3].src, const ui.Rect.fromLTWH(99, 99, 1, 1));
+      expect(parts[3].dst, const ui.Rect.fromLTWH(100, 100, 50, 50));
+    });
+
+    test('偏移部分覆盖：面板右移 50px 后右溢出采样右缘线', () {
+      final parts = FrozenBackdropView.frozenPaintParts(
+        selfSize: const Size(100, 100),
+        selfGlobal: const Offset(50, 0),
+        sourceGlobal: Offset.zero,
+        imageWidth: 100,
+        imageHeight: 100,
+        pixelRatio: 1.0,
+      );
+      // 核心在本地 (-50,0,100,100)：核心右缘贴合面板 50px 处，右溢 50px 采右缘。
+      expect(parts.length, 2);
+      expect(parts[0].dst, const ui.Rect.fromLTWH(-50, 0, 100, 100));
+      expect(parts[1].src, const ui.Rect.fromLTWH(99, 0, 1, 100));
+      expect(parts[1].dst, const ui.Rect.fromLTWH(50, 0, 50, 100));
+    });
+
+    test('dpr=2：物理图像按 1/2 逻辑比例锚定', () {
+      final parts = FrozenBackdropView.frozenPaintParts(
+        selfSize: const Size(400, 200),
+        selfGlobal: Offset.zero,
+        sourceGlobal: Offset.zero,
+        imageWidth: 800,
+        imageHeight: 400,
+        pixelRatio: 2.0,
+      );
+      expect(parts.length, 1);
+      expect(parts.first.dst, const ui.Rect.fromLTWH(0, 0, 400, 200));
+    });
+
+    test('零尺寸/不相交：空列表与满铺兜底', () {
+      expect(
+        FrozenBackdropView.frozenPaintParts(
+          selfSize: Size.zero,
+          selfGlobal: Offset.zero,
+          sourceGlobal: Offset.zero,
+          imageWidth: 100,
+          imageHeight: 100,
+          pixelRatio: 1.0,
+        ),
+        isEmpty,
+      );
+      final fallback = FrozenBackdropView.frozenPaintParts(
+        selfSize: const Size(100, 100),
+        selfGlobal: const Offset(500, 500),
+        sourceGlobal: Offset.zero,
+        imageWidth: 100,
+        imageHeight: 100,
+        pixelRatio: 1.0,
+      );
+      expect(fallback.length, 1);
+      expect(fallback.first.dst, const ui.Rect.fromLTWH(0, 0, 100, 100));
     });
   });
 }

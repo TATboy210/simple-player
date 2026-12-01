@@ -146,7 +146,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
   final WorkspaceMenuSession _menus = WorkspaceMenuSession();
 
   /// D-01 冻结毛玻璃底图捕获控制器 — 仅绑定视频源 RepaintBoundary（不含控制层），
-  /// 经 GlassBackdropScope 向下透传给控制栏/播放列表/设置面板。
+  /// 经 GlassBackdropScope（Scaffold 层）向下透传给控制栏/播放列表/设置面板。
+  /// F2 的 resize 会话源在 initState 接线（字段初始化器不可访问 widget）。
   final GlassBackdropScopeController _backdropController =
       GlassBackdropScopeController(
         boundaryKey: GlobalKey(debugLabel: 'player-video-backdrop'),
@@ -202,6 +203,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
+    // F2 冻结帧会话级刷新接线 — windowService 替换时 didUpdateWidget 重挂。
+    _backdropController.attachResizeSessionListenable(
+      widget.windowService.resizeSessionId,
+    );
     // 稳定化 actions — initState 构造一次,纯播放/项目回调闭包现读 widget 字段
     // 避免陈旧捕获. playModeIcon/Label 已下沉, 不需 l10n/context.
     _titleBar = _createTitleBar();
@@ -298,6 +303,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
       // 保险丝同样只认当前服务的 mode notifier — 随服务替换重挂，防悬空
       // 监听旧 notifier（边沿语义不变）。
       _attachExitFuse();
+      // F2 冻结帧会话源随服务迁移 — 防悬空监听旧服务 session id。
+      _backdropController.attachResizeSessionListenable(
+        widget.windowService.resizeSessionId,
+      );
     }
 
     // probe 同时监听窗口 resize 与 controller 的 rect/id；任一来源替换时
