@@ -1179,6 +1179,170 @@ void main() {
           );
         },
       );
+
+      testWidgets(
+        'Slice B painter granularity: two sub-percent positions in same whole-% both repaint with distinct fill widths while Semantics stays quantized',
+        (tester) async {
+          // 100 秒时长、800px 宽：1% = 1000ms = 8px；10.1% 与 10.4% 同属 10% 整档。
+          engine.duration.value = 100000;
+          engine.position.value = 10000;
+          await tester.pumpWidget(buildSubject());
+
+          final semanticsAt10 = tester.widget<Semantics>(sliderSemantics());
+          final painter = tester.widget<CustomPaint>(barCustomPaint()).painter;
+          if (painter == null) {
+            fail('CustomPaint painter must be non-null');
+          }
+
+          var repaintCount = 0;
+          void onRepaint() => repaintCount++;
+          painter.addListener(onRepaint);
+          addTearDown(() => painter.removeListener(onRepaint));
+
+          // 同一 10% 档内推进到 10.1%（80.8px）。
+          engine.position.value = 10100;
+          await tester.pump();
+          expect(repaintCount, 1, reason: '亚百分比位置更新必须触发 painter 重绘');
+          expect(
+            identical(
+              semanticsAt10,
+              tester.widget<Semantics>(sliderSemantics()),
+            ),
+            isTrue,
+            reason: 'Semantics 侧仍保持整百分比分频（零 build 频率回归）',
+          );
+          final canvas101 = _RRectRecordingCanvas();
+          painter.paint(canvas101, const Size(800, 48));
+          expect(canvas101.rrects[1].width, closeTo(80.8, 0.2));
+
+          // 同一 10% 档内再推进到 10.4%（83.2px）。
+          engine.position.value = 10400;
+          await tester.pump();
+          expect(repaintCount, 2, reason: '同整档第二次亚百分比更新亦须触发重绘');
+          expect(
+            identical(
+              semanticsAt10,
+              tester.widget<Semantics>(sliderSemantics()),
+            ),
+            isTrue,
+          );
+          final canvas104 = _RRectRecordingCanvas();
+          painter.paint(canvas104, const Size(800, 48));
+          expect(canvas104.rrects[1].width, closeTo(83.2, 0.2));
+          expect(
+            canvas104.rrects[1].width,
+            greaterThan(canvas101.rrects[1].width),
+            reason: '同整百分比内绘制填充宽度必须按原始浮点进度连续推进',
+          );
+        },
+      );
+
+      testWidgets(
+        'Slice B drag smoothness: sub-percent drag reuses CustomPaint/painter (zero rebuild) and paints raw drag offset',
+        (tester) async {
+          engine.duration.value = 100000;
+          engine.position.value = 0;
+          await tester.pumpWidget(buildSubject());
+
+          final bar = find.byType(ProgressBar);
+          final rect = tester.getRect(bar);
+          final customPaintBefore = tester.widget<CustomPaint>(
+            barCustomPaint(),
+          );
+          final painterBefore = customPaintBefore.painter;
+          if (painterBefore == null) {
+            fail('CustomPaint painter must be non-null');
+          }
+
+          var repaintCount = 0;
+          void onRepaint() => repaintCount++;
+          painterBefore.addListener(onRepaint);
+          addTearDown(() => painterBefore.removeListener(onRepaint));
+
+          // 起点 100px，拖至 160px（20.0%）进入拖拽态。
+          final gesture = await tester.startGesture(
+            Offset(rect.left + 100, rect.center.dy),
+          );
+          await gesture.moveTo(Offset(rect.left + 120, rect.center.dy));
+          await gesture.moveTo(Offset(rect.left + 160, rect.center.dy));
+          await tester.pump();
+
+          final semanticsAt20 = tester.widget<Semantics>(sliderSemantics());
+          expect(semanticsAt20.properties.value, '20%');
+
+          final countBeforeSubStep = repaintCount;
+          final canvasA = _RRectRecordingCanvas();
+          painterBefore.paint(canvasA, const Size(800, 48));
+
+          // 在同一 20% 整档内仅拖动 2px（162px = 20.25%）与再拖 1.5px（163.5px = 20.4375%）。
+          await gesture.moveTo(Offset(rect.left + 162, rect.center.dy));
+          await tester.pump();
+          expect(repaintCount, greaterThan(countBeforeSubStep));
+          final canvasB = _RRectRecordingCanvas();
+          painterBefore.paint(canvasB, const Size(800, 48));
+
+          final countAfterFirstSubStep = repaintCount;
+          await gesture.moveTo(Offset(rect.left + 163.5, rect.center.dy));
+          await tester.pump();
+          expect(repaintCount, greaterThan(countAfterFirstSubStep));
+          final canvasC = _RRectRecordingCanvas();
+          painterBefore.paint(canvasC, const Size(800, 48));
+
+          // 拖拽全程 CustomPaint 与 painter 实例恒定复用，填充宽按原始偏移推进。
+          final customPaintAfter = tester.widget<CustomPaint>(barCustomPaint());
+          expect(identical(customPaintBefore, customPaintAfter), isTrue);
+          expect(identical(painterBefore, customPaintAfter.painter), isTrue);
+          expect(
+            identical(
+              semanticsAt20,
+              tester.widget<Semantics>(sliderSemantics()),
+            ),
+            isTrue,
+            reason: '同 20% 整档内细拖不得重建 Semantics',
+          );
+          expect(canvasA.rrects[1].width, closeTo(160.0, 0.5));
+          expect(canvasB.rrects[1].width, closeTo(162.0, 0.5));
+          expect(canvasC.rrects[1].width, closeTo(163.5, 0.5));
+
+          await gesture.up();
+          await tester.pump();
+        },
+      );
+
+      testWidgets(
+        'Slice B drag trailing throttle: pausing mid-drag flushes latest position after throttle window',
+        (tester) async {
+          engine.duration.value = 100000;
+          engine.position.value = 0;
+          await tester.pumpWidget(buildSubject());
+
+          final rect = tester.getRect(find.byType(ProgressBar));
+          final gesture = await tester.startGesture(
+            Offset(rect.left + 100, rect.center.dy),
+          );
+          await gesture.moveTo(Offset(rect.left + 120, rect.center.dy));
+          // 首沿 seek：拖到 200px (25000ms) 触发 leading seek 并开启 150ms 节流窗。
+          await gesture.moveTo(Offset(rect.left + 200, rect.center.dy));
+          await tester.pump();
+          expect(engine.seekToCallCount, 1);
+          expect(engine.lastSeekToMs, closeTo(25000, 200));
+
+          // 节流窗内继续拖到 600px (75000ms) 后停手不松开。
+          await gesture.moveTo(Offset(rect.left + 600, rect.center.dy));
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(engine.seekToCallCount, 1, reason: '150ms 节流窗未满不提前派发第二次 seek');
+
+          // 节流窗到期：尾沿自动补发停手处 75000ms，画面不再滞留在 25000ms。
+          await tester.pump(
+            const Duration(milliseconds: Tokens.progressSeekThrottleMs),
+          );
+          expect(engine.seekToCallCount, 2);
+          expect(engine.lastSeekToMs, closeTo(75000, 200));
+
+          await gesture.up();
+          await tester.pump();
+        },
+      );
     });
   });
 }

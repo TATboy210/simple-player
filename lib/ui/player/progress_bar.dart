@@ -72,16 +72,22 @@ class _ProgressBarState extends State<ProgressBar>
   bool _reducedMotion = false;
   double? _dragStartX;
 
-  /// 低频/交互状态的合并监听源（不含高频 position，F4）：仅包含
-  /// duration/drag/hover/高度动画/resize，驱动 bar+tooltip 局部重算。
-  /// 源替换时整体重建 (见 [_replaceListenable]).
-  late _MergedListenable _listenable;
+  /// 绘制态合并监听源（不含高频 position，F4）：duration/drag/hover/高度动画
+  /// 变化时直驱 [_repaint] 纯重绘并同步整百分比 Semantics，不重建 CustomPaint。
+  late _MergedListenable _paintListenable;
+
+  /// 时间预览合并监听源：仅含 duration/drag/hover，与高度展开动画隔离，
+  /// 悬停展开 200ms 期间不再每帧重算 [_ProgressTimePreview] 文本布局。
+  late _MergedListenable _tooltipListenable;
 
   /// F4 纯 repaint 信号源与整百分比分频源（活跃 position 仅挂 1 个绘制/语义监听）。
   final _repaint = _RepaintSignal();
   final _percentNotifier = _PercentNotifier(0);
   ValueListenable<int>? _positionSource;
+  ValueListenable<bool>? _resizingSource;
   Timer? _seekThrottle;
+  int? _lastThrottledSeekMs;
+  bool _pendingTrailingSeek = false;
 
   /// 修 C (事件驱动 v2): dragEnd 后监听 position 到达目标才清 drag, 替代 v1
   /// 固定 300ms 定时器; 含超时兜底防 seek 失败永久卡住.
@@ -98,9 +104,19 @@ class _ProgressBarState extends State<ProgressBar>
   late final AnimationController _expandController;
   late final Animation<double> _barHeightAnimation;
 
-  /// 缓存上一帧的 CustomPaint — resize 期间直接复用，避免每帧重建 painter
-  /// （CB-06 wiring 修复后此缓存才生效）
-  Widget? _cachedCustomPaint;
+  /// 常驻进度条绘制层 — 单例 [_RepaintBarPainter] 经 [_repaint] 纯重绘，
+  /// 播放 tick / 拖拽移动 / 悬停展开全程零重建（Slice B）。
+  late final _RepaintBarPainter _barPainter = _RepaintBarPainter(
+    readFraction: () => _effectiveFraction,
+    readDragging: () => _dragNotifier.value != null,
+    readBarHeight: () => _barHeightAnimation.value,
+    readHoverFraction: () => _hoverNotifier.value.hovering ? _hoverX : null,
+    readDisabled: () => _disabled,
+    repaint: _repaint,
+  );
+  late final Widget _barLayer = RepaintBoundary(
+    child: CustomPaint(size: Size.infinite, painter: _barPainter),
+  );
 
   double get _hoverX => _hoverNotifier.value.x;
 
@@ -119,15 +135,40 @@ class _ProgressBarState extends State<ProgressBar>
 
   int get _percent => (_effectiveFraction * 100).round();
   void _syncPercent() => _percentNotifier.update(_percent);
+
+  /// 仅在非窗口 resize 冻结态通知 RenderCustomPaint 重绘。
+  void _triggerRepaint() {
+    if (widget.resizing?.value ?? false) return;
+    _repaint.tick();
+  }
+
   void _onPositionTick() {
     _syncPercent();
-    _repaint.tick();
+    _triggerRepaint();
+  }
+
+  void _onPaintStateChanged() {
+    _syncPercent();
+    _triggerRepaint();
+  }
+
+  void _onResizingChanged() {
+    if (!(widget.resizing?.value ?? false)) {
+      _repaint.tick();
+    }
   }
 
   /// 单一 position 监听挂接（先摘旧源防泄漏，缓解 T-09-07）。
   void _attachPosition(ValueListenable<int> next) {
     _positionSource?.removeListener(_onPositionTick);
     _positionSource = next..addListener(_onPositionTick);
+  }
+
+  /// 窗口 resize 监听挂接 — 结束 resize 时补发一帧重绘还原最新进度。
+  void _attachResizing(ValueListenable<bool>? next) {
+    _resizingSource?.removeListener(_onResizingChanged);
+    _resizingSource = next;
+    _resizingSource?.addListener(_onResizingChanged);
   }
 
   @override
@@ -153,7 +194,10 @@ class _ProgressBarState extends State<ProgressBar>
     );
     _percentNotifier.syncSilent(_percent);
     _attachPosition(widget.position);
-    _listenable = _buildListenable()..addListener(_syncPercent);
+    _attachResizing(widget.resizing);
+    _paintListenable = _buildPaintListenable()
+      ..addListener(_onPaintStateChanged);
+    _tooltipListenable = _buildTooltipListenable();
   }
 
   @override
@@ -164,24 +208,29 @@ class _ProgressBarState extends State<ProgressBar>
     _reducedMotion = MediaQuery.disableAnimationsOf(context);
   }
 
-  /// 合并低频/交互状态（不含高频 position，F4）到单一监听源。
-  _MergedListenable _buildListenable() {
-    final resizing = widget.resizing;
+  /// 合并绘制态源（duration/drag/hover/高度动画，不含高频 position）。
+  _MergedListenable _buildPaintListenable() {
     return _MergedListenable([
       widget.duration,
       _dragNotifier,
       _hoverNotifier,
       _barHeightAnimation,
-      ?resizing,
     ]);
   }
 
-  /// Replaces the merged listener as one owned unit, avoiding old-source leaks
-  /// when a retained [ProgressBar] receives a replacement PlayerPort.
-  void _replaceListenable() {
-    _listenable.removeListener(_syncPercent);
-    _listenable.dispose();
-    _listenable = _buildListenable()..addListener(_syncPercent);
+  /// 合并时间预览源（仅 duration/drag/hover，隔离高度动画）。
+  _MergedListenable _buildTooltipListenable() {
+    return _MergedListenable([widget.duration, _dragNotifier, _hoverNotifier]);
+  }
+
+  /// Replaces owned merged listeners when external sources are swapped.
+  void _replaceListenables() {
+    _paintListenable.removeListener(_onPaintStateChanged);
+    _paintListenable.dispose();
+    _paintListenable = _buildPaintListenable()
+      ..addListener(_onPaintStateChanged);
+    _tooltipListenable.dispose();
+    _tooltipListenable = _buildTooltipListenable();
   }
 
   @override
@@ -191,7 +240,12 @@ class _ProgressBarState extends State<ProgressBar>
     if (oldWidget.position != position ||
         oldWidget.duration != widget.duration ||
         oldWidget.resizing != widget.resizing) {
-      _replaceListenable();
+      if (oldWidget.duration != widget.duration) {
+        _replaceListenables();
+      }
+      if (oldWidget.resizing != widget.resizing) {
+        _attachResizing(widget.resizing);
+      }
       if (oldWidget.position != position) {
         _attachPosition(position);
         if (_seekHold.isActive) {
@@ -203,17 +257,22 @@ class _ProgressBarState extends State<ProgressBar>
       }
       // 父级随即重跑 build 消费最新分频值，不在此触发 build 期 setState。
       _percentNotifier.syncSilent(_percent);
+      _triggerRepaint();
     }
   }
 
   @override
   void dispose() {
     _seekThrottle?.cancel();
+    _seekThrottle = null;
     _seekHold.cancel();
     _positionSource?.removeListener(_onPositionTick);
     _positionSource = null;
-    _listenable.removeListener(_syncPercent);
-    _listenable.dispose();
+    _resizingSource?.removeListener(_onResizingChanged);
+    _resizingSource = null;
+    _paintListenable.removeListener(_onPaintStateChanged);
+    _paintListenable.dispose();
+    _tooltipListenable.dispose();
     _repaint.dispose();
     _percentNotifier.dispose();
     _dragNotifier.dispose();
@@ -250,6 +309,9 @@ class _ProgressBarState extends State<ProgressBar>
   void _finishDrag({required bool cancelled}) {
     _dragStartX = null;
     _seekThrottle?.cancel();
+    _seekThrottle = null;
+    _pendingTrailingSeek = false;
+    _lastThrottledSeekMs = null;
     // 配对 onSeekStart — 重启隐藏计时(即使未真正拖动也保持 start/end 配对,
     // 避免 onSeekStart cancel 了 timer 却无 onSeekEnd 重启导致控件永显).
     widget.onSeekEnd?.call();
@@ -314,21 +376,42 @@ class _ProgressBarState extends State<ProgressBar>
       _dragStartX = null;
     }
     _dragNotifier.value = (dx / barWidth).clamp(0.0, 1.0);
-    // 修 B: leading throttle — timer 未活跃才 seek+启动,活跃期跳过
-    // (原 cancel+重建 debounce 致拖动中永不 seek,松手才跳)
+    // 修 B + Slice B 尾沿补发：leading + trailing throttle（上限仍为
+    // progressSeekThrottleMs=150ms），拖移后中途悬停不再滞留在旧窗口起点。
+    final targetMs = _dragPositionMs;
     if (!(_seekThrottle?.isActive ?? false)) {
-      widget.onSeek(_dragPositionMs);
-      // 空回调刻意 — 拖拽结束由 seek hold 机制接管.
-      _seekThrottle = Timer(
-        const Duration(milliseconds: Tokens.progressSeekThrottleMs),
-        _noop,
-      );
+      _dispatchThrottledSeek(targetMs);
+    } else if (targetMs != _lastThrottledSeekMs) {
+      _pendingTrailingSeek = true;
     }
   }
 
-  /// 节流 timer 的空回调 — 仅用 isActive 表达"节流窗口未过".
-  // ignore: no-empty-block
-  static void _noop() {}
+  /// 派发一次节流 seek 并启动 [Tokens.progressSeekThrottleMs] 冷却窗。
+  void _dispatchThrottledSeek(int targetMs) {
+    _lastThrottledSeekMs = targetMs;
+    _pendingTrailingSeek = false;
+    widget.onSeek(targetMs);
+    _seekThrottle = Timer(
+      const Duration(milliseconds: Tokens.progressSeekThrottleMs),
+      _onSeekThrottleExpired,
+    );
+  }
+
+  /// 节流冷却窗到期 — 若窗内仍有未派发的最新拖拽位则补发一次尾沿 seek。
+  void _onSeekThrottleExpired() {
+    _seekThrottle = null;
+    if (!mounted || !_pendingTrailingSeek) return;
+    if (_dragNotifier.value == null || widget.duration.value <= 0) {
+      _pendingTrailingSeek = false;
+      return;
+    }
+    final latestMs = _dragPositionMs;
+    if (latestMs == _lastThrottledSeekMs) {
+      _pendingTrailingSeek = false;
+      return;
+    }
+    _dispatchThrottledSeek(latestMs);
+  }
 
   void _onTapDown(TapDownDetails details, double barWidth) {
     if (widget.duration.value <= 0) return;
@@ -374,7 +457,7 @@ class _ProgressBarState extends State<ProgressBar>
     );
   }
 
-  /// 固定手势 + 高度壳（经 child 透传，position tick 零重建，F4）。
+  /// 固定手势 + 高度壳（经 child 透传，position tick 与拖拽全程零重建条形层）。
   Widget _buildGestureShell(double barWidth) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -386,25 +469,19 @@ class _ProgressBarState extends State<ProgressBar>
       onTapDown: (details) => _onTapDown(details, barWidth),
       child: SizedBox(
         height: Tokens.progressBarHeight,
-        child: AnimatedBuilder(
-          animation: _listenable,
-          builder: (context, _) => _buildBarStack(barWidth),
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
+          children: [
+            _barLayer,
+            // tooltip 仅订阅 duration/drag/hover，与高度展开动画及 position tick 隔离。
+            AnimatedBuilder(
+              animation: _tooltipListenable,
+              builder: (context, _) => _buildTooltip(barWidth),
+            ),
+          ],
         ),
       ),
-    );
-  }
-
-  /// 条形 + 悬停/拖拽时间提示叠层.
-  Widget _buildBarStack(double barWidth) {
-    return Stack(
-      clipBehavior: Clip.none,
-      alignment: Alignment.center,
-      children: [
-        _buildBarLayers(),
-        // tooltip 随拖动跟随手指更新文字/位置(VLC TimeTooltip / mpv tooltipF
-        // 本地计算); 与条形共用同一监听源, 无独立 builder.
-        _buildTooltip(barWidth),
-      ],
     );
   }
 
@@ -423,29 +500,6 @@ class _ProgressBarState extends State<ProgressBar>
       barWidth: barWidth,
       opacity: _tooltipOpacity,
     );
-  }
-
-  /// 条形绘制层 — RepaintBoundary 隔离; resize 期间复用缓存 CustomPaint.
-  Widget _buildBarLayers() {
-    final resizing = widget.resizing;
-    // 缓存只用于加速 resize，不能在缓存尚未建立时用空组件替代进度条。
-    // 首次进入 resize 直接绘制当前状态，后续帧再复用已缓存的 CustomPaint。
-    final cached = _cachedCustomPaint;
-    if (resizing != null && resizing.value && cached != null) {
-      return RepaintBoundary(child: cached);
-    }
-    final child = CustomPaint(
-      size: Size.infinite,
-      painter: _RepaintBarPainter(() => _effectiveFraction, (
-        _positionSource,
-        widget.duration.value,
-        _dragNotifier.value,
-        _barHeightAnimation.value,
-        _hoverNotifier.value.hovering ? _hoverX : null,
-      ), repaint: _repaint),
-    );
-    _cachedCustomPaint = child;
-    return RepaintBoundary(child: child);
   }
 }
 
@@ -470,25 +524,35 @@ class _PercentNotifier extends ChangeNotifier implements ValueListenable<int> {
   void syncSilent(int next) => _value = next;
 }
 
-/// 纯 repaint 进度绘制器（F4）：paint 时现读进度并委托 [_BarPainter] 绘制（缓解 T-09-05）。
+/// 纯 repaint 进度绘制器（F4 + Slice B）：paint 时现读原始进度/拖拽/高度/禁用态，
+/// 单例复用由 [_RepaintSignal] 直驱重绘，播放与拖拽均以亚百分比浮点精度绘制。
 class _RepaintBarPainter extends CustomPainter {
-  _RepaintBarPainter(this._readFraction, this._key, {required super.repaint});
+  _RepaintBarPainter({
+    required this.readFraction,
+    required this.readDragging,
+    required this.readBarHeight,
+    required this.readHoverFraction,
+    required this.readDisabled,
+    required super.repaint,
+  });
 
-  final double Function() _readFraction;
-  final (Object?, int, double?, double, double?) _key;
+  final double Function() readFraction;
+  final bool Function() readDragging;
+  final double Function() readBarHeight;
+  final double? Function() readHoverFraction;
+  final bool Function() readDisabled;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final (_, dur, drag, h, hover) = _key;
     _BarPainter(
-      playedFraction: _readFraction(),
-      dragging: drag != null,
-      barHeight: h,
-      hoverFraction: hover,
-      disabled: dur <= 0,
+      playedFraction: readFraction(),
+      dragging: readDragging(),
+      barHeight: readBarHeight(),
+      hoverFraction: readHoverFraction(),
+      disabled: readDisabled(),
     ).paint(canvas, size);
   }
 
   @override
-  bool shouldRepaint(_RepaintBarPainter old) => old._key != _key;
+  bool shouldRepaint(_RepaintBarPainter old) => false;
 }
