@@ -32,12 +32,21 @@ class EmptyState extends StatefulWidget {
   /// 播放引擎状态 — 传递给 AuroraBackground，非 idle 时暂停 Ticker
   final ValueNotifier<MediaState>? engineState;
 
+  /// F10 渐进壳模式 — 仅渲染 [AuroraBackground]，不呈现品牌文字/打开按钮/拖拽提示。
+  final bool shellMode;
+
+  /// 挂载时居中内容淡入动效 — post-ready 真源实例从 0 → 1 淡入
+  ///（[Tokens.durationFade] = 400ms），避免壳到内容切换时的突兀跳变。
+  final bool fadeInOnMount;
+
   const EmptyState({
     super.key,
     this.onOpenFile,
     this.isDragHovering = false,
     this.dragHoveringListenable,
     this.engineState,
+    this.shellMode = false,
+    this.fadeInOnMount = false,
   });
 
   @override
@@ -47,6 +56,8 @@ class EmptyState extends StatefulWidget {
 class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
   late final AnimationController _dragAnim;
   late final CurvedAnimation _dragCurve;
+  AnimationController? _entranceAnim;
+  CurvedAnimation? _entranceCurve;
 
   @override
   void initState() {
@@ -62,6 +73,17 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
       curve: Curves.easeOut,
       reverseCurve: Curves.easeIn,
     );
+    if (widget.fadeInOnMount && !widget.shellMode) {
+      _entranceAnim = AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: Tokens.durationFade),
+      );
+      _entranceCurve = CurvedAnimation(
+        parent: _entranceAnim!,
+        curve: Curves.easeOut,
+      );
+      _entranceAnim!.forward();
+    }
     // AnimatedBuilder 驱动重建，addListener+setState 会导致整个 build() 每帧重建
     // （包括 AuroraBackground），AnimatedBuilder 只重建包裹的子树
 
@@ -102,6 +124,8 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
   @override
   void dispose() {
     widget.dragHoveringListenable?.removeListener(_onHoverChanged);
+    _entranceCurve?.dispose();
+    _entranceAnim?.dispose();
     _dragCurve.dispose();
     _dragAnim.dispose();
     super.dispose();
@@ -109,6 +133,10 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.shellMode) {
+      return AuroraBackground(engineState: widget.engineState);
+    }
+
     final l10n = AppLocalizations.of(context);
     // 静态子组件 — 只构建一次，跨动画帧复用
     final openButton = GlassButton(
@@ -120,14 +148,8 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
     );
     final dragHint = _buildDragHint(context);
 
-    return Stack(
-      children: [
-        // Layer 0: 极光呼吸背景（不参与动画，不重建）
-        AuroraBackground(engineState: widget.engineState),
-
-        // Layer 1: 居中悬浮内容 — AnimatedBuilder 只重建动画相关子树
-        if (widget.onOpenFile != null)
-          AnimatedBuilder(
+    Widget content = widget.onOpenFile != null
+        ? AnimatedBuilder(
             animation: _dragAnim,
             builder: (context, _) {
               return RepaintBoundary(
@@ -174,8 +196,19 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
               );
             },
           )
-        else
-          Align(alignment: Alignment.center, child: _buildBranding(context)),
+        : Align(alignment: Alignment.center, child: _buildBranding(context));
+
+    if (_entranceCurve != null) {
+      content = FadeTransition(opacity: _entranceCurve!, child: content);
+    }
+
+    return Stack(
+      children: [
+        // Layer 0: 极光呼吸背景（不参与动画，不重建）
+        AuroraBackground(engineState: widget.engineState),
+
+        // Layer 1: 居中悬浮内容 — AnimatedBuilder 只重建动画相关子树
+        content,
       ],
     );
   }
