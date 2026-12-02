@@ -37,11 +37,10 @@ class EmptyState extends StatefulWidget {
   /// F10 渐进壳模式 — 仅渲染 [AuroraBackground]，不呈现品牌文字/打开按钮/拖拽提示。
   final bool shellMode;
 
-  /// 挂载时居中内容错峰入场动效 — post-ready 真源实例在首帧沉淀门控
-  /// （[Tokens.entranceSettleDelay]）后，品牌（t=+[Tokens.staggerEntrance]，
-  /// 上移 [Tokens.entranceBrandingOffsetY] + 淡入）与操作区（t=+
-  /// [Tokens.staggerEntranceAction] 淡入）各自经 [Tokens.curveEntrance]
-  /// 历时 [Tokens.durationStartupFade] 平滑落位。
+  /// 挂载时居中内容统一淡入动效 — post-ready 真源实例在首帧沉淀门控
+  /// （[Tokens.entranceSettleDelay] = 200ms）后，整块居中内容（品牌 + 操作区）
+  /// 同帧经 [Tokens.curveEntrance] 历时 [Tokens.durationStartupFade]（550ms）
+  /// 从 0 → 1 平滑淡入，避免壳到内容切换时的突兀跳变。
   final bool fadeInOnMount;
 
   const EmptyState({
@@ -59,15 +58,10 @@ class EmptyState extends StatefulWidget {
 }
 
 class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
-  /// 入场总时长 = 操作区错峰起点 + 单段淡入时长（确保两段均完整走完 550ms）。
-  static const int _entranceTotalMs =
-      Tokens.staggerEntranceAction + Tokens.durationStartupFade;
-
   late final AnimationController _dragAnim;
   late final CurvedAnimation _dragCurve;
   AnimationController? _entranceAnim;
-  CurvedAnimation? _brandingEntrance;
-  CurvedAnimation? _actionEntrance;
+  CurvedAnimation? _entranceCurve;
   Timer? _entranceSettleTimer;
 
   /// 系统"减少动画"偏好 — 在 [didChangeDependencies] 同步，减少动画时直落终态。
@@ -97,32 +91,19 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
     _syncHoverAnim();
   }
 
-  /// 初始化冷启错峰入场控制器与亮窗稳定门控。
+  /// 初始化冷启统一淡入控制器与亮窗稳定门控。
   ///
   /// Side effect: 注册首帧 post-frame 回调，回调后启动 [Tokens.entranceSettleDelay]
-  /// 延迟定时器再触发入场动效（不延后首帧绘制，startup_anchors 语义零改动）。
+  /// 延迟定时器再触发淡入动效（不延后首帧绘制，startup_anchors 语义零改动）。
   void _initEntranceAnimation() {
     final entrance = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: _entranceTotalMs),
+      duration: const Duration(milliseconds: Tokens.durationStartupFade),
     );
     _entranceAnim = entrance;
-    _brandingEntrance = CurvedAnimation(
+    _entranceCurve = CurvedAnimation(
       parent: entrance,
-      curve: const Interval(
-        Tokens.staggerEntrance / _entranceTotalMs,
-        (Tokens.staggerEntrance + Tokens.durationStartupFade) /
-            _entranceTotalMs,
-        curve: Tokens.curveEntrance,
-      ),
-    );
-    _actionEntrance = CurvedAnimation(
-      parent: entrance,
-      curve: const Interval(
-        Tokens.staggerEntranceAction / _entranceTotalMs,
-        1.0,
-        curve: Tokens.curveEntrance,
-      ),
+      curve: Tokens.curveEntrance,
     );
     // 门控：等挂载首帧完成绘制后再起 settle 计时，避开亮窗/GPU 管线预热期掉帧。
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -135,7 +116,7 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
     });
   }
 
-  /// 稳定门控到期 — 启动入场错峰编排。
+  /// 稳定门控到期 — 启动整块居中内容统一淡入。
   void _startEntrance() {
     _entranceSettleTimer = null;
     final entrance = _entranceAnim;
@@ -193,8 +174,7 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
     widget.dragHoveringListenable?.removeListener(_onHoverChanged);
     _entranceSettleTimer?.cancel();
     _entranceSettleTimer = null;
-    _brandingEntrance?.dispose();
-    _actionEntrance?.dispose();
+    _entranceCurve?.dispose();
     _entranceAnim?.dispose();
     _dragCurve.dispose();
     _dragAnim.dispose();
@@ -207,8 +187,8 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
       return AuroraBackground(engineState: widget.engineState);
     }
 
-    final branding = _wrapBrandingEntrance(_buildBranding(context));
-    final content = widget.onOpenFile != null
+    final branding = _buildBranding(context);
+    final inner = widget.onOpenFile != null
         ? RepaintBoundary(
             child: Align(
               alignment: Alignment.center,
@@ -217,7 +197,7 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
                 children: [
                   branding,
                   const SizedBox(height: Tokens.spXl),
-                  _wrapActionEntrance(_buildActionArea(context)),
+                  _buildActionArea(context),
                 ],
               ),
             ),
@@ -228,39 +208,20 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
 
     return Stack(
       children: [
-        // Layer 0: 极光呼吸背景（t=0 即在场，不参与错峰入场，不重建）
+        // Layer 0: 极光呼吸背景（t=0 即在场，不参与淡入，不重建）
         AuroraBackground(engineState: widget.engineState),
 
-        // Layer 1: 居中悬浮内容 — 品牌与操作区按入场令牌错峰呈现
-        content,
+        // Layer 1: 居中悬浮内容 — 全体同帧经单一 FadeTransition 淡入
+        _wrapContentEntrance(inner),
       ],
     );
   }
 
-  /// 品牌区入场包装 — 8px 上移 + 淡入（[Tokens.curveEntrance] / 550ms）。
-  ///
-  /// 子组件经 [AnimatedBuilder.child] 传入，动画帧内不重建品牌文本。
-  Widget _wrapBrandingEntrance(Widget child) {
-    final anim = _brandingEntrance;
-    if (anim == null) return child;
-    return FadeTransition(
-      opacity: anim,
-      child: AnimatedBuilder(
-        animation: anim,
-        child: child,
-        builder: (context, staticChild) => Transform.translate(
-          offset: Offset(0, Tokens.entranceBrandingOffsetY * (1 - anim.value)),
-          child: staticChild,
-        ),
-      ),
-    );
-  }
-
-  /// 操作区（打开按钮/拖拽提示）入场包装 — 错峰淡入（t=+180ms / 550ms）。
-  Widget _wrapActionEntrance(Widget child) {
-    final anim = _actionEntrance;
-    if (anim == null) return child;
-    return FadeTransition(opacity: anim, child: child);
+  /// 居中内容统一淡入包装 — 单一 [FadeTransition]（[Tokens.curveEntrance] / 550ms）。
+  Widget _wrapContentEntrance(Widget child) {
+    final curve = _entranceCurve;
+    if (curve == null) return child;
+    return FadeTransition(opacity: curve, child: child);
   }
 
   /// 操作区 — 打开按钮与拖入提示交叉淡入淡出（静态子组件跨拖拽帧复用）。
