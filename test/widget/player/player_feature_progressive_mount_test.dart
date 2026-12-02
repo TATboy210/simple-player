@@ -54,7 +54,7 @@ void main() {
   });
 
   group('F10 渐进壳挂载与换订', () {
-    testWidgets('首帧树含渐进壳 (品牌 + 打开按钮 + 极光), 引擎构造计数 0, 壳 engineState 为 null', (
+    testWidgets('首帧树含纯极光渐进壳 (无品牌/提示/按钮), 引擎构造计数 0, 壳 engineState 为 null', (
       tester,
     ) async {
       final harness = _Harness();
@@ -72,16 +72,22 @@ void main() {
       expect(find.byType(AuroraBackground), findsOneWidget, reason: '极光背景随壳挂载');
       expect(
         find.byIcon(Icons.folder_open),
-        findsOneWidget,
-        reason: '打开按钮在壳首帧即可交互',
+        findsNothing,
+        reason: '壳期不渲染打开按钮 (纯极光壳)',
       );
       expect(
         find.text('S I M P L E   P L A Y E R'),
-        findsOneWidget,
-        reason: '品牌文字在壳首帧可见 (首帧内容非空壳)',
+        findsNothing,
+        reason: '壳期不渲染品牌文字 (用户裁定去突兀内容)',
+      );
+      expect(
+        find.byIcon(Icons.play_circle_outline),
+        findsNothing,
+        reason: '壳期不渲染拖拽提示 (纯极光壳)',
       );
       expect(find.byType(PlayerScreen), findsNothing);
       final shell = tester.widget<EmptyState>(find.byType(EmptyState));
+      expect(shell.shellMode, isTrue, reason: '壳实例启用 shellMode (纯极光)');
       expect(
         shell.engineState,
         isNull,
@@ -110,6 +116,50 @@ void main() {
         same(harness.engine.state),
         reason: 'post-ready 实例持 engine.state 真源 (双实例换订)',
       );
+      expect(postReady.shellMode, isFalse, reason: 'post-ready 真源非壳模式');
+      expect(
+        postReady.fadeInOnMount,
+        isTrue,
+        reason: 'post-ready 真源启用挂载淡入 (Tokens.durationFade = 400ms)',
+      );
+    });
+
+    testWidgets('EmptyState fadeInOnMount — 居中内容从 0 淡入至 1 (400ms)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: l10nDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: EmptyState(onOpenFile: () {}, fadeInOnMount: true),
+          ),
+        ),
+      );
+
+      expect(find.text('S I M P L E   P L A Y E R'), findsOneWidget);
+      expect(find.byIcon(Icons.folder_open), findsOneWidget);
+
+      final entranceFinder = find.descendant(
+        of: find.byType(EmptyState),
+        matching: find.byWidgetPredicate(
+          (w) => w is FadeTransition && w.child is AnimatedBuilder,
+        ),
+      );
+      expect(
+        entranceFinder,
+        findsOneWidget,
+        reason: '居中内容包裹于入口 FadeTransition',
+      );
+      final entranceFade = tester.widget<FadeTransition>(entranceFinder);
+      expect(entranceFade.opacity.value, closeTo(0.0, 0.01));
+
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(entranceFade.opacity.value, greaterThan(0.0));
+      expect(entranceFade.opacity.value, lessThan(1.0));
+
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(entranceFade.opacity.value, closeTo(1.0, 0.01));
     });
 
     testWidgets('init 失败 — 壳被错误 UI 替换 (既有行为零变化)', (tester) async {
@@ -207,8 +257,9 @@ void main() {
       addTearDown(harness.dispose);
       await tester.pumpWidget(harness.build());
 
-      // 壳期 (barrier 挂起) 点击打开按钮 — 经壳 EmptyState onOpenFile → 门禁。
-      await tester.tap(find.byIcon(Icons.folder_open));
+      // 壳期 (barrier 挂起) 触发打开命令 — 纯极光壳无按钮，经门禁入口入队。
+      final dynamic state = tester.state(find.byType(PlayerFeature));
+      await state.debugOpenFile();
       await tester.pump();
       expect(
         tester.takeException(),

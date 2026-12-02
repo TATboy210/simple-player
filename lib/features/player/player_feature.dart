@@ -114,24 +114,24 @@ class _PlayerFeatureState extends State<PlayerFeature> {
   /// 空置态实例缓存 — hover 改经 listenable 驱动后 EmptyState 的参数
   /// 全部生命周期稳定（notifier/tear-off 闭包），实例可恒定 identity
   /// （同 _settingsBundle 先例：每次 build 新建会侵蚀子树缓存）。
+  /// fadeInOnMount: true — post-ready 换订时居中内容经 Tokens.durationFade
+  /// (400ms) 淡入，与极光壳平滑衔接。
   late final EmptyState _emptyState = EmptyState(
     onOpenFile: () => unawaited(_openFile()),
     dragHoveringListenable: _dragHovering,
     engineState: _services.engine.state,
+    fadeInOnMount: true,
   );
 
-  /// F10 渐进壳实例 — 未就绪期挂载（pre-ready 渐进挂载，首帧内容非空壳：
-  /// 品牌 + 打开按钮 + 极光背景，窗口出现即有内容）。与 post-ready 真源
-  /// [_emptyState] 双实例策略：壳实例 engineState 置 null（壳期引擎安全 —
-  /// 不触引擎 bang 读法；Aurora ticker 壳期常驱仅启动数秒，可接受）；
-  /// onOpenFile 走同一 _openFile 入口（10-01 门禁：未就绪入单槽
-  /// latest-wins 排队，ready 后恰分发一次 — T-10-03 崩溃面 mitigation）。
-  /// late final + 全生命周期稳定参数（notifier/tear-off 闭包）— 实例恒定
-  /// identity（同 [_emptyState] 注释纪律），壳期内 build 重建不侵蚀子树缓存。
-  late final EmptyState _progressiveShell = EmptyState(
-    onOpenFile: () => unawaited(_openFile()),
-    dragHoveringListenable: _dragHovering,
+  /// F10 渐进壳实例 — 未就绪期挂载（pre-ready 渐进挂载，纯极光壳：
+  /// 仅渲染 AuroraBackground，无品牌文字/打开按钮/拖拽提示）。与 post-ready
+  /// 真源 [_emptyState] 双实例策略：壳实例 engineState 置 null（壳期引擎
+  /// 安全 — 不触引擎 bang 读法；Aurora ticker 壳期常驱仅启动数秒，可接受）。
+  /// late final + 全生命周期稳定参数 — 实例恒定 identity（同 [_emptyState]
+  /// 注释纪律），壳期内 build 重建不侵蚀子树缓存。
+  late final EmptyState _progressiveShell = const EmptyState(
     engineState: null,
+    shellMode: true,
   );
 
   /// F7 attach 前命令门禁 — pre-ready 待处理意图单槽（latest-wins）。
@@ -163,11 +163,10 @@ class _PlayerFeatureState extends State<PlayerFeature> {
     );
     _init();
     // G4 首内容帧锚（F10 触发点前移）— 渐进壳首帧即打点。post-frame 只进
-    // 诊断面，零 UI/时序副作用；语义「首个非空壳内容帧」不变（壳含品牌 +
-    // 打开按钮 + 极光背景），触发点从 _ready 置位帧提前到壳帧，口径为
-    // **壳帧**。真实内容帧口径另由 ready 块的 contentReady 锚承载（同口径
-    // 对照锚）；输出触发在 startup_timeline 侧（B1：锚齐才输出，壳帧先到
-    // 不产生带 null 字段的记录）。
+    // 诊断面，零 UI/时序副作用；语义「首个非空壳内容帧」不变（壳为纯极光
+    // 背景），触发点从 _ready 置位帧提前到壳帧，口径为 **壳帧**。真实内容帧
+    // 口径另由 ready 块的 contentReady 锚承载（同口径对照锚）；输出触发在
+    // startup_timeline 侧（B1：锚齐才输出，壳帧先到不产生带 null 字段的记录）。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       widget.startupTimeline.anchor(StartupTimeline.phaseFirstContentFrame);
     });
@@ -359,9 +358,9 @@ class _PlayerFeatureState extends State<PlayerFeature> {
   @override
   Widget build(BuildContext context) {
     if (_error) return _buildErrorState(context);
-    // F10 渐进挂载 — 未就绪分支挂渐进壳（品牌 + 打开按钮 + 极光背景），
-    // 窗口出现即有真实内容；壳实例 engineState 为 null（壳期引擎安全），
-    // 壳的打开按钮经 10-01 门禁入口自然排队（同一 _openFile 路径）。
+    // F10 渐进挂载 — 未就绪分支挂纯极光渐进壳（AuroraBackground only），
+    // 窗口出现即有极光呼吸背景；壳实例 engineState 为 null（壳期引擎安全），
+    // ready 后换订为淡入的 post-ready 真源 [_emptyState]。
     if (!_ready) return _progressiveShell;
     return _buildPlayerScreen();
   }
