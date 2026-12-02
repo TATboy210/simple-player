@@ -115,9 +115,8 @@ class _PlayerFeatureState extends State<PlayerFeature> {
   /// 全部生命周期稳定（notifier/tear-off 闭包），实例可恒定 identity
   /// （同 _settingsBundle 先例：每次 build 新建会侵蚀子树缓存）。
   /// fadeInOnMount: true — post-ready 换订时居中内容经亮窗稳定门控
-  /// （Tokens.entranceSettleDelay = 200ms）后，品牌（t=+100ms，8px 上移+淡入）
-  /// 与操作区（t=+180ms 淡入）各自以 Tokens.curveEntrance 历时
-  /// Tokens.durationStartupFade (550ms) 错峰落位，与极光壳平滑衔接。
+  /// （Tokens.entranceSettleDelay = 200ms）后，全体同帧以 Tokens.curveEntrance
+  /// 历时 Tokens.durationStartupFade (550ms) 统一淡入，与极光壳平滑衔接。
   late final EmptyState _emptyState = EmptyState(
     onOpenFile: () => unawaited(_openFile()),
     dragHoveringListenable: _dragHovering,

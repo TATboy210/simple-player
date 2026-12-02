@@ -121,22 +121,18 @@ void main() {
       expect(
         postReady.fadeInOnMount,
         isTrue,
-        reason: 'post-ready 真源启用挂载错峰入场 (Tokens.durationStartupFade = 550ms)',
+        reason: 'post-ready 真源启用挂载统一淡入 (Tokens.durationStartupFade = 550ms)',
       );
     });
 
-    test('冷启入场动效令牌 — 单源常量与编排参数锁', () {
+    test('冷启入场动效令牌 — 单源常量与门控参数锁', () {
       expect(Tokens.durationStartupFade, 550);
       expect(Tokens.curveEntrance, Curves.easeOutCubic);
-      expect(Tokens.staggerEntrance, 100);
-      expect(Tokens.staggerEntranceAction, 180);
       expect(Tokens.entranceSettleDelay, 200);
-      expect(Tokens.entranceBrandingOffsetY, Tokens.spSm);
-      expect(Tokens.staggerEntrance, lessThan(Tokens.staggerEntranceAction));
     });
 
     testWidgets(
-      'EmptyState fadeInOnMount — 亮窗沉淀门控(200ms)后错峰入场(品牌+100ms 8px上移淡入 / 按钮+180ms淡入 / 550ms)',
+      'EmptyState fadeInOnMount — 亮窗沉淀门控(200ms)后全体同帧单一 FadeTransition 淡入(550ms easeOutCubic)',
       (tester) async {
         await tester.pumpWidget(
           MaterialApp(
@@ -152,7 +148,18 @@ void main() {
         expect(find.text('S I M P L E   P L A Y E R'), findsOneWidget);
         expect(find.byIcon(Icons.folder_open), findsOneWidget);
 
-        // 定位 EmptyState 内部的品牌入场 FadeTransition 与操作区入场 FadeTransition。
+        // 居中内容整棵子树由单一 FadeTransition 包裹（品牌与打开按钮共享同一入场淡入）。
+        final entranceFadeFinder = find.descendant(
+          of: find.byType(EmptyState),
+          matching: find.byWidgetPredicate(
+            (w) => w is FadeTransition && w.child is RepaintBoundary,
+          ),
+        );
+        expect(
+          entranceFadeFinder,
+          findsOneWidget,
+          reason: '居中内容整块由单一 FadeTransition 包裹（无分段错峰）',
+        );
         final brandingFadeFinder = find.descendant(
           of: find.byType(EmptyState),
           matching: find.ancestor(
@@ -160,96 +167,63 @@ void main() {
             matching: find.byType(FadeTransition),
           ),
         );
-        final entranceFadesFinder = find.descendant(
-          of: find.byType(EmptyState),
-          matching: find.byWidgetPredicate(
-            (w) => w is FadeTransition && w.child is AnimatedBuilder,
-          ),
-        );
         expect(brandingFadeFinder, findsOneWidget);
-        // 品牌层(FadeTransition -> AnimatedBuilder -> Transform) 与
-        // 操作层(FadeTransition -> AnimatedBuilder -> SizedBox) 均以 AnimatedBuilder 为子。
-        expect(entranceFadesFinder, findsNWidgets(2));
-
-        final brandingFade = tester.widget<FadeTransition>(brandingFadeFinder);
-        final actionFade = tester
-            .widgetList<FadeTransition>(entranceFadesFinder)
-            .firstWhere((w) => !identical(w, brandingFade));
-
-        double brandingTranslateY() {
-          final transform = tester.widget<Transform>(
-            find
-                .ancestor(
-                  of: find.text('S I M P L E   P L A Y E R'),
-                  matching: find.byType(Transform),
-                )
-                .first,
-          );
-          return transform.transform.getTranslation().y;
-        }
-
-        // t=0: 挂载首帧，品牌与操作区均未入场，品牌位于 +8px 起点。
-        expect(brandingFade.opacity.value, closeTo(0.0, 0.01));
-        expect(actionFade.opacity.value, closeTo(0.0, 0.01));
+        final entranceFade = tester.widget<FadeTransition>(entranceFadeFinder);
         expect(
-          brandingTranslateY(),
-          closeTo(Tokens.entranceBrandingOffsetY, 0.01),
+          identical(
+            entranceFade,
+            tester.widget<FadeTransition>(brandingFadeFinder),
+          ),
+          isTrue,
+          reason: '品牌与操作区共享同一单一 FadeTransition',
+        );
+        expect(
+          find.descendant(
+            of: entranceFadeFinder,
+            matching: find.byIcon(Icons.folder_open),
+          ),
+          findsOneWidget,
+          reason: '打开按钮同在单一入口 FadeTransition 内同帧出现',
+        );
+        // 品牌区不再叠加任何入场 Transform 位移包装。
+        expect(
+          find.descendant(
+            of: find.byType(EmptyState),
+            matching: find.ancestor(
+              of: find.text('S I M P L E   P L A Y E R'),
+              matching: find.byType(Transform),
+            ),
+          ),
+          findsNothing,
+          reason: '去错峰后品牌无 8px 入场平移',
         );
 
-        // t=150ms: 仍在 200ms 沉淀门控窗口内，入场动画尚未启动。
+        // t=0: 挂载首帧，全体居中内容透明度为 0。
+        expect(entranceFade.opacity.value, closeTo(0.0, 0.01));
+
+        // t=150ms: 仍在 200ms 沉淀门控窗口内，淡入尚未启动。
         await tester.pump(const Duration(milliseconds: 150));
         expect(
-          brandingFade.opacity.value,
+          entranceFade.opacity.value,
           closeTo(0.0, 0.01),
-          reason: '门控期未满 200ms 不应提前启动品牌入场',
-        );
-        expect(
-          actionFade.opacity.value,
-          closeTo(0.0, 0.01),
-          reason: '门控期未满 200ms 不应提前启动操作区入场',
+          reason: '门控期未满 200ms 不应提前启动淡入',
         );
 
-        // t=200ms: 门控到期触发 forward；再推进 140ms（入场内 t=+140ms）：
-        // 品牌已过 +100ms 起点开始上移淡入，操作区未到 +180ms 仍保持 0。
+        // t=200ms: 门控到期触发 forward；再推进 275ms（550ms 中点）：
+        // easeOutCubic 在 t=0.5 处值为 0.875（显著高于线性 0.5）。
         await tester.pump(const Duration(milliseconds: 50));
-        await tester.pump(const Duration(milliseconds: 140));
+        await tester.pump(const Duration(milliseconds: 275));
+        expect(entranceFade.opacity.value, greaterThan(0.5));
+        expect(entranceFade.opacity.value, lessThan(1.0));
         expect(
-          brandingFade.opacity.value,
-          greaterThan(0.0),
-          reason: '入场 +140ms 品牌应已开始淡入 (t=+100ms)',
-        );
-        expect(brandingFade.opacity.value, lessThan(1.0));
-        expect(
-          brandingTranslateY(),
-          lessThan(Tokens.entranceBrandingOffsetY),
-          reason: '品牌应同步向上位移离开 +8px 起点',
-        );
-        expect(brandingTranslateY(), greaterThan(0.0));
-        expect(
-          actionFade.opacity.value,
-          closeTo(0.0, 0.01),
-          reason: '入场 +140ms 早于操作区起点 +180ms，操作区必须滞后于品牌',
+          entranceFade.opacity.value,
+          closeTo(Tokens.curveEntrance.transform(0.5), 0.02),
+          reason: '入场曲线应为 Tokens.curveEntrance (easeOutCubic)',
         );
 
-        // 入场 +300ms：两者均在途中且品牌领先操作区。
-        await tester.pump(const Duration(milliseconds: 160));
-        expect(actionFade.opacity.value, greaterThan(0.0));
-        expect(actionFade.opacity.value, lessThan(1.0));
-        expect(
-          brandingFade.opacity.value,
-          greaterThan(actionFade.opacity.value),
-          reason: '错峰编排中品牌进度持续领先操作区',
-        );
-
-        // 入场 +660ms：品牌 550ms 段 (100..650ms) 已落位，操作区 (180..730ms) 仍在收尾。
-        await tester.pump(const Duration(milliseconds: 360));
-        expect(brandingFade.opacity.value, closeTo(1.0, 0.01));
-        expect(brandingTranslateY(), closeTo(0.0, 0.01));
-        expect(actionFade.opacity.value, lessThan(1.0));
-
-        // 入场 +750ms：操作区亦完整落位。
-        await tester.pump(const Duration(milliseconds: 90));
-        expect(actionFade.opacity.value, closeTo(1.0, 0.01));
+        // 入场 +560ms（超过 550ms）：全体居中内容完整落位 1.0。
+        await tester.pump(const Duration(milliseconds: 285));
+        expect(entranceFade.opacity.value, closeTo(1.0, 0.01));
       },
     );
 
@@ -270,7 +244,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       expect(tester.takeException(), isNull);
 
-      // 2. disableAnimations = true：跳过沉淀门控与错峰动画，立即落位 1.0。
+      // 2. disableAnimations = true：跳过沉淀门控与淡入动画，立即落位 1.0。
       await tester.pumpWidget(
         MediaQuery(
           data: const MediaQueryData(disableAnimations: true),
@@ -283,16 +257,15 @@ void main() {
           ),
         ),
       );
-      final brandingFade = tester.widget<FadeTransition>(
+      final entranceFade = tester.widget<FadeTransition>(
         find.descendant(
           of: find.byType(EmptyState),
-          matching: find.ancestor(
-            of: find.text('S I M P L E   P L A Y E R'),
-            matching: find.byType(FadeTransition),
+          matching: find.byWidgetPredicate(
+            (w) => w is FadeTransition && w.child is RepaintBoundary,
           ),
         ),
       );
-      expect(brandingFade.opacity.value, closeTo(1.0, 0.01));
+      expect(entranceFade.opacity.value, closeTo(1.0, 0.01));
     });
 
     testWidgets('init 失败 — 壳被错误 UI 替换 (既有行为零变化)', (tester) async {
