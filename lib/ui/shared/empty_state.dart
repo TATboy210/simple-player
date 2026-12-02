@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../kernel/engine/engine_state.dart';
 
 import 'package:flutter/foundation.dart';
@@ -35,8 +37,11 @@ class EmptyState extends StatefulWidget {
   /// F10 渐进壳模式 — 仅渲染 [AuroraBackground]，不呈现品牌文字/打开按钮/拖拽提示。
   final bool shellMode;
 
-  /// 挂载时居中内容淡入动效 — post-ready 真源实例从 0 → 1 淡入
-  ///（[Tokens.durationFade] = 400ms），避免壳到内容切换时的突兀跳变。
+  /// 挂载时居中内容错峰入场动效 — post-ready 真源实例在首帧沉淀门控
+  /// （[Tokens.entranceSettleDelay]）后，品牌（t=+[Tokens.staggerEntrance]，
+  /// 上移 [Tokens.entranceBrandingOffsetY] + 淡入）与操作区（t=+
+  /// [Tokens.staggerEntranceAction] 淡入）各自经 [Tokens.curveEntrance]
+  /// 历时 [Tokens.durationStartupFade] 平滑落位。
   final bool fadeInOnMount;
 
   const EmptyState({
@@ -54,10 +59,19 @@ class EmptyState extends StatefulWidget {
 }
 
 class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
+  /// 入场总时长 = 操作区错峰起点 + 单段淡入时长（确保两段均完整走完 550ms）。
+  static const int _entranceTotalMs =
+      Tokens.staggerEntranceAction + Tokens.durationStartupFade;
+
   late final AnimationController _dragAnim;
   late final CurvedAnimation _dragCurve;
   AnimationController? _entranceAnim;
-  CurvedAnimation? _entranceCurve;
+  CurvedAnimation? _brandingEntrance;
+  CurvedAnimation? _actionEntrance;
+  Timer? _entranceSettleTimer;
+
+  /// 系统"减少动画"偏好 — 在 [didChangeDependencies] 同步，减少动画时直落终态。
+  bool _reducedMotion = false;
 
   @override
   void initState() {
@@ -74,21 +88,74 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
       reverseCurve: Curves.easeIn,
     );
     if (widget.fadeInOnMount && !widget.shellMode) {
-      _entranceAnim = AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: Tokens.durationFade),
-      );
-      _entranceCurve = CurvedAnimation(
-        parent: _entranceAnim!,
-        curve: Curves.easeOut,
-      );
-      _entranceAnim!.forward();
+      _initEntranceAnimation();
     }
     // AnimatedBuilder 驱动重建，addListener+setState 会导致整个 build() 每帧重建
     // （包括 AuroraBackground），AnimatedBuilder 只重建包裹的子树
 
     widget.dragHoveringListenable?.addListener(_onHoverChanged);
     _syncHoverAnim();
+  }
+
+  /// 初始化冷启错峰入场控制器与亮窗稳定门控。
+  ///
+  /// Side effect: 注册首帧 post-frame 回调，回调后启动 [Tokens.entranceSettleDelay]
+  /// 延迟定时器再触发入场动效（不延后首帧绘制，startup_anchors 语义零改动）。
+  void _initEntranceAnimation() {
+    final entrance = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: _entranceTotalMs),
+    );
+    _entranceAnim = entrance;
+    _brandingEntrance = CurvedAnimation(
+      parent: entrance,
+      curve: const Interval(
+        Tokens.staggerEntrance / _entranceTotalMs,
+        (Tokens.staggerEntrance + Tokens.durationStartupFade) /
+            _entranceTotalMs,
+        curve: Tokens.curveEntrance,
+      ),
+    );
+    _actionEntrance = CurvedAnimation(
+      parent: entrance,
+      curve: const Interval(
+        Tokens.staggerEntranceAction / _entranceTotalMs,
+        1.0,
+        curve: Tokens.curveEntrance,
+      ),
+    );
+    // 门控：等挂载首帧完成绘制后再起 settle 计时，避开亮窗/GPU 管线预热期掉帧。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _reducedMotion) return;
+      _entranceSettleTimer?.cancel();
+      _entranceSettleTimer = Timer(
+        const Duration(milliseconds: Tokens.entranceSettleDelay),
+        _startEntrance,
+      );
+    });
+  }
+
+  /// 稳定门控到期 — 启动入场错峰编排。
+  void _startEntrance() {
+    _entranceSettleTimer = null;
+    final entrance = _entranceAnim;
+    if (!mounted || entrance == null) return;
+    if (_reducedMotion) {
+      entrance.value = 1.0;
+      return;
+    }
+    entrance.forward();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reducedMotion = MediaQuery.disableAnimationsOf(context);
+    if (_reducedMotion) {
+      _entranceSettleTimer?.cancel();
+      _entranceSettleTimer = null;
+      _entranceAnim?.value = 1.0;
+    }
   }
 
   /// 当前生效的 hover 状态 — listenable 优先，bool 参数为旧路径兜底。
@@ -124,7 +191,10 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
   @override
   void dispose() {
     widget.dragHoveringListenable?.removeListener(_onHoverChanged);
-    _entranceCurve?.dispose();
+    _entranceSettleTimer?.cancel();
+    _entranceSettleTimer = null;
+    _brandingEntrance?.dispose();
+    _actionEntrance?.dispose();
     _entranceAnim?.dispose();
     _dragCurve.dispose();
     _dragAnim.dispose();
@@ -137,8 +207,65 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
       return AuroraBackground(engineState: widget.engineState);
     }
 
+    final branding = _wrapBrandingEntrance(_buildBranding(context));
+    final content = widget.onOpenFile != null
+        ? RepaintBoundary(
+            child: Align(
+              alignment: Alignment.center,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  branding,
+                  const SizedBox(height: Tokens.spXl),
+                  _wrapActionEntrance(_buildActionArea(context)),
+                ],
+              ),
+            ),
+          )
+        : RepaintBoundary(
+            child: Align(alignment: Alignment.center, child: branding),
+          );
+
+    return Stack(
+      children: [
+        // Layer 0: 极光呼吸背景（t=0 即在场，不参与错峰入场，不重建）
+        AuroraBackground(engineState: widget.engineState),
+
+        // Layer 1: 居中悬浮内容 — 品牌与操作区按入场令牌错峰呈现
+        content,
+      ],
+    );
+  }
+
+  /// 品牌区入场包装 — 8px 上移 + 淡入（[Tokens.curveEntrance] / 550ms）。
+  ///
+  /// 子组件经 [AnimatedBuilder.child] 传入，动画帧内不重建品牌文本。
+  Widget _wrapBrandingEntrance(Widget child) {
+    final anim = _brandingEntrance;
+    if (anim == null) return child;
+    return FadeTransition(
+      opacity: anim,
+      child: AnimatedBuilder(
+        animation: anim,
+        child: child,
+        builder: (context, staticChild) => Transform.translate(
+          offset: Offset(0, Tokens.entranceBrandingOffsetY * (1 - anim.value)),
+          child: staticChild,
+        ),
+      ),
+    );
+  }
+
+  /// 操作区（打开按钮/拖拽提示）入场包装 — 错峰淡入（t=+180ms / 550ms）。
+  Widget _wrapActionEntrance(Widget child) {
+    final anim = _actionEntrance;
+    if (anim == null) return child;
+    return FadeTransition(opacity: anim, child: child);
+  }
+
+  /// 操作区 — 打开按钮与拖入提示交叉淡入淡出（静态子组件跨拖拽帧复用）。
+  Widget _buildActionArea(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    // 静态子组件 — 只构建一次，跨动画帧复用
     final openButton = GlassButton(
       icon: Icons.folder_open,
       label: l10n.openFile,
@@ -148,68 +275,34 @@ class _EmptyStateState extends State<EmptyState> with TickerProviderStateMixin {
     );
     final dragHint = _buildDragHint(context);
 
-    Widget content = widget.onOpenFile != null
-        ? AnimatedBuilder(
-            animation: _dragAnim,
-            builder: (context, _) {
-              return RepaintBoundary(
-                child: Align(
-                  alignment: Alignment.center,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _buildBranding(context),
-                      const SizedBox(height: Tokens.spXl),
-                      SizedBox(
-                        height: Tokens.emptyActionAreaHeight,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            FadeTransition(
-                              opacity: ReverseAnimation(_dragCurve),
-                              child: Transform.scale(
-                                scale:
-                                    1.0 -
-                                    Tokens.emptyOpenButtonShrink *
-                                        _dragCurve.value,
-                                child: openButton,
-                              ),
-                            ),
-                            IgnorePointer(
-                              child: FadeTransition(
-                                opacity: _dragCurve,
-                                child: Transform.translate(
-                                  offset: Offset(
-                                    0,
-                                    Tokens.spSm * (1 - _dragCurve.value),
-                                  ),
-                                  child: dragHint,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+    return AnimatedBuilder(
+      animation: _dragAnim,
+      builder: (context, _) {
+        return SizedBox(
+          height: Tokens.emptyActionAreaHeight,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              FadeTransition(
+                opacity: ReverseAnimation(_dragCurve),
+                child: Transform.scale(
+                  scale: 1.0 - Tokens.emptyOpenButtonShrink * _dragCurve.value,
+                  child: openButton,
+                ),
+              ),
+              IgnorePointer(
+                child: FadeTransition(
+                  opacity: _dragCurve,
+                  child: Transform.translate(
+                    offset: Offset(0, Tokens.spSm * (1 - _dragCurve.value)),
+                    child: dragHint,
                   ),
                 ),
-              );
-            },
-          )
-        : Align(alignment: Alignment.center, child: _buildBranding(context));
-
-    if (_entranceCurve != null) {
-      content = FadeTransition(opacity: _entranceCurve!, child: content);
-    }
-
-    return Stack(
-      children: [
-        // Layer 0: 极光呼吸背景（不参与动画，不重建）
-        AuroraBackground(engineState: widget.engineState),
-
-        // Layer 1: 居中悬浮内容 — AnimatedBuilder 只重建动画相关子树
-        content,
-      ],
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
