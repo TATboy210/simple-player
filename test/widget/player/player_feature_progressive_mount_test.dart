@@ -121,19 +121,15 @@ void main() {
       expect(
         postReady.fadeInOnMount,
         isTrue,
-        reason: 'post-ready 真源启用挂载统一淡入 (Tokens.durationStartupFade = 550ms)',
+        reason: 'post-ready 真源启用挂载淡入 (Tokens.durationFade = 400ms)',
       );
     });
 
-    test('冷启入场动效令牌 — 单源常量与门控参数锁', () {
-      expect(Tokens.durationStartupFade, 550);
-      expect(Tokens.curveEntrance, Curves.easeOutCubic);
-      expect(Tokens.entranceSettleDelay, 200);
-    });
-
     testWidgets(
-      'EmptyState fadeInOnMount — 亮窗沉淀门控(200ms)后全体同帧单一 FadeTransition 淡入(550ms easeOutCubic)',
+      'EmptyState fadeInOnMount — 挂载即以单一 FadeTransition 淡入(400ms easeOut, 无门控, 内容同帧出现)',
       (tester) async {
+        expect(Tokens.durationFade, 400);
+
         await tester.pumpWidget(
           MaterialApp(
             localizationsDelegates: l10nDelegates,
@@ -148,7 +144,7 @@ void main() {
         expect(find.text('S I M P L E   P L A Y E R'), findsOneWidget);
         expect(find.byIcon(Icons.folder_open), findsOneWidget);
 
-        // 居中内容整棵子树由单一 FadeTransition 包裹（品牌与打开按钮共享同一入场淡入）。
+        // 居中内容整棵子树由单一 FadeTransition 包裹（品牌与打开按钮同帧出现）。
         final entranceFadeFinder = find.descendant(
           of: find.byType(EmptyState),
           matching: find.byWidgetPredicate(
@@ -158,7 +154,7 @@ void main() {
         expect(
           entranceFadeFinder,
           findsOneWidget,
-          reason: '居中内容整块由单一 FadeTransition 包裹（无分段错峰）',
+          reason: '居中内容整块由单一 FadeTransition 包裹',
         );
         final brandingFadeFinder = find.descendant(
           of: find.byType(EmptyState),
@@ -185,88 +181,32 @@ void main() {
           findsOneWidget,
           reason: '打开按钮同在单一入口 FadeTransition 内同帧出现',
         );
-        // 品牌区不再叠加任何入场 Transform 位移包装。
-        expect(
-          find.descendant(
-            of: find.byType(EmptyState),
-            matching: find.ancestor(
-              of: find.text('S I M P L E   P L A Y E R'),
-              matching: find.byType(Transform),
-            ),
-          ),
-          findsNothing,
-          reason: '去错峰后品牌无 8px 入场平移',
-        );
 
-        // t=0: 挂载首帧，全体居中内容透明度为 0。
+        // t=0: 挂载首帧起点为 0。
         expect(entranceFade.opacity.value, closeTo(0.0, 0.01));
 
-        // t=150ms: 仍在 200ms 沉淀门控窗口内，淡入尚未启动。
-        await tester.pump(const Duration(milliseconds: 150));
+        // t=50ms: 无 200ms 门控延迟，挂载后立即启动淡入。
+        await tester.pump(const Duration(milliseconds: 50));
         expect(
           entranceFade.opacity.value,
-          closeTo(0.0, 0.01),
-          reason: '门控期未满 200ms 不应提前启动淡入',
+          greaterThan(0.0),
+          reason: '无门控延迟，挂载后 50ms 必须已在淡入中',
         );
 
-        // t=200ms: 门控到期触发 forward；再推进 275ms（550ms 中点）：
-        // easeOutCubic 在 t=0.5 处值为 0.875（显著高于线性 0.5）。
-        await tester.pump(const Duration(milliseconds: 50));
-        await tester.pump(const Duration(milliseconds: 275));
-        expect(entranceFade.opacity.value, greaterThan(0.5));
+        // t=200ms (400ms 中点): 匹配 Curves.easeOut.transform(0.5)。
+        await tester.pump(const Duration(milliseconds: 150));
         expect(entranceFade.opacity.value, lessThan(1.0));
         expect(
           entranceFade.opacity.value,
-          closeTo(Tokens.curveEntrance.transform(0.5), 0.02),
-          reason: '入场曲线应为 Tokens.curveEntrance (easeOutCubic)',
+          closeTo(Curves.easeOut.transform(0.5), 0.02),
+          reason: '入场曲线为 Curves.easeOut，时长 Tokens.durationFade (400ms)',
         );
 
-        // 入场 +560ms（超过 550ms）：全体居中内容完整落位 1.0。
-        await tester.pump(const Duration(milliseconds: 285));
+        // t=450ms (超过 400ms): 全体居中内容完整落位 1.0。
+        await tester.pump(const Duration(milliseconds: 250));
         expect(entranceFade.opacity.value, closeTo(1.0, 0.01));
       },
     );
-
-    testWidgets('EmptyState fadeInOnMount — 门控期卸载取消定时器零异常且支持减少动画直落终态', (
-      tester,
-    ) async {
-      // 1. 门控期内提前卸载：不得残留 pending timer。
-      await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: l10nDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
-            body: EmptyState(onOpenFile: () {}, fadeInOnMount: true),
-          ),
-        ),
-      );
-      await tester.pump(const Duration(milliseconds: 50));
-      await tester.pumpWidget(const SizedBox.shrink());
-      expect(tester.takeException(), isNull);
-
-      // 2. disableAnimations = true：跳过沉淀门控与淡入动画，立即落位 1.0。
-      await tester.pumpWidget(
-        MediaQuery(
-          data: const MediaQueryData(disableAnimations: true),
-          child: MaterialApp(
-            localizationsDelegates: l10nDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Scaffold(
-              body: EmptyState(onOpenFile: () {}, fadeInOnMount: true),
-            ),
-          ),
-        ),
-      );
-      final entranceFade = tester.widget<FadeTransition>(
-        find.descendant(
-          of: find.byType(EmptyState),
-          matching: find.byWidgetPredicate(
-            (w) => w is FadeTransition && w.child is RepaintBoundary,
-          ),
-        ),
-      );
-      expect(entranceFade.opacity.value, closeTo(1.0, 0.01));
-    });
 
     testWidgets('init 失败 — 壳被错误 UI 替换 (既有行为零变化)', (tester) async {
       final barrier = Completer<void>();

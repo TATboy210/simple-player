@@ -160,17 +160,6 @@ class Tokens {
   // durationFade=400,后者驱动 center_controls 中心播放/暂停图标,隔离影响)
   static const durationControlsFade = 150;
 
-  /// 冷启入场淡入时长（毫秒）— 空置态居中内容统一淡入时长，
-  /// 独立于 [durationFade]（center_controls 播放/暂停图标保持 400ms）。
-  static const durationStartupFade = 550;
-
-  /// 入场统一缓动曲线 — ease-out 减速落位（设计系统入场动效单源）。
-  static const Curve curveEntrance = Curves.easeOutCubic;
-
-  /// 冷启亮窗稳定门控延迟（毫秒）— 首帧挂载后等待窗口/GPU 管线沉淀再启动
-  /// 入场动效，缓解 profile 快速首帧在管线预热掉帧期播完淡入的粗糙感。
-  static const entranceSettleDelay = 200;
-
   /// 视频面拖窗缩放防抖（毫秒）— MpvVideo 默认 80ms，拖动中短暂停顿就会
   /// 触发一次 mpv 渲染目标重分配（4K 下可能掉帧）；提到 150ms 让停顿不再
   /// 中途重分配，停手后约 150ms 内补出清晰帧。文件切换/首帧走立即路径，
