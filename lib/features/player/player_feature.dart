@@ -22,6 +22,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../kernel/window_bridge/service/window_service.dart';
 import '../../kernel/diagnostics/kernel_logger.dart';
+import '../../kernel/lifecycle/single_instance_adapter.dart';
 import '../../kernel/diagnostics/startup_timeline.dart';
 import '../../kernel/engine/engine_state.dart';
 import '../../kernel/player_services.dart';
@@ -161,6 +162,15 @@ class _PlayerFeatureState extends State<PlayerFeature> {
         await _services.controller.openAndPlay(path);
       },
     );
+    // 二次启动路由挂接（12-02 D-03）— 注册外部路径投递缝（routeExternal-
+    // Paths）。位置约束：必须在 _services 构造之后——hub pending 单槽的
+    // 注册冲刷是同步直投（routeExternalPaths → _onFilesDropped →
+    // _services.isReady 门禁），_services 未初始化时冲刷即
+    // LateInitializationError（早投递行为锁测试实证）。早于本注册到达的
+    // hub pending 在此冲刷恰一次（latest-wins），feature 自身 pre-ready
+    // 门禁（_PendingMediaCommand 单槽）继续兜引擎未就绪窗口，双层缓冲
+    // 语义一致。
+    SecondInstanceRouteHub.registerPlayPathsSink(routeExternalPaths);
     _init();
     // G4 首内容帧锚（F10 触发点前移）— 渐进壳首帧即打点。post-frame 只进
     // 诊断面，零 UI/时序副作用；语义「首个非空壳内容帧」不变（壳为纯极光
@@ -345,10 +355,19 @@ class _PlayerFeatureState extends State<PlayerFeature> {
 
   /// Test-only 门禁触发面 — 拖放入口直触发（同上）。
   @visibleForTesting
-  void debugFilesDropped(List<String> paths) => _onFilesDropped(paths);
+  void debugFilesDropped(List<String> paths) => routeExternalPaths(paths);
+
+  /// 外部路径入播公开缝 — 二次启动白名单参数投递面（12-02 D-03）。
+  ///
+  /// 由 [SecondInstanceRouteHub.registerPlayPathsSink] 在 initState 挂接；
+  /// 语义与拖入完全同路径（_onFilesDropped：PathValidator 缝内双门一致性
+  /// 再过滤无害 + F7 pre-ready 单槽 pending 兜底）。debugFilesDropped 同形
+  /// 提升为本正式公开方法，别名保留（零行为变更，12-02 计划授权命名自主）。
+  void routeExternalPaths(List<String> paths) => _onFilesDropped(paths);
 
   @override
   void dispose() {
+    SecondInstanceRouteHub.unregisterPlayPathsSink(routeExternalPaths);
     _filePickerCoordinator.dispose();
     _services.dispose();
     _dragHovering.dispose();

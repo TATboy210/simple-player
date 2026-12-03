@@ -67,6 +67,34 @@ Future<void> main(List<String> args) {
             );
             exit(0);
           }
+          // ── 二次启动事件接线（12-02 D-03）──
+          // WindowService 构造提前到锁请求后（纯 Dart 组装零平台面）：
+          // 事件监听紧随锁持有注册，收窄「native ListenLoop 已在收连接、
+          // Dart 侧 listener 未注册」的事件丢失窗口（addListener 之前的
+          // 事件按 nativeapi 语义无人接收）。
+          final windowService = WindowService();
+          _secondInstanceSession = SingleInstanceAdapter.startSession(
+            onRoute: (route) {
+              // D-03：focusOnly / playPaths 都先聚焦。聚焦失败不阻断
+              // playPaths 投递（init 失败降级路径 _native 为 null → 静默
+              // no-op；容纳 on Object 与 windowService.init 同口径）。
+              try {
+                windowService.focus();
+              } on Object catch (error) {
+                KernelLogger.I.w(
+                  '[main] second-instance focus failed: $error',
+                );
+              }
+              switch (route) {
+                case FocusOnlyRoute():
+                  break;
+                case PlayPathsRoute(:final paths):
+                  // 直接投递 hub（PlayerFeature 缺席时入 pending 单槽，
+                  // initState 注册即冲刷——路由层不等待不轮询）。
+                  SecondInstanceRouteHub.deliverPlayPaths(paths);
+              }
+            },
+          );
           // Dart 侧图像缓存治理 (v0.0.9 内存) — Flutter 默认 1000 条/100MB
           // 对播放器场景过大 (缩略图 LRU 之外的双层缓存), 压到 500 条/32MB.
           // 预期省 ~50-70MB RSS (大量列表滚动时) 且不产生可感知重解码.
@@ -100,8 +128,9 @@ Future<void> main(List<String> args) {
           // 当前 runner 窗口在 windowService.init() 内绑定。
 
           // 启动时序诊断 — 打点式纯计时器，无 UI 广播职责（见 StartupTimeline 注释）。
+          // windowService 构造已提前到单实例锁接线处（12-02：事件监听紧随
+          // 锁持有注册），此处仅继续 init 时序。
           final startupTimeline = StartupTimeline();
-          final windowService = WindowService();
           String? windowInitError;
           try {
             // 故障注入：在真正调用 init 前抛出，走同一 try/catch 容纳路径（UAT Test 16）。
@@ -202,6 +231,13 @@ Future<void> main(List<String> args) {
 
 /// marionette 日志收集器 — 仅 debug 构建接线 (见 main() 的 zone print 拦截)。
 final PrintLogCollector _marionetteLogCollector = PrintLogCollector();
+
+/// 二次启动事件会话持有 — 进程生命周期持有使 NativeCallable.listener 存活
+/// （native ListenLoop 线程 post 回主 isolate 的投递面）；显式不 dispose
+/// （进程退出即释放，12-02 D-03）。纯持有可能无读点 — unused_element 有据
+/// 豁免（持有即语义，同 ThumbnailService.cacheLength ignore 先例）。
+// ignore: unused_element
+SingleInstanceSession? _secondInstanceSession;
 
 /// 首帧栅格化后亮窗 — 窗口出现即带完整首帧内容（v0.0.4 空白窗口修复）。
 ///

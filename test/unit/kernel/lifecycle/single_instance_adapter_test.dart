@@ -100,7 +100,7 @@ void main() {
     });
 
     test('Test 4: delegate seam true/false 两形态各自触发', () {
-      var calls = <List<String>>[];
+      final calls = <List<String>>[];
       SingleInstanceAdapter.requestLockDelegate = (identifier, arguments) {
         expect(identifier, SingleInstanceAdapter.lockIdentifier);
         calls.add(arguments);
@@ -114,7 +114,7 @@ void main() {
         ['C:/videos/a.mp4'],
       ]);
 
-      SingleInstanceAdapter.requestLockDelegate = (_, __) => false;
+      SingleInstanceAdapter.requestLockDelegate = (_, _) => false;
       expect(SingleInstanceAdapter.requestLock(arguments: []), isFalse);
     });
   });

@@ -336,6 +336,14 @@ class WindowService {
     _native?.minimize();
   }
 
+  /// 聚焦窗口 — 二次启动路由（12-02 D-03）纯命令转发，与 minimize/
+  /// startResizing 同款端口透传形态。未绑定/已释放静默 no-op（bootstrap
+  /// 早期二启聚焦时窗口可能尚未 init 绑定，属正常形态不报错）。
+  void focus() {
+    if (_disposed) return;
+    _native?.focus();
+  }
+
   Future<void> startDragging() async {
     // 降级模式（init 失败）下窗口未绑定 — 手势回调静默无效，不抛。
     if (!_disposed) _native?.startDragging();

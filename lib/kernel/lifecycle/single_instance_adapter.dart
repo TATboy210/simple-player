@@ -29,6 +29,8 @@ import 'dart:async' show FutureOr;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:nativeapi/nativeapi.dart' as na;
 
+import '../services/path_validator.dart';
+
 /// 二次启动路由判定结果 — sealed 二形态（D-03 裁决：白名单文件参数 →
 /// 聚焦 + 入库链路播放；非白名单/无参数 → 仅聚焦）。
 sealed class SecondInstanceRoute {
@@ -51,12 +53,31 @@ final class PlayPathsRoute extends SecondInstanceRoute {
 
 /// 二次启动参数 → 路由判定（纯函数，FFI-free——单测直接驱动）。
 ///
-/// Task 1 naive 形态：非空即 playPaths 原样透传。四形态过滤（.exe/.dll
-/// 结尾项跳过 / `-` 开头 flag 项跳过 / 逐个 PathValidator 白名单校验）在
-/// 12-02 Task 2 细化（RED→GREEN 单测锁定）。
+/// 二次启动参数 → 路由判定（纯函数，FFI-free——单测直接驱动）。
+///
+/// 四形态过滤（D-03 / T-12-03 mitigation，R6 红线）：
+/// 1. 空/空白项跳过；
+/// 2. `-` 开头 flag 项跳过（runner 不产生，防第三方启动器注入）；
+/// 3. `.exe`/`.dll` 结尾跳过 — 二次实例 argv[0] 是自身可执行文件路径
+///    （生产 runner GetCommandLineArguments 已剥 argv[0]，utils.cpp
+///    skip-first 循环实锚；此为防御保留——计划口径）；
+/// 4. 其余逐个过 [PathValidator.validate] 单一校验门（validate == null 才
+///    入选；URL 白名单与本地扩展名白名单同门，零放宽）。
+/// 入选为空 → [FocusOnlyRoute]（仅聚焦、零错误噪音）；否则
+/// [PlayPathsRoute]（入选子集，原样顺序）。
 SecondInstanceRoute classifySecondInstanceArgs(List<String> rawArgs) {
-  if (rawArgs.isEmpty) return const FocusOnlyRoute();
-  return PlayPathsRoute(List.unmodifiable(rawArgs));
+  final paths = <String>[];
+  for (final arg in rawArgs) {
+    final trimmed = arg.trim();
+    if (trimmed.isEmpty) continue;
+    if (trimmed.startsWith('-')) continue;
+    final lower = trimmed.toLowerCase();
+    if (lower.endsWith('.exe') || lower.endsWith('.dll')) continue;
+    if (PathValidator.validate(trimmed) != null) continue;
+    paths.add(trimmed);
+  }
+  if (paths.isEmpty) return const FocusOnlyRoute();
+  return PlayPathsRoute(List.unmodifiable(paths));
 }
 
 /// 二次启动事件 → 路由投递的单点桥（静态槽位）。
