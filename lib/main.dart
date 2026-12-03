@@ -16,6 +16,7 @@ import 'kernel/diagnostics/global_error_hooks.dart';
 import 'kernel/diagnostics/kernel_logger.dart';
 import 'kernel/diagnostics/runtime_environment_report.dart';
 import 'kernel/diagnostics/startup_timeline.dart';
+import 'kernel/lifecycle/single_instance_adapter.dart';
 import 'kernel/window_bridge/service/window_metrics_observer.dart';
 import 'kernel/window_bridge/service/window_service.dart';
 import 'ui/dialogs/settings/diagnostic_log_target.dart';
@@ -29,9 +30,14 @@ const uatFaultWindowInit = bool.fromEnvironment('UAT_FAULT_WINDOW_INIT');
 
 /// 应用组合根：在同一 guarded zone 内初始化并启动应用。
 ///
+/// [args] 为 runner 经 `set_dart_entrypoint_arguments` 注入的命令行参数
+/// （main.cpp GetCommandLineArguments，argv[0] 已被 runner 剥除 utils.cpp
+/// skip-first 循环）——单实例锁请求期原样透传，native 侧负责把二次实例的
+/// arguments 转发给主实例（SendToPrimary）。
+///
 /// The zone encloses binding creation, diagnostic setup, global callbacks, and
 /// every bootstrap await so callback registration remains in the app's zone.
-Future<void> main() {
+Future<void> main(List<String> args) {
   return runZonedGuarded<Future<void>>(
         () async {
           if (kDebugMode) {
@@ -46,6 +52,21 @@ Future<void> main() {
           // marionette 取证 (临时): 探针会话摘要走 .debug 级, 生产 console 链是
           // LoggerPackageSink (自持 minLevel=info) — 取证会话临时放行 debug 级。
           LoggerPackageSink.minLevel = LogLevel.debug;
+          // ── 单实例锁（12-02 D-03；exit-before-reveal 不变量）──
+          // 位置约束：KernelLogger init 之后（退出日志可取证）、一切重量级
+          // 初始化与 runApp 之前。false = 已有主实例且本实例 arguments 已由
+          // native SendToPrimary 转发 —— 二次实例必须立即退出。runner 窗口
+          // 创建即隐藏（main.cpp「CreateWindow 无 WS_VISIBLE」），亮窗由本
+          // 组合根在首帧栅格化后控制（_revealWindowAfterFirstFrame）；
+          // exit(0) 在 reveal 调度之前完成，二次实例窗口永不显示。
+          // debugPrint 一行含 arguments 原文（路由失败取证；KernelLogger init
+          // 后 sink 可达，同步性不加等待——12-02 计划口径）。
+          if (!SingleInstanceAdapter.requestLock(arguments: args)) {
+            debugPrint(
+              '[single-instance] secondary instance, exiting; args=$args',
+            );
+            exit(0);
+          }
           // Dart 侧图像缓存治理 (v0.0.9 内存) — Flutter 默认 1000 条/100MB
           // 对播放器场景过大 (缩略图 LRU 之外的双层缓存), 压到 500 条/32MB.
           // 预期省 ~50-70MB RSS (大量列表滚动时) 且不产生可感知重解码.
