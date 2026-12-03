@@ -17,21 +17,10 @@ dependencies:
   # MpvKitEngine implements MediaEngine. media_kit 全家已移除 (2026-10).
   mpv_kit_video: ^0.1.6
   path_provider: ^2.1.6
-  # file_picker 已退役（终态 2026-12-03，见 nativeapi 条目内墓碑注释）：
-  # 文件/字幕对话框统一走 native_file_dialog_adapters.dart — Windows 优先
-  # runner 异步 STA 对话框（~350ms），兜底与其余平台用 nativeapi FileDialog。
   shared_preferences: ^2.5.6
   path: ^1.9.1
   crypto: ^3.0.8
   ffi: ^2.2.0
-  # 窗口方案(2026-11): 直接使用 nativeapi — 纯 Dart FFI, cnativeapi 构建钩子
-  # 用本机 MSVC 从源码编译原生库 (native assets, 需 Flutter >=3.47)。窗口调用
-  # 集中在 lib/kernel/window_bridge/port/nativeapi_window.dart (NativeWindow 端口的
-  # 生产实现); UI isolate 保持 Flutter 默认独立线程, 原生侧自行 marshal。
-  # 文件/字幕对话框亦走 nativeapi FileDialog（2026-11 替代 file_picker，
-  # Windows 由 runner 异步 STA 对话框加速，见 features/player/
-  # native_file_dialog_adapters.dart）。
-  #
   # 【drop_target 重开 — 2026-12-03, 12-nativeapi-capabilities D-01】
   # 0.6.3 上游修复 #57 真根因：OLE 注册/注销经 RunOnOwningThread 同步挪回
   # HWND 属主线程（旧版在无消息循环的 Dart isolate 线程 RegisterDragDrop，
@@ -45,11 +34,6 @@ dependencies:
   # 通过（2026-12-03 UAT 全项 PASS），回退后端退役（12-03 D-04，拖放单后端
   # 终态）。
   nativeapi: ^0.6.3
-  # file_picker 已退役（2026-12-03，用户裁决「一次开发多端部署」）：文件/
-  # 字幕对话框全平台统一 nativeapi FileDialog（0.6.3 修复 FileDialog::Open
-  # COM 初始化 #53/#60/#69，Windows 兜底可靠性达标）。Windows 仍优先 runner
-  # 异步 STA 对话框；nativeapi 为兜底与其余平台主路径——路由见
-  # features/player/native_file_dialog_adapters.dart。
   # SVG 渲染（关于页社交 logo：X/爱发电/Patreon/GitHub）
   flutter_svg: ^2.5.1
   # 视频缩略图（v0.0.5 Windows 槽位 — Media Foundation 解帧 + WIC 编码）
