@@ -70,11 +70,10 @@
 #   SimplerPlayerFreeString           (runner 分配字符串的释放配对)
 #   同步变体存在性判定须排除 Async 后缀行 (Async 符号名包含同步符号名作前缀)。
 #
-# [门④ import 门白名单 — 分支判定注记, 12-nativeapi-capabilities D-01 已采用
-#  option-a (2026-12-03): drop_target 经上游 #57 修复 (nativeapi/cnativeapi
-#  0.6.3: RunOnOwningThread 属主线程注册 + helper 门控 + Revoke 重试 + 16ms
-#  节流) 重开为拖放默认后端, 白名单转正恰 3 文件 + drop 组符号; 12-02 D-03
-#  单实例锁接入后再增 1 文件 (恰 4 文件终态, 12-03 保持):
+# [门④ import 门白名单 — 终态恰 4 文件 (12-nativeapi-capabilities D-01 重开
+#  转正 12-01; D-03 单实例接入 12-02; 回退后端随 UAT 签核退役 12-03 D-04,
+#  白名单维持 4 文件不增。历史 option-b 2 文件旧规格存档于
+#  milestones/v1.0-phases/04-r0-r4/04-01 裁决终态, 本规格已取代)]:
 #     lib/kernel/window_bridge/port/nativeapi_window.dart
 #     lib/features/player/native_file_dialog_adapters.dart
 #     lib/features/player/drop_target_adapters.dart   (D-01 重开件)
@@ -85,12 +84,6 @@
 #   ApplicationSecondInstanceEvent / na.ListenerId — NativeCallable.listener
 #   异步 post 家族 (≠ 几何事件家族; 门① 扫描面外豁免理由链见适配器头注释),
 #   na.ApplicationStartedEvent 等其余 ApplicationEvent 族零消费不入表。
-#   残留面 (顶层 HWND 注册未变——上游未采纳建议①) 真手裁决归 12-03 D3 冻结
-#   专项; 冻结复发经 SIMPLER_PLAYER_DROP_BACKEND=desktop_drop 即时回退
-#   (取证 04-DROP-TARGET-COMPARISON.md; 上游 issue libnativeapi/nativeapi#57)。
-#   历史 option-b (恰 2 文件, 02-RULING §六原规格) 为 0.6.3 重开前的回退分支,
-#   存档于 milestones/v1.0-phases/04-r0-r4/04-01 裁决终态, 本规格已由 D-01
-#   取代。
 #   判定口径 = 文件路径全等 且 import 行全等 (扩展自守卫测试
 #   _allowlistedImportLine/_allowlistedImportPath 同口径; 放行文件内的其他
 #   nativeapi import 同样算违规); 集合判定为全等 (双向): LIVE 白名单文件缺失同样红。
@@ -534,9 +527,9 @@ runner_gate() {
 # (02-RULING §六规格照抄; 规格文件名保留为本聚合脚本内门函数名 — D-06)
 # ---------------------------------------------------------------------------
 
-# import 门白名单 — option-a 分支 (12-nativeapi-capabilities D-01 已采用;
-# 12-02 D-03 单实例锁 +1 = 恰 4 文件终态, 12-03 保持; 分支判定注记见头注释
-# [门④ import 门白名单])。
+# import 门白名单 — 终态恰 4 文件 (12-nativeapi-capabilities D-01 重开转正
+# 12-01 + D-03 单实例接入 12-02; 12-03 D-04 回退后端退役后维持不增; 判定
+# 注记见头注释 [门④ import 门白名单])。
 NA_IMPORT_WHITELIST=(
   "lib/kernel/window_bridge/port/nativeapi_window.dart"
   "lib/features/player/native_file_dialog_adapters.dart"
@@ -645,7 +638,7 @@ nativeapi_usage_gate() {
     if import_entry_is_allowed "$EV_REL" "$trimmed"; then
       live_seen+="$EV_REL"$'\n'
     else
-      violations+="$EV_REL:$EV_LINENO: 违规 nativeapi import (import 门白名单 option-a 恰 4 文件 且 整行须为命令通道 import): $trimmed"$'\n'
+      violations+="$EV_REL:$EV_LINENO: 违规 nativeapi import (import 门白名单终态恰 4 文件 且 整行须为命令通道 import): $trimmed"$'\n'
     fi
   done <<< "$imp_hits"
   # 全等反向核: 白名单文件必须每个都在 LIVE 命中面内 (锚 import 消失 = 门红)
@@ -683,7 +676,7 @@ nativeapi_usage_gate() {
     printf '%s' "$violations"
     return 1
   fi
-  echo "GATE 4 PASS (nativeapi): nativeapi_usage_gate 全绿 — import 门集合全等 (option-a 恰 4 文件: D-01 3 文件 + 12-02 D-03 单实例接入, 整行全等) + na.* 符号白名单零越界 (58 符号/23 roots; drop 组 D-01 + single-instance 组/taskbar 组 12-02 在案; DWM 属性 33 扩展注记在案; LIVE 用面观测如下)"
+  echo "GATE 4 PASS (nativeapi): nativeapi_usage_gate 全绿 — import 门集合全等 (终态恰 4 文件: D-01 重开 3 文件 + D-03 单实例接入, 整行全等; 12-03 D-04 退役后维持) + na.* 符号白名单零越界 (58 符号/23 roots; drop 组 D-01 + single-instance 组/taskbar 组 12-02 在案; DWM 属性 33 扩展注记在案; LIVE 用面观测如下)"
   printf '%s' "$observed"
   return 0
 }

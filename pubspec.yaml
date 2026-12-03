@@ -21,10 +21,6 @@ dependencies:
   # native_file_dialog_adapters.dart — Windows 优先 runner 异步 STA 对话框
   # （~350ms），兜底与其余平台用 nativeapi FileDialog（见 nativeapi 条目）。
   shared_preferences: ^2.5.6
-  # desktop_drop 0.9 类型化 DropItem API——共存期拖放回退后端
-  # （SIMPLER_PLAYER_DROP_BACKEND=desktop_drop 即时切换，DropHandler 双后端
-  # 接线）；UAT 签核后 12-03 退役（12-nativeapi-capabilities D-01/D-04）。
-  desktop_drop: ^0.9.2
   path: ^1.9.1
   crypto: ^3.0.8
   ffi: ^2.2.0
@@ -44,14 +40,15 @@ dependencies:
   # 并采纳本项目建议②（IDropTargetHelper 激活门控 helper_active_）④
   # （DRAGDROP_E_ALREADYREGISTERED → RevokeDragDrop 重试）⑤（Moved 事件
   # ~60Hz/16ms 节流）。重开为拖放默认后端（lib/features/player/
-  # drop_target_adapters.dart 单点消费 + 门④白名单转正），SIMPLER_PLAYER_
-  # DROP_BACKEND=desktop_drop 共存期即时回退；残留面（顶层 HWND 注册未变
-  # ——上游未采纳建议①子窗口注册）真手裁决归 12-03 D3 冻结专项，退役归
-  # 12-03。
+  # drop_target_adapters.dart 单点消费 + 门④白名单转正）；残留面（顶层 HWND
+  # 注册未变——上游未采纳建议①子窗口注册）经 12-03 D3 冻结专项真手裁决
+  # 通过（2026-12-03 UAT 全项 PASS），回退后端退役（12-03 D-04，拖放单后端
+  # 终态）。
   nativeapi: ^0.6.3
-  # file_picker ^7.0.2 重声明（2026-11-28 D-03 回退裁决 option-b）：候选 1 版本前提
-  # 降版——13.4.1 与 desktop_drop 的 cross_file 互斥，^7.0.2 为 pub 建议的 cross_file
-  # 兼容版（仓内暂零消费，04-05 file_picker 适配先建后按裁决取舍，API 面按 ^7.0.2）。
+  # file_picker ^7.0.2 重声明（2026-11-28 D-03 回退裁决 option-b）：当年降版
+  # 原因（与已退役拖放回退包的 cross_file 互斥）已随拖放单后端退役（12-03
+  # D-04）消失——^13.x 升级另立小包（12-03 STATE 移交候选），本包按 D-04
+  # 明示不动（仓内暂零消费，04-05 file_picker 适配先建后按裁决取舍）。
   file_picker: ^7.0.2
   # SVG 渲染（关于页社交 logo：X/爱发电/Patreon/GitHub）
   flutter_svg: ^2.5.1
@@ -73,9 +70,6 @@ dev_dependencies:
   msix: ^3.18.0
   fake_async: ^1.3.3
   lints: ^6.1.0
-  # desktop_drop 0.9 测试态注册 CrossFilePlatform（生产由 plugin registrant
-  # 经 dartPluginClass 自动注册，仅 widget 测试需要显式调用）
-  cross_file_io: ^1.0.0
 
 flutter:
   generate: true

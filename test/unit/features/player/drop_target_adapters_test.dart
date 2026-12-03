@@ -60,7 +60,8 @@ void main() {
       expect(droppedCalls, [
         ['C:/videos/a.mp4'],
       ]);
-      // Entered → true；Dropped → 复位 false（与 desktop_drop 路径同语义）
+      // Entered → true；Dropped → 复位 false（drop 即离场 hover 复位——
+      // 0.9 回退时代同语义，12-03 退役后此为唯一路径）
       expect(hover, [true, false]);
     });
 
