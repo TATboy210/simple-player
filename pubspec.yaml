@@ -46,20 +46,20 @@ dependencies:
   # 拖拽源进程 explorer.exe（第四失败候选：目标端 IDropTarget 回调阻塞源端
   # DoDragDrop 模态循环；三包取证见 .planning/phases/04-r0-r4/
   # 04-DROP-TARGET-COMPARISON.md），回归禁用态（D-03 回退提交）。
-  nativeapi: ^0.6.2
+  nativeapi: ^0.6.3
   # file_picker ^7.0.2 重声明（2026-11-28 D-03 回退裁决 option-b）：候选 1 版本前提
   # 降版——13.4.1 与 desktop_drop 的 cross_file 互斥，^7.0.2 为 pub 建议的 cross_file
   # 兼容版（仓内暂零消费，04-05 file_picker 适配先建后按裁决取舍，API 面按 ^7.0.2）。
   file_picker: ^7.0.2
   # SVG 渲染（关于页社交 logo：X/爱发电/Patreon/GitHub）
-  flutter_svg: ^2.3.2
+  flutter_svg: ^2.5.1
   # 视频缩略图（v0.0.5 Windows 槽位 — Media Foundation 解帧 + WIC 编码）
   flutter_video_thumbnail_plus: ^1.0.7
   # Debug-only VM service bridge for Marionette MCP UI automation.
   marionette_flutter: 0.7.0
   intl: ^0.20.3
   logger: ^2.8.0
-  material_ui: ^1.11.1
+  material_ui: ^1.12.0
   cupertino_ui: ^1.1.7
 
 dev_dependencies:
