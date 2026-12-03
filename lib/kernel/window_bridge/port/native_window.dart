@@ -2,6 +2,23 @@ import 'dart:ui';
 
 import 'window_resize_edge.dart';
 
+/// 任务栏进度状态 — 应用域枚举（不泄漏 na.* 类型，沿 WindowResizeEdge/
+/// ContentProtectionOutcome 端口先例）。
+///
+/// D-02 仅进度族：na.TaskbarProgressState 的 indeterminate/error 不暴露
+/// （overlay/缩略图工具栏/自定义缩略图整族不做——12-PLAN-INDEX D-02 裁决，
+/// 独立增量候选入 Deferred）。
+enum WindowTaskbarProgress {
+  /// 无进度（无媒体/播完/关闭 — 任务栏不显示进度）。
+  none,
+
+  /// 播放中（绿色进度）。
+  normal,
+
+  /// 暂停（任务栏进度条转 paused 呈现态）。
+  paused,
+}
+
 /// 原生窗口命令端口 — [WindowService] 依赖的全部窗口能力。
 ///
 /// 几何一律为逻辑像素。生产实现见 `nativeapi_window.dart`；测试用手写 fake。
