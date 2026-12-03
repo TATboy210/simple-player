@@ -70,17 +70,21 @@
 #   SimplerPlayerFreeString           (runner 分配字符串的释放配对)
 #   同步变体存在性判定须排除 Async 后缀行 (Async 符号名包含同步符号名作前缀)。
 #
-# [门④ import 门白名单 — 分支判定注记, 依据 04-01 Task 3 裁决终态, 2026-11-28 LIVE
-#  实测 lib/ 下 package:nativeapi import 恰 2 文件 → option-b 分支生效]:
-#   option-a (依赖块闭环, 未采用): 恰 3 文件 — 上 2 文件 +
-#     lib/features/player/drop_target_adapters.dart, 且符号白名单写入 drop 组扩展
-#     (na.DropTarget / DropTargetEntered/Moved/Exited/DroppedEvent / ListenerId —
-#     D-01 依赖块的合法延伸)。drop_target 激活实测 explorer.exe 冻结, 已归档禁用
-#     (取证 04-DROP-TARGET-COMPARISON.md; 上游 issue libnativeapi/nativeapi#57),
-#     本脚本不写入 drop 组 — 规格重开需新裁决。
-#   option-b (回退, 已采用): 恰 2 文件 = 02-RULING §六原规格白名单:
+# [门④ import 门白名单 — 分支判定注记, 12-nativeapi-capabilities D-01 已采用
+#  option-a (2026-12-03): drop_target 经上游 #57 修复 (nativeapi/cnativeapi
+#  0.6.3: RunOnOwningThread 属主线程注册 + helper 门控 + Revoke 重试 + 16ms
+#  节流) 重开为拖放默认后端, 白名单转正恰 3 文件 + drop 组符号:
 #     lib/kernel/window_bridge/port/nativeapi_window.dart
 #     lib/features/player/native_file_dialog_adapters.dart
+#     lib/features/player/drop_target_adapters.dart   (D-01 重开件)
+#   drop 组符号 (na. 前缀 token 精确形态): na.DropTarget / DropTargetEvent /
+#   DropTargetEntered/Moved/Exited/DroppedEvent / na.ListenerId。
+#   残留面 (顶层 HWND 注册未变——上游未采纳建议①) 真手裁决归 12-03 D3 冻结
+#   专项; 冻结复发经 SIMPLER_PLAYER_DROP_BACKEND=desktop_drop 即时回退
+#   (取证 04-DROP-TARGET-COMPARISON.md; 上游 issue libnativeapi/nativeapi#57)。
+#   历史 option-b (恰 2 文件, 02-RULING §六原规格) 为 0.6.3 重开前的回退分支,
+#   存档于 milestones/v1.0-phases/04-r0-r4/04-01 裁决终态, 本规格已由 D-01
+#   取代。
 #   判定口径 = 文件路径全等 且 import 行全等 (扩展自守卫测试
 #   _allowlistedImportLine/_allowlistedImportPath 同口径; 放行文件内的其他
 #   nativeapi import 同样算违规); 集合判定为全等 (双向): LIVE 白名单文件缺失同样红。
@@ -108,6 +112,13 @@
 #   na.FileDialogMode               setFileTypes/open/lastError/result/paths/dispose/
 #   na.FileDialogResult             FileDialogResult/FileDialogMode — RULING §六明示:
 #                               FileDialog 段不因候选 1 收缩, mac/Linux 主路径仍用)
+#   na.DropTarget               7 项 drop 组 (12-nativeapi-capabilities D-01 转正:
+#   na.DropTargetEvent               DropTarget/DropTargetEvent/Entered/Moved/Exited/
+#   na.DropTargetEnteredEvent        DroppedEvent/ListenerId typedef — nativeapi 0.6.3
+#   na.DropTargetMovedEvent          #57 修复后重开, 经 drop_target_adapters.dart
+#   na.DropTargetExitedEvent         单点消费; na.Window 组复用 (createWithNativeWindow
+#   na.DropTargetDroppedEvent        包装) 不另立条目)
+#   na.ListenerId
 #   [DWM 属性 33 扩展注记 — D-06] Phase 3 路线 A 已在
 #   lib/kernel/bridge/win32/dwm_frame_bridge.dart 直调 DWM 属性 33
 #   (DWMWA_WINDOW_CORNER_PREFERENCE=33, dart:ffi 原生直调), 属窗口命令面合法扩展。
@@ -498,16 +509,17 @@ runner_gate() {
 # (02-RULING §六规格照抄; 规格文件名保留为本聚合脚本内门函数名 — D-06)
 # ---------------------------------------------------------------------------
 
-# import 门白名单 — option-b 分支 (恰 2 文件 = RULING §六原规格; 分支判定注记见
-# 头注释 [门④ import 门白名单])。
+# import 门白名单 — option-a 分支 (12-nativeapi-capabilities D-01 已采用,
+# 恰 3 文件; 分支判定注记见头注释 [门④ import 门白名单])。
 NA_IMPORT_WHITELIST=(
   "lib/kernel/window_bridge/port/nativeapi_window.dart"
   "lib/features/player/native_file_dialog_adapters.dart"
+  "lib/features/player/drop_target_adapters.dart"
 )
 
-# 符号白名单 — 盘点 §1.1–1.4 权威 46 符号按 na.<root> 分组 (11 roots; 逐组符号
-# 数与权威行见头注释 [门④ 符号白名单])。DWM 属性 33 扩展 = 头注释注记行 (无
-# 额外 root); drop 组扩展 = option-a 分支专属, option-b 不写入 (头注释存档)。
+# 符号白名单 — 盘点 §1.1–1.4 权威 46 符号 + drop 组 7 符号 (D-01 转正) 按
+# na.<root> 分组 (18 roots; 逐组符号数与权威行见头注释 [门④ 符号白名单])。
+# DWM 属性 33 扩展 = 头注释注记行 (无额外 root)。
 NA_WHITELIST_ROOTS=(
   "na.Window"
   "na.WindowManager"
@@ -520,6 +532,13 @@ NA_WHITELIST_ROOTS=(
   "na.FileDialog"
   "na.FileDialogMode"
   "na.FileDialogResult"
+  "na.DropTarget"
+  "na.DropTargetEvent"
+  "na.DropTargetEnteredEvent"
+  "na.DropTargetMovedEvent"
+  "na.DropTargetExitedEvent"
+  "na.DropTargetDroppedEvent"
+  "na.ListenerId"
 )
 
 # import 门判定原语 (同一函数喂真实扫描与合成样本): 放行 = 路径在白名单 且
@@ -592,7 +611,7 @@ nativeapi_usage_gate() {
     if import_entry_is_allowed "$EV_REL" "$trimmed"; then
       live_seen+="$EV_REL"$'\n'
     else
-      violations+="$EV_REL:$EV_LINENO: 违规 nativeapi import (import 门白名单 option-b 恰 2 文件 且 整行须为命令通道 import): $trimmed"$'\n'
+      violations+="$EV_REL:$EV_LINENO: 违规 nativeapi import (import 门白名单 option-a 恰 3 文件 且 整行须为命令通道 import): $trimmed"$'\n'
     fi
   done <<< "$imp_hits"
   # 全等反向核: 白名单文件必须每个都在 LIVE 命中面内 (锚 import 消失 = 门红)
@@ -630,7 +649,7 @@ nativeapi_usage_gate() {
     printf '%s' "$violations"
     return 1
   fi
-  echo "GATE 4 PASS (nativeapi): nativeapi_usage_gate 全绿 — import 门集合全等 (option-b 恰 2 文件, 整行全等) + na.* 符号白名单零越界 (46 符号/11 roots; DWM 属性 33 扩展注记在案; LIVE 用面观测如下)"
+  echo "GATE 4 PASS (nativeapi): nativeapi_usage_gate 全绿 — import 门集合全等 (option-a 恰 3 文件, 整行全等) + na.* 符号白名单零越界 (53 符号/18 roots; drop 组 D-01 转正在案; DWM 属性 33 扩展注记在案; LIVE 用面观测如下)"
   printf '%s' "$observed"
   return 0
 }
