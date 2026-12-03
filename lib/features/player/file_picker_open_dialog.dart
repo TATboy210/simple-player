@@ -30,8 +30,12 @@ abstract final class FilePickerOpenDialog {
   /// 非 null 时 [show] 以其替代 `FilePicker.platform.pickFiles`，单测零插件
   /// 通道 / isolate 依赖；生产恒 null。签名只取 [FilePickerOpenDialog.show]
   /// 实际透传的两个参数（type / allowedExtensions）。
+  ///
+  /// file_picker 13.x 起返回 `List<PlatformFile>`（FilePickerResult 类已
+  /// 移除；PlatformFile 改 URI 基 abstract base class，path 由 file scheme
+  /// uri 派生）——delegate 签名随行。
   @visibleForTesting
-  static Future<FilePickerResult?> Function({
+  static Future<List<PlatformFile>?> Function({
     required FileType type,
     required List<String>? allowedExtensions,
   })?
@@ -39,19 +43,19 @@ abstract final class FilePickerOpenDialog {
 
   /// file_picker 结果 → 网关契约（纯函数，单元测试覆盖）。
   ///
-  /// `null`（用户取消）→ `null`；选中但无可用路径（files 空 / 全部 path 为
+  /// `null`（用户取消）→ `null`；选中但无可用路径（列表空 / 全部 path 为
   /// null 或空串）→ [StateError]（选了但没有路径 = 异常态）；正常 → 首个
   /// 非空 path —— 与 RunnerFileDialog.mapResult / NativeapiOpenDialog.mapResult
   /// 的三态口径（取消 null / 正常首路径 / 异常 StateError）对齐。
   @visibleForTesting
-  static String? mapResult(FilePickerResult? result) {
+  static String? mapResult(List<PlatformFile>? result) {
     if (result == null) return null;
-    for (final file in result.files) {
+    for (final file in result) {
       final path = file.path;
       if (path != null && path.isNotEmpty) return path;
     }
     throw StateError(
-      'FilePickerOpenDialog: picked ${result.files.length} file(s) '
+      'FilePickerOpenDialog: picked ${result.length} file(s) '
       'but none carries a usable path',
     );
   }
@@ -67,7 +71,7 @@ abstract final class FilePickerOpenDialog {
       final delegate = pickFilesDelegate;
       final result = delegate != null
           ? delegate(type: FileType.custom, allowedExtensions: extensions)
-          : FilePicker.platform.pickFiles(
+          : FilePicker.pickFiles(
               type: FileType.custom,
               allowedExtensions: extensions,
             );

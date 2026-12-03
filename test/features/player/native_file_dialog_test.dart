@@ -4,6 +4,8 @@ import 'package:nativeapi/nativeapi.dart' show FileDialogResult;
 import 'package:simple_player_flutter/features/player/file_picker_open_dialog.dart';
 import 'package:simple_player_flutter/features/player/native_file_dialog_adapters.dart';
 
+import 'fake_platform_file.dart';
+
 /// nativeapi FileDialog 结果映射的行为锁定。
 ///
 /// FFI 调用本身需真机（原生库 + 交互式对话框）；此处锁 Dart 侧的纯映射
@@ -117,13 +119,7 @@ void main() {
             required List<String>? allowedExtensions,
           }) async {
             pickedExtensions = allowedExtensions;
-            return FilePickerResult([
-              PlatformFile(
-                name: 'f.mkv',
-                size: 1,
-                path: r'D:\media\picker.mkv',
-              ),
-            ]);
+            return [FakePlatformFile('f.mkv', path: r'D:\media\picker.mkv')];
           };
 
       final result = await showSystemOpenDialog(extensions: const ['mkv']);
