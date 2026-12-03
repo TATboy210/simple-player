@@ -87,10 +87,10 @@ abstract final class NativeapiDropTargetAdapter {
       );
     }
     return NativeapiDropTargetSession._live(
-      target: target,
-      window: window,
-      onHoverChanged: onHoverChanged,
-      onFilesDropped: onFilesDropped,
+      target,
+      window,
+      onHoverChanged,
+      onFilesDropped,
     );
   }
 
@@ -118,17 +118,16 @@ abstract final class NativeapiDropTargetAdapter {
 /// dispose 链 = removeListener → DropTarget.dispose → 包装 Window.dispose
 /// （显式释放，不依赖 NativeFinalizer 时序——沿 dialog dispose finally 先例）。
 final class NativeapiDropTargetSession {
-  /// 生产构造 — 立即挂接真实监听。
-  NativeapiDropTargetSession._live({
-    required na.DropTarget target,
-    required na.Window window,
-    required void Function(bool hovering) onHoverChanged,
-    required void Function(List<String> paths) onFilesDropped,
-  }) : _target = target,
-       _window = window,
-       _listenerId = null,
-       _onHoverChanged = onHoverChanged,
-       _onFilesDropped = onFilesDropped {
+  /// 生产构造 — 立即挂接真实监听（位置初始化形参，沿 NativeapiWindow._
+  /// 惯例）。
+  ///
+  /// 参数序：target / window / onHoverChanged / onFilesDropped。
+  NativeapiDropTargetSession._live(
+    this._target,
+    this._window,
+    this._onHoverChanged,
+    this._onFilesDropped,
+  ) {
     // addListener 返回 ListenerId；lambda 即 [handleEvent] 本体（测试缝
     // 与生产共用同一条事件→过滤→回调接线）。
     _listenerId = _target.addListener(handleEvent);
@@ -142,20 +141,22 @@ final class NativeapiDropTargetSession {
     required void Function(bool hovering) onHoverChanged,
     required void Function(List<String> paths) onFilesDropped,
   }) => NativeapiDropTargetSession._inert(
-    target: na.DropTarget.borrowed(0),
-    onHoverChanged: onHoverChanged,
-    onFilesDropped: onFilesDropped,
+    na.DropTarget.borrowed(0),
+    null,
+    null,
+    onHoverChanged,
+    onFilesDropped,
   );
 
-  NativeapiDropTargetSession._inert({
-    required na.DropTarget target,
-    required void Function(bool hovering) onHoverChanged,
-    required void Function(List<String> paths) onFilesDropped,
-  }) : _target = target,
-       _window = null,
-       _listenerId = null,
-       _onHoverChanged = onHoverChanged,
-       _onFilesDropped = onFilesDropped;
+  /// 参数序：target / window（可空，测试缝）/ listenerId（可空，测试缝）/
+  /// onHoverChanged / onFilesDropped。
+  NativeapiDropTargetSession._inert(
+    this._target,
+    this._window,
+    this._listenerId,
+    this._onHoverChanged,
+    this._onFilesDropped,
+  );
 
   final na.DropTarget _target;
 
@@ -178,7 +179,25 @@ final class NativeapiDropTargetSession {
   /// - position/windowId 不消费（窗口几何契约零触碰）
   @visibleForTesting
   void handleEvent(na.DropTargetEvent event) {
-    throw UnimplementedError();
+    if (_disposed) return; // dispose 后仍可能在途的事件投递——防御性丢弃
+    switch (event) {
+      case na.DropTargetEnteredEvent():
+        _setHovering(true);
+      case na.DropTargetMovedEvent():
+        // Moved 语义仍 hover=true；幂等门内已 hover 时不重复回调（防抖）。
+        // 上游 16ms 节流管事件频率，本门管回调语义，双保险。
+        _setHovering(true);
+      case na.DropTargetExitedEvent():
+        _setHovering(false);
+      case na.DropTargetDroppedEvent(:final filePaths):
+        // drop 即离场：hover 复位（与 desktop_drop 路径同语义）；
+        // 路径过滤在适配器内完成（DropHandler 不重复过滤），非空才回调。
+        _setHovering(false);
+        final validPaths = NativeapiDropTargetAdapter.filterValidPaths(
+          filePaths,
+        );
+        if (validPaths.isNotEmpty) _onFilesDropped(validPaths);
+    }
   }
 
   /// hover 状态跃迁才回调（幂等门）——Moved 重入/重复 Entered 不产生
