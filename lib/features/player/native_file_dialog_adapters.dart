@@ -10,7 +10,6 @@ import 'package:nativeapi/nativeapi.dart' as na;
 import '../../kernel/bridge/win32/ime_bridge.dart';
 import '../../kernel/services/path_validator.dart';
 import 'file_picker_coordinator.dart';
-import 'file_picker_open_dialog.dart';
 
 const _filePickerAttentionChannel = MethodChannel(
   'com.simple_player/file_picker_attention',
@@ -27,9 +26,11 @@ bool Function()? systemOpenDialogIsWindowsOverride;
 ///
 /// Windows：优先 runner 异步 STA 对话框（预热线程，点击→对话框 ~350ms，
 /// UI isolate 不阻塞）；runner 符号缺失（旧构建产物）或
-/// `SIMPLER_PLAYER_FILE_DIALOG=legacy` 时兜底切 file_picker
-/// （候选 1 笔 2 切换 — 02-RULING D-03 闭环；file_picker 慢弹窗可接受，
-/// 几乎不被触发的第二保险）。nativeapi 落穿分支已裁掉。
+/// `SIMPLER_PLAYER_FILE_DIALOG=legacy` 时兜底切 nativeapi FileDialog
+/// （2026-12-03 file_picker 退役后全平台统一 nativeapi——0.6.3 修复
+/// `FileDialog::Open` COM 初始化（#53/#60/#69）使兜底可靠性达标；
+/// 兜底对话框为模态语义，存活期 Dart isolate 阻塞（A.1 已知形态），
+/// 仅在 runner 主路径不可用的边缘场景触发，可接受）。
 /// macOS/Linux：nativeapi FileDialog 主路径不动（NSOpenPanel / GTK）。
 ///
 /// 返回 `null` = 用户取消；非空 = 选中路径（当前调用点均为单选语义）。
@@ -46,18 +47,19 @@ Future<String?> showSystemOpenDialog({
       lockParentWindow: lockParentWindow,
     );
     if (result != RunnerFileDialog.fallback) return result;
-    // runner 符号缺失（旧构建产物）/ legacy → 兜底接底人 = file_picker
-    // （候选 1 笔 2：nativeapi 落穿分支裁掉，D-03）。
-    return FilePickerOpenDialog.show(extensions: extensions);
+    // runner 符号缺失（旧构建产物）/ legacy → 兜底接底人 = nativeapi
+    // FileDialog（2026-12-03 file_picker 退役；0.6.3 COM 初始化修复达标）。
+    return NativeapiOpenDialog.show(extensions: extensions);
   }
   return NativeapiOpenDialog.show(extensions: extensions);
 }
 
-/// nativeapi FileDialog 的同步模态封装（macOS/Linux 主路径）。
+/// nativeapi FileDialog 的同步模态封装（macOS/Linux 主路径 + Windows 兜底）。
 ///
-/// 候选 1 笔 2（02-RULING D-03）后不再充当 Windows 兜底 —— Windows 落穿
-/// 分支已切 file_picker（[FilePickerOpenDialog]）；本类全体成员保留，
-/// mac/Linux 主路径形态不变（D-03 边界；RULING §三承重墙纪律）。
+/// 2026-12-03 file_picker 退役后本类承担全部非 runner 对话框（Windows
+/// 兜底 + mac/Linux 主路径）；0.6.3 的 `FileDialog::Open` COM 初始化
+/// 修复（#53/#60/#69）使 Windows 兜底可靠性达标（候选 1 笔 2 当年选择
+/// file_picker 的原因——cold COM 6~10s——已在 0.6.3 修复面内）。
 ///
 /// [na.FileDialog.open] 阻塞至对话框结束（模态语义），返回时 result 已
 /// 定型。父窗口取 [na.WindowManager.getCurrent]，隐藏态为 null 时由
