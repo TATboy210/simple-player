@@ -78,9 +78,9 @@ class _DropHandlerState extends State<DropHandler> {
         _setHovering(false);
         // PathValidator 过滤逻辑：路径长度检查、空字节检查、合法字符验证
         // validate() 返回 null 表示通过，非 null 表示错误原因
-        final paths = _extractLocalPaths(
-          details.items,
-        ).where((p) => PathValidator.validate(p) == null).toList();
+        final paths = _extractLocalPaths(details.items)
+            .where((p) => PathValidator.validate(p) == null)
+            .toList();
         if (paths.isNotEmpty) widget.onFilesDropped(paths);
       },
       child: Stack(

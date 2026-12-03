@@ -12,11 +12,10 @@ void main() {
   group('NativeapiOpenDialog.mapResult', () {
     test('accepted → 返回首个路径', () {
       expect(
-        NativeapiOpenDialog.mapResult(
-          FileDialogResult.accepted,
-          [r'D:\media\movie.mkv', r'D:\media\other.mkv'],
-          null,
-        ),
+        NativeapiOpenDialog.mapResult(FileDialogResult.accepted, [
+          r'D:\media\movie.mkv',
+          r'D:\media\other.mkv',
+        ], null),
         r'D:\media\movie.mkv',
       );
     });
@@ -47,11 +46,7 @@ void main() {
 
     test('failed 且无 lastError → StateError 带 no detail 兜底', () {
       expect(
-        () => NativeapiOpenDialog.mapResult(
-          FileDialogResult.failed,
-          [],
-          null,
-        ),
+        () => NativeapiOpenDialog.mapResult(FileDialogResult.failed, [], null),
         throwsA(
           isA<StateError>().having(
             (e) => e.message,
@@ -64,11 +59,7 @@ void main() {
 
     test('none → StateError（open() 声称成功但结果未定型）', () {
       expect(
-        () => NativeapiOpenDialog.mapResult(
-          FileDialogResult.none,
-          [],
-          null,
-        ),
+        () => NativeapiOpenDialog.mapResult(FileDialogResult.none, [], null),
         throwsA(isA<StateError>()),
       );
     });

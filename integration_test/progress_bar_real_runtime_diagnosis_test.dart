@@ -290,7 +290,8 @@ void main() {
         productionTimelinePresent,
         strictMode,
       )) {
-        (false, _, _, _) => 'lib/ui/player/mpv_kit_player_port.dart:MpvKitPlayerPort.duration',
+        (false, _, _, _) =>
+          'lib/ui/player/mpv_kit_player_port.dart:MpvKitPlayerPort.duration',
         (true, false, _, _) =>
           'lib/ui/player/player_video_controls.dart:PlayerControlsState.init',
         (true, true, false, _) =>

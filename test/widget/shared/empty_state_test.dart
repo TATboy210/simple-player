@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_player_flutter/l10n/app_localizations.dart';
 import 'package:simple_player_flutter/ui/shared/empty_state.dart';
+
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
 
 void main() {

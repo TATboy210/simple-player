@@ -39,7 +39,9 @@ void main() {
     test('linux wayland disables positioning and needs resize hot zones', () {
       final profile = WindowPlatformProfile.detect(
         operatingSystem: () => 'linux',
-        environment: () => const <String, String>{'WAYLAND_DISPLAY': 'wayland-0'},
+        environment: () => const <String, String>{
+          'WAYLAND_DISPLAY': 'wayland-0',
+        },
       );
 
       expect(profile.supportsWindowPositioning, isFalse);

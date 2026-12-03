@@ -63,9 +63,7 @@ class CloseSequence {
       );
     } on Object catch (error, stackTrace) {
       // 关窗路径刻意容纳一切 — 绝不让清理失败阻断退出。
-      KernelLogger.I.e(
-        '[CloseSequence] "$label" failed: $error\n$stackTrace',
-      );
+      KernelLogger.I.e('[CloseSequence] "$label" failed: $error\n$stackTrace');
     }
   }
 }

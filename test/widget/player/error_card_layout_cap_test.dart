@@ -8,6 +8,7 @@ import 'package:simple_player_flutter/ui/player/error_capture_snapshot.dart';
 import 'package:simple_player_flutter/ui/player/error_card.dart';
 import 'package:simple_player_flutter/ui/player/error_card_host.dart';
 import 'package:simple_player_flutter/ui/theme/tokens.dart';
+
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
 
 /// 错误卡片布局期尺寸上界 — 高度上界 = 窗口高 × [Tokens.errorCardMaxHeightRatio]，

@@ -8,6 +8,7 @@ import 'package:simple_player_flutter/ui/player/panel_workspace_host.dart';
 import 'package:simple_player_flutter/ui/player/player_actions.dart';
 import 'package:simple_player_flutter/ui/player/right_button_group.dart';
 import 'package:simple_player_flutter/ui/player/workspace_focus_scope.dart';
+
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
 
 void main() {

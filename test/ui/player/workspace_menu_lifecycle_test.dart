@@ -9,6 +9,7 @@ import 'package:simple_player_flutter/ui/playlist/playlist_tile.dart';
 import 'package:simple_player_flutter/ui/shared/owned_anchored_menu.dart';
 import 'package:simple_player_flutter/ui/shared/secondary_surface_visibility.dart';
 import 'package:simple_player_flutter/ui/shared/secondary_surface.dart';
+
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
 
 void main() {

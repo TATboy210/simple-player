@@ -119,7 +119,11 @@ void main() {
         useWorkspaceScope: false,
         position: Offset.zero,
         entries: const [
-          OwnedMenuEntry(value: 'play', label: 'Legacy', icon: Icons.play_arrow),
+          OwnedMenuEntry(
+            value: 'play',
+            label: 'Legacy',
+            icon: Icons.play_arrow,
+          ),
         ],
       );
       menus.open(

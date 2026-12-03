@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_player_flutter/l10n/app_localizations.dart';
 import 'package:simple_player_flutter/ui/player/drop_handler.dart';
+
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
 
 void main() {
@@ -60,13 +61,14 @@ void main() {
       );
       // desktop_drop 0.9 允许在 handler 层直接模拟：DropFileItem.fromPath
       // 与 Windows 原生适配层构造常规文件条目走的是同一条路（localPath 非空）
-      await dropTargetOf(tester).onDrop(
-        dropDetails([DropFileItem.fromPath('C:/videos/a.mp4')]),
-      );
+      await dropTargetOf(tester)
+          .onDrop(dropDetails([DropFileItem.fromPath('C:/videos/a.mp4')]));
       await tester.pump();
 
       // PathValidator 通过 → onFilesDropped 收到路径
-      expect(dropped, [['C:/videos/a.mp4']]);
+      expect(dropped, [
+        ['C:/videos/a.mp4'],
+      ]);
     });
 
     testWidgets('onDrop filters unsupported extensions via PathValidator', (
@@ -92,7 +94,9 @@ void main() {
       await tester.pump();
 
       // 白名单外 (.txt) 被过滤，白名单内 (.mkv) 保留
-      expect(dropped, [['C:/videos/b.mkv']]);
+      expect(dropped, [
+        ['C:/videos/b.mkv'],
+      ]);
     });
 
     testWidgets('onDrop ignores provider-backed items without localPath', (

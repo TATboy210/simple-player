@@ -27,7 +27,11 @@ void main() {
     test('符号缺失 → 返回 false 且不抛（调用方退回旧关闭路径）', () {
       var handlerRan = false;
       final installed = CloseNotifierBridge.install(() => handlerRan = true);
-      expect(installed, isFalse, reason: 'flutter_tester 无 SetCloseNotifier 导出');
+      expect(
+        installed,
+        isFalse,
+        reason: 'flutter_tester 无 SetCloseNotifier 导出',
+      );
       expect(handlerRan, isFalse);
     });
 
@@ -42,8 +46,7 @@ void main() {
       expect(CloseNotifierBridge.installed, isNull);
     });
 
-    test('回退查找顺序：process() 失败后尝试 executable() — 两者皆无即降级',
-        () {
+    test('回退查找顺序：process() 失败后尝试 executable() — 两者皆无即降级', () {
       // 行为断言同上（降级）；此用例锁定查找顺序不产生中间副作用：
       // executable() 作用域（静态链入 dart_tester 的符号表）同样无该符号。
       final installed = CloseNotifierBridge.install(() {});

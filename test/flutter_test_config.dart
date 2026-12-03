@@ -16,7 +16,9 @@ import 'package:desktop_drop/src/native_transport.dart';
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   CrossFileIO.registerWith();
   NativeTransport.debugOverride = NativeTransport.testing();
-  NativeTransport.debugOverride!.invokeHandler =
-      (call) async => {'view': 0, 'generation': 7};
+  NativeTransport.debugOverride!.invokeHandler = (call) async => {
+    'view': 0,
+    'generation': 7,
+  };
   await testMain();
 }
