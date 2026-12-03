@@ -20,12 +20,12 @@ import 'app_localizations.dart';
 /// 可移除（GlobalWidgets 仍需要）。
 const List<LocalizationsDelegate<Object>> l10nDelegates =
     <LocalizationsDelegate<Object>>[
-  AppLocalizations.delegate,
-  // ignore: deprecated_member_use
-  fl.GlobalMaterialLocalizations.delegate,
-  fl.GlobalWidgetsLocalizations.delegate,
-  // ignore: deprecated_member_use
-  fl.GlobalCupertinoLocalizations.delegate,
-  mui.GlobalMaterialLocalizations.delegate,
-  cui.GlobalCupertinoLocalizations.delegate,
-];
+      AppLocalizations.delegate,
+      // ignore: deprecated_member_use
+      fl.GlobalMaterialLocalizations.delegate,
+      fl.GlobalWidgetsLocalizations.delegate,
+      // ignore: deprecated_member_use
+      fl.GlobalCupertinoLocalizations.delegate,
+      mui.GlobalMaterialLocalizations.delegate,
+      cui.GlobalCupertinoLocalizations.delegate,
+    ];

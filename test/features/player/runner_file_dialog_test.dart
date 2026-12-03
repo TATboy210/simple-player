@@ -47,8 +47,7 @@ void main() {
   });
 
   group('降级哨兵', () {
-    test('fallback 哨兵非空且不含空字符歧义（gateway 用 == 判定，非路径冲突）',
-        () {
+    test('fallback 哨兵非空且不含空字符歧义（gateway 用 == 判定，非路径冲突）', () {
       expect(RunnerFileDialog.fallback, isNotEmpty);
       // 哨兵以 \u0000 包裹 — 真实文件路径不可能包含 NUL，判等无碰撞面。
       expect(RunnerFileDialog.fallback.startsWith('\u0000'), isTrue);

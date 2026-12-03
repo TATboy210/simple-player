@@ -165,9 +165,11 @@ class MpvKitPlayerPort implements PlayerPort {
 
   Future<void> _seekNow(Duration position) async {
     try {
-      await _player.mpv
-          .commandAsync(['seek', '${position.inMicroseconds / 1e6}', 'absolute'])
-          .result;
+      await _player.mpv.commandAsync([
+        'seek',
+        '${position.inMicroseconds / 1e6}',
+        'absolute',
+      ]).result;
     } on Object catch (e) {
       debugPrint('seek 失败: $e');
     }

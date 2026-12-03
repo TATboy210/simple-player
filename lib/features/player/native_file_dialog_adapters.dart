@@ -173,7 +173,10 @@ class MethodChannelFilePickerAttention implements FilePickerAttention {
 /// 兜底（候选 1 笔 2，D-03）。
 /// runner 结果回调签名（NativeCallable.listener 持有）。
 typedef DialogResultNativeFn = ffi.Void Function(
-    ffi.Int32, ffi.Int32, ffi.Pointer<ffi.Uint16>);
+  ffi.Int32,
+  ffi.Int32,
+  ffi.Pointer<ffi.Uint16>,
+);
 typedef DialogResultDartFn = void Function(int, int, ffi.Pointer<ffi.Uint16>);
 
 abstract final class RunnerFileDialog {
@@ -209,9 +212,7 @@ abstract final class RunnerFileDialog {
   static String? mapResult(int code, String path) => switch (code) {
     1 => path,
     0 => null,
-    -1 => throw StateError(
-      'RunnerFileDialog: dialog argument error (code=-1)',
-    ),
+    -1 => throw StateError('RunnerFileDialog: dialog argument error (code=-1)'),
     _ => throw StateError(
       'RunnerFileDialog: IFileOpenDialog failed '
       '(hr=0x${(-code).toRadixString(16)})',
@@ -249,19 +250,21 @@ abstract final class RunnerFileDialog {
     }
     if (!_useNative) return fallback;
     final process = _process;
-    final showAsync = process.lookupFunction<
-        ffi.Int32 Function(
+    final showAsync = process
+        .lookupFunction<
+          ffi.Int32 Function(
             ffi.Pointer<ffi.Uint16>,
             ffi.Int32,
             ffi.Int32,
-            ffi.Pointer<ffi.NativeFunction<DialogResultNativeFn>>),
-        int Function(
+            ffi.Pointer<ffi.NativeFunction<DialogResultNativeFn>>,
+          ),
+          int Function(
             ffi.Pointer<ffi.Uint16>,
             int,
             int,
-            ffi.Pointer<ffi.NativeFunction<DialogResultNativeFn>>)>(
-      'SimplerPlayerShowOpenDialogAsync',
-    );
+            ffi.Pointer<ffi.NativeFunction<DialogResultNativeFn>>,
+          )
+        >('SimplerPlayerShowOpenDialogAsync');
     final requestId = _nextRequestId++;
     final completer = Completer<String?>();
     _pendingCompleters[requestId] = completer;
@@ -309,9 +312,11 @@ abstract final class RunnerFileDialog {
 
 /// C++ 分配的路径字符串释放（与 runner 的 `new wchar_t[]` 配对）。
 abstract final class RunnerDialogFreeString {
-  static final _free = RunnerFileDialog._process.lookupFunction<
-      ffi.Int32 Function(ffi.Pointer<ffi.Uint16>),
-      int Function(ffi.Pointer<ffi.Uint16>)>('SimplerPlayerFreeString');
+  static final _free = RunnerFileDialog._process
+      .lookupFunction<
+        ffi.Int32 Function(ffi.Pointer<ffi.Uint16>),
+        int Function(ffi.Pointer<ffi.Uint16>)
+      >('SimplerPlayerFreeString');
 
   static void call(ffi.Pointer<ffi.Uint16> pathPtr) {
     if (pathPtr != ffi.nullptr) _free(pathPtr);

@@ -20,8 +20,7 @@ void main() {
   });
 
   group('CloseSequence', () {
-    test('按契约顺序执行：hide → persist → listeners → dispose → exit(0)',
-        () async {
+    test('按契约顺序执行：hide → persist → listeners → dispose → exit(0)', () async {
       final calls = <String>[];
       final seq = CloseSequence(
         hide: () => calls.add('hide'),
@@ -110,17 +109,14 @@ void main() {
         () async {
           calls.add('listener-1');
           // listener 执行期间注册 — 契约允许，但本次序列不遍历到它。
-          listeners = () => [
-            () async => calls.add('late-listener'),
-          ];
+          listeners = () => [() async => calls.add('late-listener')];
         },
       ];
       await seq.begin();
       expect(calls, ['listener-1', 'exit']);
     });
 
-    test('步骤超时兜底 — persist 挂起超过 stepTimeout 仍继续 dispose+exit',
-        () async {
+    test('步骤超时兜底 — persist 挂起超过 stepTimeout 仍继续 dispose+exit', () async {
       final exitCodes = <int>[];
       var disposeCount = 0;
       late CloseSequence seq;
@@ -134,8 +130,10 @@ void main() {
       );
       final done = seq.begin();
       // stepTimeout 到期后序列继续走（不取消底层，只是不再等待）。
-      await done.timeout(const Duration(seconds: 2),
-          onTimeout: () => fail('sequence hung past stepTimeout'));
+      await done.timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => fail('sequence hung past stepTimeout'),
+      );
       expect(disposeCount, 1);
       expect(exitCodes, [0]);
       // 超时发生在 fake time 里也成立 — 用 fakeAsync 复核计时不依赖真实等待。
