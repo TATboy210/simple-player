@@ -33,8 +33,8 @@
 #       SetMinWindowSize）
 #   S07 契约锁测试文件数 ≥ 12（实测 LIVE 计数，从不硬编码；阈值来自计划口径）
 #   S08 nativeapi import 门观测（lib/ 下 package:nativeapi import 恰 4 文件，
-#       12-nativeapi-capabilities D-01 转正 option-a 3 文件 + D-03 单实例
-#       接入 1 文件的同口径提前观测项——正式 gate 归 Phase 4 GUARD-01，此处
+#       与 12-nativeapi-capabilities 终态白名单（D-01 重开 3 文件 + D-03 单实
+#       例接入 1 文件，12-03 D-04 退役后维持）同口径提前观测项——正式 gate
 #       只报告不计门禁，输出 INFO 行）
 #   S09 窗口几何持久化文件 best-effort（APPDATA 常见路径探测 windowSnapshot
 #       键；找不到 SKIP + 原因，不计 FAIL）
@@ -348,7 +348,7 @@ gate_nativeapi_import_observation() {
   local count
   count=$(printf '%s\n' "$hits" | grep -c . || true)
   if [ "$count" -eq 4 ]; then
-    record_info S08 "nativeapi import 门观测：lib/ 下 package:nativeapi import 恰 $count 文件（12-nativeapi-capabilities D-01 转正 option-a 3 文件 + D-03 单实例接入口径一致；正式 gate 归 Phase 4 GUARD-01）"
+    record_info S08 "nativeapi import 门观测：lib/ 下 package:nativeapi import 恰 $count 文件（12-nativeapi-capabilities D-01 重开 3 文件 + D-03 单实例接入，12-03 D-04 退役后终态维持；正式 gate 归 Phase 4 GUARD-01）"
   else
     record_info S08 "nativeapi import 门观测：import 文件数 = $count（≠4，与 D-01 转正 + D-03 接入白名单漂移——正式 gate 归 Phase 4 GUARD-01，此处仅观测报告）：$(printf '%s' "$hits" | tr '\n' ' ')"
   fi

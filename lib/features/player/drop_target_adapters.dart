@@ -22,11 +22,13 @@
 /// DRAGDROP_E_ALREADYREGISTERED → RevokeDragDrop 重试（:356-358）、
 /// Moved 事件 ~60Hz（16ms）节流（:277-281）。
 ///
-/// 【残留面（12-03 D3 冻结专项实机裁决）】上游未采纳建议①（子窗口注册
-/// ——注册面仍为顶层 HWND，Register() :332 注释明示 top-level window
-/// covers child windows）。本仓 DWM 手术窗口形态（自绘 chrome + 隐藏
-/// 原生标题栏）下 hover 冻结是否复发只能真手裁决；SIMPLER_PLAYER_DROP_
-/// BACKEND 即时回退路径在 DropHandler（D-01），冻结复发切 desktop_drop。
+/// 【残留面（12-03 D3 冻结专项已实机裁决——2026-12-03 UAT 全项 PASS）】
+/// 上游未采纳建议①（子窗口注册——注册面仍为顶层 HWND，Register() :332
+/// 注释明示 top-level window covers child windows）。本仓 DWM 手术窗口形态
+/// （自绘 chrome + 隐藏原生标题栏）下 hover 冻结经真手 UAT D3 裁决：三位置
+/// （窗口中央/边缘/自绘标题栏上方）各 ≥10s 悬停无冻结、explorer.exe 存活
+/// 响应、解除无残留——残留面实机排除，回退后端随签核退役（12-03 D-04），
+/// 本适配器为唯一拖放后端。
 ///
 /// 线程口径：[NativeapiDropTargetAdapter.bind] 必须在主 isolate 调用
 /// （DropHandler 于 StatefulWidget initState 实例化——命令式 API，
@@ -51,7 +53,8 @@ abstract final class NativeapiDropTargetAdapter {
   /// bind 同款：runner 导出符号主路径 + 平台 fallback 兜底）→
   /// na.Window.createWithNativeWindow 包装 → na.DropTarget.create →
   /// addListener 接线。任一环节失败抛 [StateError]（调用方
-  /// DropHandler.initState 就地容纳并降级 desktop_drop，拖放能力不丢）。
+  /// DropHandler.initState 就地容纳 + debugPrint 存证——单后端下绑定失败
+  /// 即拖放不可用，无回退分支）。
   ///
   /// [locateHandle] 为测试 seam（生产 null → 默认策略链）。
   static NativeapiDropTargetSession bind({
@@ -190,7 +193,7 @@ final class NativeapiDropTargetSession {
       case na.DropTargetExitedEvent():
         _setHovering(false);
       case na.DropTargetDroppedEvent(:final filePaths):
-        // drop 即离场：hover 复位（与 desktop_drop 路径同语义）；
+        // drop 即离场：hover 复位（0.9 回退时代同语义，唯一路径）；
         // 路径过滤在适配器内完成（DropHandler 不重复过滤），非空才回调。
         _setHovering(false);
         final validPaths = NativeapiDropTargetAdapter.filterValidPaths(
