@@ -71,8 +71,7 @@ class TaskbarProgressController {
     if (target == WindowTaskbarProgress.none) return; // none 态零 value 调用
     final duration = _durationMs.value;
     if (duration <= 0) return; // T-12-05：防除零/负时长进 FFI
-    final value =
-        (_positionMs.value / duration).clamp(0.0, 1.0).toDouble();
+    final value = (_positionMs.value / duration).clamp(0.0, 1.0).toDouble();
     final percent = (value * 100).floor();
     if (percent == _lastPercent) return; // 同一整数 % 内 → 分频零调用
     _lastPercent = percent;

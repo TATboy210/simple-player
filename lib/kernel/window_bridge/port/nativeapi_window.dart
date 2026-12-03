@@ -250,7 +250,7 @@ class NativeapiWindow implements NativeWindow {
     required WindowTaskbarProgress state,
     double? value,
   }) {
-    final taskbar = _window.taskbar;
+    final na.WindowTaskbar? taskbar = _window.taskbar;
     if (taskbar == null) {
       if (!_taskbarUnavailableLogged) {
         _taskbarUnavailableLogged = true;

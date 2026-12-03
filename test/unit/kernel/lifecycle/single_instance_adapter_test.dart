@@ -55,8 +55,7 @@ void main() {
       session = SingleInstanceSession.forTest(onRoute: routes.add);
     });
 
-    test('Test 1: handleSecondInstance(白名单 .mp4) → 路由结果 = playPaths',
-        () {
+    test('Test 1: handleSecondInstance(白名单 .mp4) → 路由结果 = playPaths', () {
       session.handleSecondInstance(['C:/videos/a.mp4'], null);
 
       expect(routes, hasLength(1));
@@ -86,9 +85,7 @@ void main() {
 
       // 其余事件族零消费（本仓只关心二次启动；is 判定不写穷举 switch）
       session.handleEvent(const na.ApplicationStartedEvent());
-      session.handleEvent(
-        const na.ApplicationExitingEvent(exitCode: 0),
-      );
+      session.handleEvent(const na.ApplicationExitingEvent(exitCode: 0));
       expect(routes, hasLength(1));
     });
   });
@@ -120,8 +117,7 @@ void main() {
   });
 
   group('classifySecondInstanceArgs（四形态过滤 D-03）', () {
-    test('Test 1: [exe路径, 白名单 .mp4] → playPaths 仅 .mp4（.exe/.dll 跳过）',
-        () {
+    test('Test 1: [exe路径, 白名单 .mp4] → playPaths 仅 .mp4（.exe/.dll 跳过）', () {
       final route = classifySecondInstanceArgs(<String>[
         'C:/tools/simple_player_flutter.exe',
         'C:/videos/a.mp4',
@@ -219,8 +215,11 @@ void main() {
       await tester.pump();
       await tester.pump();
 
-      expect(harness.engine.openPlaylistCallCount, 1,
-          reason: 'playPaths 经公开缝入既有入库链路');
+      expect(
+        harness.engine.openPlaylistCallCount,
+        1,
+        reason: 'playPaths 经公开缝入既有入库链路',
+      );
       expect(harness.engine.lastOpenPlaylistPaths, <String>[
         'D:/media/x.mp4',
         'D:/media/y.mp4',
@@ -233,20 +232,28 @@ void main() {
       SecondInstanceRouteHub.deliverPlayPaths([
         'D:/media/early1.mp4',
         'D:/media/early2.mp4',
-      ],); // PlayerFeature 尚未存在 — hub pending 单槽兜
+      ]); // PlayerFeature 尚未存在 — hub pending 单槽兜
 
       final harness = _FeatureHarness(readinessBarrier: barrier);
       addTearDown(harness.dispose);
-      await tester.pumpWidget(harness.build()); // initState 注册 → 冲刷 → feature pending
-      expect(harness.engine.openPlaylistCallCount, 0,
-          reason: 'pre-ready 零分发（feature pending 兜底）');
+      await tester.pumpWidget(
+        harness.build(),
+      ); // initState 注册 → 冲刷 → feature pending
+      expect(
+        harness.engine.openPlaylistCallCount,
+        0,
+        reason: 'pre-ready 零分发（feature pending 兜底）',
+      );
 
       barrier.complete();
       await tester.pump();
       await tester.pump();
 
-      expect(harness.engine.openPlaylistCallCount, 1,
-          reason: 'ready 后 pending 恰分发一次（早投递零丢失）');
+      expect(
+        harness.engine.openPlaylistCallCount,
+        1,
+        reason: 'ready 后 pending 恰分发一次（早投递零丢失）',
+      );
       expect(harness.engine.lastOpenPlaylistPaths, <String>[
         'D:/media/early1.mp4',
         'D:/media/early2.mp4',

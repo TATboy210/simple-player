@@ -97,8 +97,8 @@
 #   test/ 侧 nativeapi import 不进扫描 (守卫测试已覆盖, 不让测试稀释门语义)。
 #
 # [门④ 符号白名单 — 盘点 §1.1–1.4 权威 46 符号 + drop 组 7 (D-01) +
-#  single-instance 组 3 (12-02; na.ListenerId 复用 drop 组条目) 转正,
-#  grep 级按 na.<root> 分组]:
+#  single-instance 组 3 (12-02 D-03; na.ListenerId 复用 drop 组条目) +
+#  taskbar 组 2 (12-02 D-02) 转正, grep 级按 na.<root> 分组]:
 #   na.Window                   28 项命令面 (§1.1: createWithNativeWindow/show/hide/
 #                               focus/maximize/unmaximize/minimize/isMaximized/
 #                               isMinimized/isFullScreen get+set/isAlwaysOnTop get+set/
@@ -136,6 +136,14 @@
 #                                   复用 drop 组已转正条目不另立; 按实际使用收敛 —
 #                                   ApplicationStartedEvent 等其余事件族零消费不入表
 #                                   (D-03 合法延伸盘点注记))
+#   na.WindowTaskbar            2 项 taskbar 组 (12-nativeapi-capabilities D-02:
+#   na.TaskbarProgressState         Window.taskbar getter → WindowTaskbar? +
+#                                   TaskbarProgressState 进度态映射 — 仅进度族
+#                                   (normal/paused/none), indeterminate/error 及
+#                                   overlay/缩略图/按钮族不做 (D-02 裁决); 经
+#                                   nativeapi_window.dart 单点转发, import 门
+#                                   文件数不增 (ride 已白名单文件) — 符号表与
+#                                   文件表是两张独立口径)
 #   [DWM 属性 33 扩展注记 — D-06] Phase 3 路线 A 已在
 #   lib/kernel/bridge/win32/dwm_frame_bridge.dart 直调 DWM 属性 33
 #   (DWMWA_WINDOW_CORNER_PREFERENCE=33, dart:ffi 原生直调), 属窗口命令面合法扩展。
@@ -537,8 +545,9 @@ NA_IMPORT_WHITELIST=(
 )
 
 # 符号白名单 — 盘点 §1.1–1.4 权威 46 符号 + drop 组 7 符号 (D-01 转正) +
-# single-instance 组 3 符号 (12-02 D-03; na.ListenerId 复用 drop 组条目) 按
-# na.<root> 分组 (21 roots; 逐组符号数与权威行见头注释 [门④ 符号白名单])。
+# single-instance 组 3 符号 (12-02 D-03; na.ListenerId 复用 drop 组条目) +
+# taskbar 组 2 符号 (12-02 D-02, ride nativeapi_window.dart 不增文件) 按
+# na.<root> 分组 (23 roots; 逐组符号数与权威行见头注释 [门④ 符号白名单])。
 # DWM 属性 33 扩展 = 头注释注记行 (无额外 root)。
 NA_WHITELIST_ROOTS=(
   "na.Window"
@@ -562,6 +571,8 @@ NA_WHITELIST_ROOTS=(
   "na.Application"
   "na.ApplicationEvent"
   "na.ApplicationSecondInstanceEvent"
+  "na.WindowTaskbar"
+  "na.TaskbarProgressState"
 )
 
 # import 门判定原语 (同一函数喂真实扫描与合成样本): 放行 = 路径在白名单 且
@@ -672,7 +683,7 @@ nativeapi_usage_gate() {
     printf '%s' "$violations"
     return 1
   fi
-  echo "GATE 4 PASS (nativeapi): nativeapi_usage_gate 全绿 — import 门集合全等 (option-a 恰 4 文件: D-01 3 文件 + 12-02 D-03 单实例接入, 整行全等) + na.* 符号白名单零越界 (56 符号/21 roots; drop 组 D-01 + single-instance 组 12-02 在案; DWM 属性 33 扩展注记在案; LIVE 用面观测如下)"
+  echo "GATE 4 PASS (nativeapi): nativeapi_usage_gate 全绿 — import 门集合全等 (option-a 恰 4 文件: D-01 3 文件 + 12-02 D-03 单实例接入, 整行全等) + na.* 符号白名单零越界 (58 符号/23 roots; drop 组 D-01 + single-instance 组/taskbar 组 12-02 在案; DWM 属性 33 扩展注记在案; LIVE 用面观测如下)"
   printf '%s' "$observed"
   return 0
 }
