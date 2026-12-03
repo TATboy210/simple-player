@@ -9,6 +9,16 @@ import '../../helpers/l10n_delegates.dart' show l10nDelegates;
 
 void main() {
   group('DropHandler', () {
+    // D-01（12-nativeapi-capabilities）：既有测试逐字保持 desktop_drop 分支
+    // 语义——dropBackendOverride 钉死 desktop_drop，防默认翻转 nativeapi 后
+    // 落入无 HWND 测试分支（W3 保绿口径）。
+    setUp(() {
+      dropBackendOverride = DropBackend.desktopDrop;
+    });
+    tearDown(() {
+      dropBackendOverride = null;
+    });
+
     // desktop_drop 0.9 的 FFI 存根传输层由 test/flutter_test_config.dart
     // 全局注入（DropTarget 挂载走 DynamicLibrary.open，测试环境无原生库）
 
@@ -357,6 +367,66 @@ void main() {
 
       // onHoverChanged 非空 → overlay 不应显示
       expect(find.byIcon(Icons.file_download_outlined), findsNothing);
+    });
+  });
+
+  // ── D-01 后端选择器（SIMPLER_PLAYER_DROP_BACKEND）──
+
+  group('SIMPLER_PLAYER_DROP_BACKEND 后端选择器', () {
+    tearDown(() {
+      dropBackendOverride = null;
+    });
+
+    test('mapDropBackendEnv: null（未设置）→ nativeapi 默认', () {
+      expect(mapDropBackendEnv(null), DropBackend.nativeapi);
+    });
+
+    test('mapDropBackendEnv: nativeapi → nativeapi 默认', () {
+      expect(mapDropBackendEnv('nativeapi'), DropBackend.nativeapi);
+    });
+
+    test('mapDropBackendEnv: desktop_drop → desktopDrop 回退', () {
+      expect(mapDropBackendEnv('desktop_drop'), DropBackend.desktopDrop);
+    });
+
+    test('mapDropBackendEnv: 未知值 → 按 nativeapi 处理（警告不静默吞）', () {
+      expect(mapDropBackendEnv('bogus-backend'), DropBackend.nativeapi);
+    });
+
+    test('resolveDropBackend: override seam 优先于 env 直读', () {
+      dropBackendOverride = DropBackend.desktopDrop;
+      expect(resolveDropBackend(), DropBackend.desktopDrop);
+      dropBackendOverride = null;
+      // env 未设置（测试主机）→ nativeapi 默认
+      expect(resolveDropBackend(), DropBackend.nativeapi);
+    });
+  });
+
+  group('DropHandler nativeapi 默认态（测试主机降级路径）', () {
+    tearDown(() {
+      dropBackendOverride = null;
+    });
+
+    testWidgets('nativeapi 默认态在无 HWND 测试环境绑定失败 → 自动降级 desktop_drop（不崩溃）', (
+      tester,
+    ) async {
+      // override 置空 → env 默认 nativeapi → initState bind 失败（测试主机
+      // 无 runner 窗口）→ 降级 desktop_drop DropTarget widget，拖放能力不丢
+      dropBackendOverride = null;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DropHandler(
+              onFilesDropped: (_) {},
+              child: const Text('drop zone'),
+            ),
+          ),
+        ),
+      );
+      // 降级后 DropTarget（desktop_drop）widget 在树——W3 担心的
+      // 「落入无 HWND 测试分支」路径实测有牙：崩溃即红。
+      expect(find.text('drop zone'), findsOneWidget);
+      expect(find.byType(DropTarget), findsOneWidget);
     });
   });
 }

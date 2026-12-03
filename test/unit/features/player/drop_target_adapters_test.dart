@@ -14,14 +14,20 @@ import 'package:simple_player_flutter/features/player/drop_target_adapters.dart'
 void main() {
   // ── const 事件构造辅助（windowId/position 不消费，任意定值） ──
 
-  na.DropTargetEnteredEvent entered() =>
-      const na.DropTargetEnteredEvent(windowId: 7, position: na.Point(x: 1, y: 2));
+  na.DropTargetEnteredEvent entered() => const na.DropTargetEnteredEvent(
+    windowId: 7,
+    position: na.Point(x: 1, y: 2),
+  );
 
-  na.DropTargetMovedEvent moved() =>
-      const na.DropTargetMovedEvent(windowId: 7, position: na.Point(x: 3, y: 4));
+  na.DropTargetMovedEvent moved() => const na.DropTargetMovedEvent(
+    windowId: 7,
+    position: na.Point(x: 3, y: 4),
+  );
 
-  na.DropTargetExitedEvent exited() =>
-      const na.DropTargetExitedEvent(windowId: 7, position: na.Point(x: 5, y: 6));
+  na.DropTargetExitedEvent exited() => const na.DropTargetExitedEvent(
+    windowId: 7,
+    position: na.Point(x: 5, y: 6),
+  );
 
   na.DropTargetDroppedEvent dropped(List<String> filePaths) =>
       na.DropTargetDroppedEvent(
@@ -60,11 +66,7 @@ void main() {
 
     test('Test 2: 混合白名单/非白名单 → 只透传白名单子集；全非白名单 → 不回调', () {
       session.handleEvent(
-        dropped([
-          'C:/videos/a.mp4',
-          'C:/notes/readme.txt',
-          'C:/videos/b.mkv',
-        ]),
+        dropped(['C:/videos/a.mp4', 'C:/notes/readme.txt', 'C:/videos/b.mkv']),
       );
       // 白名单子集（.txt 被拒），顺序保持
       expect(droppedCalls, [
@@ -105,7 +107,10 @@ void main() {
         ]),
         ['C:/a.mp4', 'C:/c.mkv'],
       );
-      expect(NativeapiDropTargetAdapter.filterValidPaths(['C:/x.exe']), isEmpty);
+      expect(
+        NativeapiDropTargetAdapter.filterValidPaths(['C:/x.exe']),
+        isEmpty,
+      );
       expect(NativeapiDropTargetAdapter.filterValidPaths([]), isEmpty);
     });
   });
