@@ -21,6 +21,9 @@ dependencies:
   # native_file_dialog_adapters.dart — Windows 优先 runner 异步 STA 对话框
   # （~350ms），兜底与其余平台用 nativeapi FileDialog（见 nativeapi 条目）。
   shared_preferences: ^2.5.6
+  # desktop_drop 0.9 类型化 DropItem API——共存期拖放回退后端
+  # （SIMPLER_PLAYER_DROP_BACKEND=desktop_drop 即时切换，DropHandler 双后端
+  # 接线）；UAT 签核后 12-03 退役（12-nativeapi-capabilities D-01/D-04）。
   desktop_drop: ^0.9.2
   path: ^1.9.1
   crypto: ^3.0.8
@@ -33,19 +36,18 @@ dependencies:
   # Windows 由 runner 异步 STA 对话框加速，见 features/player/
   # native_file_dialog_adapters.dart）。
   #
-  # 【drop_target.dart 暂时禁用 — 2026-11-22 实验失败，根因待定位】
-  # 初判"0.6.1 C ABI 缺 StartEventListening 导出致永不激活"已被源码核验
-  # 推翻：EventEmitter::AddListenerEntry 在首个监听器加入时经
-  # UpdateListeningState(true) 惰性激活（foundation/event_emitter.h），
-  # 无需显式 start 导出。真实失败机制未定位，候选：RegisterDragDrop
-  # 每 HWND 单一 IDropTarget 冲突（desktop_drop 先占）/ OleInitialize
-  # 失败 / 包装窗口 GetNativeObject 为 null——向上游提 issue 前需一次
-  # 插桩复现（详见 .planning/research/STACK.md §0）。桌面拖放维持
-  # desktop_drop 0.9。恢复条件：插桩定位 + 上游协作修复。
-  # 2026-11-28 复验记录：drop_target 重开实机验证仍失败——拖拽悬停窗口即冻结
-  # 拖拽源进程 explorer.exe（第四失败候选：目标端 IDropTarget 回调阻塞源端
-  # DoDragDrop 模态循环；三包取证见 .planning/phases/04-r0-r4/
-  # 04-DROP-TARGET-COMPARISON.md），回归禁用态（D-03 回退提交）。
+  # 【drop_target 重开 — 2026-12-03, 12-nativeapi-capabilities D-01】
+  # 0.6.3 上游修复 #57 真根因：OLE 注册/注销经 RunOnOwningThread 同步挪回
+  # HWND 属主线程（旧版在无消息循环的 Dart isolate 线程 RegisterDragDrop，
+  # COM 把 explorer 的 DragEnter RPC marshal 进未泵消息的 STA 套间 → 拖拽
+  # 源 explorer.exe 永久冻结——三包取证 04-DROP-TARGET-COMPARISON.md），
+  # 并采纳本项目建议②（IDropTargetHelper 激活门控 helper_active_）④
+  # （DRAGDROP_E_ALREADYREGISTERED → RevokeDragDrop 重试）⑤（Moved 事件
+  # ~60Hz/16ms 节流）。重开为拖放默认后端（lib/features/player/
+  # drop_target_adapters.dart 单点消费 + 门④白名单转正），SIMPLER_PLAYER_
+  # DROP_BACKEND=desktop_drop 共存期即时回退；残留面（顶层 HWND 注册未变
+  # ——上游未采纳建议①子窗口注册）真手裁决归 12-03 D3 冻结专项，退役归
+  # 12-03。
   nativeapi: ^0.6.3
   # file_picker ^7.0.2 重声明（2026-11-28 D-03 回退裁决 option-b）：候选 1 版本前提
   # 降版——13.4.1 与 desktop_drop 的 cross_file 互斥，^7.0.2 为 pub 建议的 cross_file
