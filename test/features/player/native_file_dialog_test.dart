@@ -1,10 +1,6 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nativeapi/nativeapi.dart' show FileDialogResult;
-import 'package:simple_player_flutter/features/player/file_picker_open_dialog.dart';
 import 'package:simple_player_flutter/features/player/native_file_dialog_adapters.dart';
-
-import 'fake_platform_file.dart';
 
 /// nativeapi FileDialog 结果映射的行为锁定。
 ///
@@ -67,12 +63,11 @@ void main() {
     });
   });
 
-  group('showSystemOpenDialog 路由（候选 1 笔 2 — D-03 闭环，注入 seam 驱动）', () {
+  group('showSystemOpenDialog 路由（2026-12-03 file_picker 退役 — nativeapi 全平台，注入 seam 驱动）', () {
     tearDown(() {
       systemOpenDialogIsWindowsOverride = null;
       RunnerFileDialog.showDelegate = null;
       NativeapiOpenDialog.showDelegate = null;
-      FilePickerOpenDialog.pickFilesDelegate = null;
     });
 
     test('Windows + runner 正常返回 → 原路径（兜底不被调）', () async {
@@ -88,14 +83,11 @@ void main() {
             capturedLock = lockParentWindow;
             return r'D:\media\runner.mkv';
           };
-      var pickerCalled = false;
-      FilePickerOpenDialog.pickFilesDelegate =
-          ({
-            required FileType type,
-            required List<String>? allowedExtensions,
-          }) async {
-            pickerCalled = true;
-            return null;
+      var nativeapiCalled = false;
+      NativeapiOpenDialog.showDelegate =
+          ({required List<String> extensions}) async {
+            nativeapiCalled = true;
+            return r'D:\media\nativeapi.mkv';
           };
 
       final result = await showSystemOpenDialog(extensions: const ['mkv']);
@@ -103,49 +95,64 @@ void main() {
       expect(result, r'D:\media\runner.mkv');
       expect(capturedSpec, 'mkv');
       expect(capturedLock, isFalse);
-      expect(pickerCalled, isFalse);
+      expect(nativeapiCalled, isFalse);
     });
 
-    test('Windows + fallback 哨兵 → file_picker 接底人被调（D-03 接底切换）', () async {
+    test(
+      'Windows + fallback 哨兵 → nativeapi 兜底被调（2026-12-03 file_picker 退役切换）',
+      () async {
+        systemOpenDialogIsWindowsOverride = () => true;
+        RunnerFileDialog.showDelegate = ({
+          required String extensionSpec,
+          required bool lockParentWindow,
+        }) => Future.value(RunnerFileDialog.fallback);
+        List<String>? pickedExtensions;
+        NativeapiOpenDialog.showDelegate =
+            ({required List<String> extensions}) async {
+              pickedExtensions = extensions;
+              return r'D:\media\nativeapi.mkv';
+            };
+
+        final result = await showSystemOpenDialog(extensions: const ['mkv']);
+
+        expect(result, r'D:\media\nativeapi.mkv');
+        expect(pickedExtensions, const ['mkv']);
+      },
+    );
+
+    test('Windows + legacy env → runner 直返哨兵 → nativeapi 兜底被调', () async {
       systemOpenDialogIsWindowsOverride = () => true;
       RunnerFileDialog.showDelegate = ({
         required String extensionSpec,
         required bool lockParentWindow,
       }) => Future.value(RunnerFileDialog.fallback);
-      List<String>? pickedExtensions;
-      FilePickerOpenDialog.pickFilesDelegate =
-          ({
-            required FileType type,
-            required List<String>? allowedExtensions,
-          }) async {
-            pickedExtensions = allowedExtensions;
-            return [FakePlatformFile('f.mkv', path: r'D:\media\picker.mkv')];
-          };
+      NativeapiOpenDialog.showDelegate = ({
+        required List<String> extensions,
+      }) async => r'D:\media\nativeapi-legacy.mkv';
 
       final result = await showSystemOpenDialog(extensions: const ['mkv']);
 
-      expect(result, r'D:\media\picker.mkv');
-      expect(pickedExtensions, const ['mkv']);
+      expect(result, r'D:\media\nativeapi-legacy.mkv');
     });
 
     test('非 Windows → nativeapi 主路径（mac/Linux 不动 — D-03 边界）', () async {
       systemOpenDialogIsWindowsOverride = () => false;
       NativeapiOpenDialog.showDelegate = ({required List<String> extensions}) =>
           Future.value('/media/nativeapi.mkv');
-      var pickerCalled = false;
-      FilePickerOpenDialog.pickFilesDelegate =
+      var runnerCalled = false;
+      RunnerFileDialog.showDelegate =
           ({
-            required FileType type,
-            required List<String>? allowedExtensions,
+            required String extensionSpec,
+            required bool lockParentWindow,
           }) async {
-            pickerCalled = true;
-            return null;
+            runnerCalled = true;
+            return r'D:\media\runner.mkv';
           };
 
       final result = await showSystemOpenDialog(extensions: const ['mkv']);
 
       expect(result, '/media/nativeapi.mkv');
-      expect(pickerCalled, isFalse);
+      expect(runnerCalled, isFalse);
     });
   });
 }
