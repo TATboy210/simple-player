@@ -29,8 +29,6 @@ import 'dart:async' show FutureOr;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:nativeapi/nativeapi.dart' as na;
 
-import '../services/path_validator.dart';
-
 /// 二次启动路由判定结果 — sealed 二形态（D-03 裁决：白名单文件参数 →
 /// 聚焦 + 入库链路播放；非白名单/无参数 → 仅聚焦）。
 sealed class SecondInstanceRoute {
@@ -57,7 +55,8 @@ final class PlayPathsRoute extends SecondInstanceRoute {
 /// 结尾项跳过 / `-` 开头 flag 项跳过 / 逐个 PathValidator 白名单校验）在
 /// 12-02 Task 2 细化（RED→GREEN 单测锁定）。
 SecondInstanceRoute classifySecondInstanceArgs(List<String> rawArgs) {
-  throw UnimplementedError('classifySecondInstanceArgs');
+  if (rawArgs.isEmpty) return const FocusOnlyRoute();
+  return PlayPathsRoute(List.unmodifiable(rawArgs));
 }
 
 /// 二次启动事件 → 路由投递的单点桥（静态槽位）。
@@ -171,7 +170,11 @@ final class SingleInstanceSession {
   /// CHANGELOG breaking 注记只影响穷举 switch 消费者，本仓零消费面）。
   @visibleForTesting
   FutureOr<void> handleEvent(na.ApplicationEvent event) {
-    throw UnimplementedError('handleEvent');
+    if (_disposed) return null; // dispose 后仍在途的事件投递——防御性丢弃
+    if (event is na.ApplicationSecondInstanceEvent) {
+      handleSecondInstance(event.arguments, event.workingDirectory);
+    }
+    return null;
   }
 
   /// 二次启动参数 → 路由判定 → 回调（classify 细化见
@@ -179,7 +182,8 @@ final class SingleInstanceSession {
   /// 只需参数）。
   @visibleForTesting
   void handleSecondInstance(List<String> arguments, String? workingDirectory) {
-    throw UnimplementedError('handleSecondInstance');
+    if (_disposed) return;
+    _onRoute(classifySecondInstanceArgs(arguments));
   }
 
   /// 显式释放监听（幂等 — 重复调用 no-op）。
