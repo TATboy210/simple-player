@@ -26,11 +26,8 @@ void main() {
       positionMs: positionMs,
       durationMs: durationMs,
       mediaState: mediaState,
-      sink:
-          ({
-            required WindowTaskbarProgress state,
-            double? value,
-          }) => records.add((state: state, value: value)),
+      sink: ({required WindowTaskbarProgress state, double? value}) =>
+          records.add((state: state, value: value)),
     );
   });
 
@@ -90,10 +87,7 @@ void main() {
       // 恢复 → normal 状态一次 + 值一次
       mediaState.value = MediaState.playing;
       expect(records, hasLength(pausedCalls + 2));
-      expect(
-        records[pausedCalls].state,
-        WindowTaskbarProgress.normal,
-      );
+      expect(records[pausedCalls].state, WindowTaskbarProgress.normal);
     });
 
     test('Test 3: 播完/关闭 → setProgressState(none) 一次后不再发任何调用', () {

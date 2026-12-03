@@ -81,9 +81,7 @@ Future<void> main(List<String> args) {
               try {
                 windowService.focus();
               } on Object catch (error) {
-                KernelLogger.I.w(
-                  '[main] second-instance focus failed: $error',
-                );
+                KernelLogger.I.w('[main] second-instance focus failed: $error');
               }
               switch (route) {
                 case FocusOnlyRoute():

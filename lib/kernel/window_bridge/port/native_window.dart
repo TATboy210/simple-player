@@ -106,7 +106,10 @@ abstract interface class NativeWindow {
   /// 0.0–1.0（T-12-05 防线②，映射层为防线①）；[WindowTaskbarProgress.none]
   /// 时 [value] 必须为 null。不支持任务栏进度的平台实现须静默降级（一次
   /// 日志存证，不重复刷）。
-  void setTaskbarProgress({required WindowTaskbarProgress state, double? value});
+  void setTaskbarProgress({
+    required WindowTaskbarProgress state,
+    double? value,
+  });
 
   /// 从指定边缘进入系统 resize 循环 — Linux frameless 的热区专用入口
   /// （Windows/macOS 有系统 resize 边缘，UI 不挂热区）。

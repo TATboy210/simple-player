@@ -174,10 +174,7 @@ final class SingleInstanceSession {
     required void Function(SecondInstanceRoute route) onRoute,
   }) => SingleInstanceSession._(onRoute, null);
 
-  SingleInstanceSession._(
-    this._onRoute,
-    this._listenerId,
-  ) : _disposed = false;
+  SingleInstanceSession._(this._onRoute, this._listenerId) : _disposed = false;
 
   final void Function(SecondInstanceRoute route) _onRoute;
 
