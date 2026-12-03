@@ -19,14 +19,14 @@
 #             不计 FAIL）/ 其余=FAIL；不存在输出 SKIP（03-04 前的占位口径）
 #   all    —— static + test + dwm 依序聚合，不短路
 #
-# static 项清单（S01–S09）：
+# static 项清单（S01–S10）：
 #   S01 守卫有牙自检：扫描集非空 + 合成违规样本正/负控自检（空扫即绿不是守卫）
 #   S02 flutter analyze --no-pub --fatal-infos（0 issue）
 #   S03 dart format scoped（window 桥面三目录）——漂移分类口径：工作树改动/
 #       未跟踪文件漂移 = FAIL（活跃回归）；HEAD 已提交未动的预存漂移 = INFO
 #       （全量 lib test 38 文件预存漂移系 Flutter 3.50.1 新 dart_style 规则
 #       差异，03-01 deferred-items 存档在案；修复需独立全仓 format 专项提交，
-#       本计划零提交不越权）
+#       本计划零提交不越权；Phase 11 清偿后保留原分类口径与 S10 双门并存）
 #   S04 dwm_frame_bridge.dart 在位 + DWM 属性常量锚点（2/34/33 + 1/2）
 #   S05 nativeapi_window.dart setFullscreenFrameSuppressed 含 isWindows 门控
 #   S06 windows/runner 三符号在位（GetMainWindowHandle / SetCloseNotifier /
@@ -37,6 +37,10 @@
 #       只报告不计门禁，输出 INFO 行）
 #   S09 窗口几何持久化文件 best-effort（APPDATA 常见路径探测 windowSnapshot
 #       键；找不到 SKIP + 原因，不计 FAIL）
+#   S10 dart format full-repo 严格门禁（lib test integration_test scripts 四面
+#       --set-exit-if-changed 零豁免；Phase 11 FE-HYGIENE-01 永久纪律执行体，
+#       清偿后任何漂移即 FAIL；tool/dart_skills_lint/** 为 vendored 第三方
+#       skills 样例目录，明确排除在项目自有 Dart 格式化门禁之外）
 #
 # [D-08 预估机器项排除存档] 「内容保护 supported 查询」不纳入 static：该查询
 # 为应用运行期原生查询（需进程存活与窗口句柄），属会话期探针族（与 dwm 模式
@@ -130,7 +134,7 @@ search_in_dir() { # $1=pattern  $2=dir  $3=glob
 }
 
 # ---------------------------------------------------------------------------
-# static 模式判定项 S01–S09
+# static 模式判定项 S01–S10
 # ---------------------------------------------------------------------------
 
 # S01 守卫有牙自检：扫描集非空先红 + 合成违规样本正/负控自检
@@ -377,6 +381,27 @@ gate_persistence_file() {
   return 0
 }
 
+# S10 dart format full-repo 严格门禁（Phase 11 FE-HYGIENE-01 永久纪律执行体）
+# 四面项目自有 Dart 树零豁免（无 S03 的预存/活跃分类）；tool/dart_skills_lint/**
+# 为 vendored 第三方 skills 样例目录，明确排除。与 S03 窗口桥面分类口径双门并存。
+FULL_REPO_FORMAT_DIRS=(lib test integration_test scripts)
+
+gate_dart_format_full_repo() {
+  if ! command -v dart >/dev/null 2>&1; then
+    record_fail S10 "dart 不在 PATH——工具链缺失，无法判定"
+    return 1
+  fi
+  local out rc
+  out=$(cd "$REPO_ROOT" && dart format --set-exit-if-changed --output=none "${FULL_REPO_FORMAT_DIRS[@]}" 2>&1) && rc=0 || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    record_pass S10 "dart format full-repo（lib test integration_test scripts）：0 差异（$(printf '%s\n' "$out" | tail -1)）"
+    return 0
+  fi
+  record_fail S10 "dart format full-repo 存在格式漂移（严格口径退出码 $rc，FE-HYGIENE-01 永久纪律零豁免）——证据行："
+  printf '%s\n' "$out" | tail -20
+  return 1
+}
+
 # ---------------------------------------------------------------------------
 # 模式入口：static / test / dwm / all（聚合不短路）
 # ---------------------------------------------------------------------------
@@ -396,6 +421,7 @@ run_static() {
   gate_contract_lock_count || true         # S07
   gate_nativeapi_import_observation || true # S08（INFO 观测）
   gate_persistence_file || true            # S09（best-effort）
+  gate_dart_format_full_repo || true       # S10（全仓严格口径）
   summary_line static
 }
 
