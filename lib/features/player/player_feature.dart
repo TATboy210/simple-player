@@ -33,6 +33,7 @@ import '../../ui/player/player_screen.dart';
 import '../../ui/shared/empty_state.dart';
 import 'file_picker_coordinator.dart';
 import 'native_file_dialog_adapters.dart';
+import 'taskbar_progress_controller.dart';
 
 /// 播放器功能组件 — UI 状态管理 + PlayerScreen 组合
 ///
@@ -92,6 +93,10 @@ class _PlayerFeatureState extends State<PlayerFeature> {
 
   /// 单开系统文件选择器会话及其 attention 协调器。
   late final FilePickerCoordinator _filePickerCoordinator;
+
+  /// 任务栏进度控制器（12-02 D-02）— init 成功后创建（引擎通知器同源
+  /// 直订），dispose 收口置 none 不留脏进度。
+  TaskbarProgressController? _taskbarProgress;
 
   /// 设置面板控制器 — 由组合根构造，传入 PlayerScreen 挂载覆盖层壳（D-02）
 
@@ -204,6 +209,16 @@ class _PlayerFeatureState extends State<PlayerFeature> {
       // 粗粒度 playerInit 无法区分慢在 engine/settings 哪一步.
       widget.startupTimeline.mark(StartupTimeline.phasePlayerServices);
       await _services.init();
+      // 任务栏进度接线（12-02 D-02）— init 成功后引擎存在（F7 门禁保证
+      // _engine! bang 安全）；与 ProgressBar 同源的引擎 ValueNotifier 直订
+      // （不复制 F4 监听结构），sink 经 windowService 端口透传（零 nativeapi
+      // import——本文件只 import 项目内端口类型）。
+      _taskbarProgress = TaskbarProgressController(
+        positionMs: _services.engine.position,
+        durationMs: _services.engine.duration,
+        mediaState: _services.engine.state,
+        sink: widget.windowService.setTaskbarProgress,
+      );
       // 恢复移出启动关键路径 (v0.0.9 P1) — restore 语义"不装载不自动
       // 播", 空置页无需等待磁盘 JSON; Coordinator 内置引擎队列非空
       // 守卫, 用户在恢复完成前已拖入文件时快照自动让位.
@@ -368,6 +383,7 @@ class _PlayerFeatureState extends State<PlayerFeature> {
   @override
   void dispose() {
     SecondInstanceRouteHub.unregisterPlayPathsSink(routeExternalPaths);
+    _taskbarProgress?.dispose();
     _filePickerCoordinator.dispose();
     _services.dispose();
     _dragHovering.dispose();
