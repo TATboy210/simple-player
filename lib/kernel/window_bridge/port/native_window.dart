@@ -99,6 +99,15 @@ abstract interface class NativeWindow {
   /// 进入系统拖动循环（Aero Snap / Wayland 移动由系统处理）。
   void startDragging();
 
+  /// 任务栏进度命令（D-02 仅进度族 — 12-nativeapi-capabilities）。
+  ///
+  /// 契约 1 纯命令语义：零监听零订阅（thumbnail 按钮/overlay 不做即零事件
+  /// 面）。[value] 仅在有进度状态且已知进度时有意义，实现须 clamp 到
+  /// 0.0–1.0（T-12-05 防线②，映射层为防线①）；[WindowTaskbarProgress.none]
+  /// 时 [value] 必须为 null。不支持任务栏进度的平台实现须静默降级（一次
+  /// 日志存证，不重复刷）。
+  void setTaskbarProgress({required WindowTaskbarProgress state, double? value});
+
   /// 从指定边缘进入系统 resize 循环 — Linux frameless 的热区专用入口
   /// （Windows/macOS 有系统 resize 边缘，UI 不挂热区）。
   void startResizing(WindowResizeEdge edge);

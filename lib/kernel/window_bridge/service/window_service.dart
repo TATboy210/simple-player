@@ -344,6 +344,16 @@ class WindowService {
     _native?.focus();
   }
 
+  /// 任务栏进度命令转发（12-02 D-02）— 端口纯命令（契约 1：零事件面），
+  /// 与 focus 同款未绑定/已释放静默 no-op 形态。
+  void setTaskbarProgress({
+    required WindowTaskbarProgress state,
+    double? value,
+  }) {
+    if (_disposed) return;
+    _native?.setTaskbarProgress(state: state, value: value);
+  }
+
   Future<void> startDragging() async {
     // 降级模式（init 失败）下窗口未绑定 — 手势回调静默无效，不抛。
     if (!_disposed) _native?.startDragging();

@@ -123,10 +123,13 @@ void main() {
         value: null,
       ), reason: 'duration<=0 只发状态命令，value 永不发（防除零/负值进 FFI）');
 
-      // duration 到值后恢复 value 发送
+      // duration 到值后恢复 value 发送（当前 position=0 → 首发 0.0 一次）
       durationMs.value = 2000;
-      positionMs.value = 500;
       expect(records, hasLength(2));
+      expect(records.last.value, 0.0);
+
+      positionMs.value = 500;
+      expect(records, hasLength(3));
       expect(records.last.value, 0.25);
     });
 
@@ -139,8 +142,9 @@ void main() {
       expect(records, hasLength(1));
       expect(records.single.value, 1.0);
 
-      positionMs.value = -100; // 负值 → clamp 0.0（floor(-10%) 与 0% 同格零调用?）
-      expect(records.single.value, 0.0, reason: '负值钳 0.0（新 % 格 −10≠0 触发）');
+      positionMs.value = -100; // 负值 → clamp 0.0（pct 100 → 0 跃变必发）
+      expect(records, hasLength(2));
+      expect(records.last.value, 0.0, reason: '负值钳 0.0（新 % 格 −10≠100 触发）');
     });
 
     test('Test 6: dispose → 后续 tick 零调用（监听摘除）', () {

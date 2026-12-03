@@ -201,6 +201,20 @@ class FakeNativeWindow implements NativeWindow {
   @override
   void startDragging() => calls.add('startDragging');
 
+  /// 任务栏进度命令流水（D-02）— 形如 `taskbar=WindowTaskbarProgress.normal
+  /// value=0.5`；与 calls 主流水同序记录（跨命令顺序断言面）。
+  final List<String> taskbarCalls = <String>[];
+
+  @override
+  void setTaskbarProgress({
+    required WindowTaskbarProgress state,
+    double? value,
+  }) {
+    final entry = 'taskbar=$state value=$value';
+    calls.add(entry);
+    taskbarCalls.add(entry);
+  }
+
   @override
   void startResizing(WindowResizeEdge edge) => calls.add('startResizing=$edge');
 

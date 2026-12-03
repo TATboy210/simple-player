@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:nativeapi/nativeapi.dart' as na;
 
 import '../../bridge/win32/dwm_frame_bridge.dart';
+import '../../diagnostics/kernel_logger.dart';
 import '../platform/platform_profile.dart';
 import '../platform/runner_symbol_lookup.dart';
 import '../platform/window_handle_locator.dart';
@@ -233,6 +234,43 @@ class NativeapiWindow implements NativeWindow {
 
   @override
   void startDragging() => _window.startDragging();
+
+  /// taskbar 不可用降级只告警一次（Taskbar API 不可用平台 — Window.taskbar
+  /// getter 返回 null；重复 setTaskbarProgress 不刷日志，静默降级纪律）。
+  bool _taskbarUnavailableLogged = false;
+
+  /// 任务栏进度命令（D-02 仅进度族）— na.Window.taskbar 纯命令转发。
+  ///
+  /// state 映射 na.TaskbarProgressState（none/normal/paused；indeterminate/
+  /// error 不暴露——D-02 裁决）。契约 1 纯命令：零监听零订阅（thumbnail
+  /// 按钮/overlay 族不触碰）。T-12-05 防线②：越界 value 不出 FFI（映射层
+  /// clamp 为防线①）；none 态拒绝携带 value（端口契约）。
+  @override
+  void setTaskbarProgress({
+    required WindowTaskbarProgress state,
+    double? value,
+  }) {
+    final taskbar = _window.taskbar;
+    if (taskbar == null) {
+      if (!_taskbarUnavailableLogged) {
+        _taskbarUnavailableLogged = true;
+        KernelLogger.I.w(
+          '[NativeapiWindow] taskbar progress unavailable '
+          '(Window.taskbar == null) — setTaskbarProgress degraded to no-op',
+        );
+      }
+      return;
+    }
+    final nativeState = switch (state) {
+      WindowTaskbarProgress.none => na.TaskbarProgressState.none,
+      WindowTaskbarProgress.normal => na.TaskbarProgressState.normal,
+      WindowTaskbarProgress.paused => na.TaskbarProgressState.paused,
+    };
+    taskbar.setProgressState(nativeState);
+    if (value != null && state != WindowTaskbarProgress.none) {
+      taskbar.setProgressValue(value.clamp(0.0, 1.0).toDouble());
+    }
+  }
 
   @override
   void startResizing(WindowResizeEdge edge) =>
