@@ -107,6 +107,16 @@ class _DropHandlerState extends State<DropHandler> {
   void initState() {
     super.initState();
     _backend = resolveDropBackend();
+    // 12-03 UAT 后端存证锚（T-12-07）：每次挂载一行，实证本轮实际生效分支——
+    // 降级线缺席 + 本行在位 = nativeapi 真在测；desktop_drop 回退轮同此存证。
+    assert(() {
+      debugPrint(
+        'DropHandler: backend=$_backend '
+        '(env $kDropBackendEnvVar='
+        '${Platform.environment[kDropBackendEnvVar] ?? '<unset>'})',
+      );
+      return true;
+    }());
     if (_backend != DropBackend.nativeapi) return;
     try {
       _nativeapiSession = NativeapiDropTargetAdapter.bind(
@@ -115,6 +125,10 @@ class _DropHandlerState extends State<DropHandler> {
         // 已在适配器内完成（PathValidator 单一校验门），此处不重复过滤。
         onFilesDropped: (paths) => widget.onFilesDropped(paths),
       );
+      assert(() {
+        debugPrint('DropHandler: nativeapi 后端已绑定（拖放事件走 nativeapi seam）');
+        return true;
+      }());
     } on Object catch (error) {
       // FFI 边界容纳（StateError 系环境性失败——HWND 定位失败/注册失败；
       // 与 lookupRunnerSymbol/main.dart 容纳先例同款：就地容纳 + 降级）。
