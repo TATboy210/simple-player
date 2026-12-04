@@ -22,6 +22,7 @@ import 'kernel/window_bridge/service/window_service.dart';
 import 'ui/dialogs/settings/diagnostic_log_target.dart';
 import 'ui/dialogs/settings/error_feedback_settings.dart';
 import 'ui/player/error_capture_snapshot.dart';
+import 'ui/shared/entrance_choreographer.dart';
 
 /// UAT Test 16 故障注入开关 — 仅当
 /// `--dart-define=UAT_FAULT_WINDOW_INIT=true` 时启用，模拟 windowService.init()
@@ -111,6 +112,14 @@ Future<void> main(List<String> args) {
             diagnosticLogStatus: diagnosticLogEffect,
           );
           GlobalErrorHooks.install(ErrorReporterImpl.I);
+          // 极光预热（审计 002）：fire-and-forget，与下方 windowService.init 等待重叠；图像经进程级缓存
+          // 跨 F10 壳与真源双实例共享。入场编排零改动，MR-6 即 bc0e9136 终稿；位置约束：hooks-first 之后
+          // 且单实例锁之后（二次实例已 exit(0)，不付生成成本）；失败降级留 warn，实例挂载时单飞键已清自然重试。
+          EntranceChoreographer.I.arm();
+          // 预热就绪诊断：仅非 Release 挂起（kReleaseMode 编译期常量 → Release 零输出零计时开销）；合流 arm() 在途单飞，零额外生成。
+          if (!kReleaseMode) {
+            unawaited(_traceAuroraPrewarm());
+          }
           // 协调器同步 attach：先于任何激活路径（unawaited）与 runApp，协调器
           // 在应用任意 UI 交互前就绪；重复 attach 静默忽略由协调器承载。
           // 位置约束：必须位于 hooks 安装之后（hooks-first 契约测试锁定
@@ -398,6 +407,27 @@ Future<void> _activateDiagnosticLog(
         'stackTrace': stackTrace.toString(),
       },
     );
+  }
+}
+
+/// 极光预热就绪诊断 — 合流 [EntranceChoreographer.arm] 的在途单飞（零额外生成），只量 arm→就绪
+/// 墙钟并落一条独立 debug 记录；与 startup_anchors 六键 schema 无关，Release 由调用点常量门零挂载。
+Future<void> _traceAuroraPrewarm() async {
+  final stopwatch = Stopwatch()..start();
+  try {
+    await EntranceChoreographer.I.ensureImages(
+      colors: EntranceChoreographer.defaultBlobColors,
+      opacities: EntranceChoreographer.defaultBlobOpacities,
+    );
+    KernelLogger.I.debug(
+      'aurora_prewarm_ready',
+      context: <String, Object?>{'armToReadyMs': stopwatch.elapsedMilliseconds},
+    );
+  } on Object catch (error) {
+    // 刻意 on Object（对 CLAUDE.md「不捕获 Error 子类型」通例的有理由偏离，与本文件
+    // windowService.init() 的同款容纳一致）：缓存层把生成失败包成 StateError（Error 家族），
+    // 本函数是同一失败链路上即发后不管的诊断合流——arm() 的 onError 已落 warn，不重复、不上抛。
+    debugPrint('[main] aurora prewarm trace skipped: $error');
   }
 }
 
