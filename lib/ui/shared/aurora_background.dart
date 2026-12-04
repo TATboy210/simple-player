@@ -1,18 +1,24 @@
 import '../../kernel/engine/engine_state.dart';
 
+import 'dart:async' show unawaited;
 import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../../kernel/diagnostics/kernel_logger.dart';
 import '../theme/tokens.dart';
+import 'entrance_choreographer.dart';
 
 /// 极光呼吸背景 — 3 个椭圆光团沿 Lissajous 曲线缓慢漂移
 ///
 /// 灵感来源：Apple iOS 锁屏光效 + Spotify 渐变背景。
 /// 性能优化：光团预渲染为 Image 缓存，每帧只做 drawImage 平移/缩放。
 /// 窗口失焦时自动暂停 Ticker。
+///
+/// 图像所有权：光团图像由进程级 [EntranceChoreographer] 缓存独占持有、跨壳与
+/// 真源双实例共享，本 widget 只持键（painter 每帧经缓存读取）。
 ///
 /// [engineState] 可选的播放引擎状态。当非 idle 时暂停 Ticker 以节省 GPU。
 /// 视频播放期间极光背景被遮挡，无需持续渲染。
@@ -28,12 +34,8 @@ class AuroraBackground extends StatefulWidget {
 
   const AuroraBackground({
     super.key,
-    this.blobColors = const [
-      Tokens.auroraBlue1,
-      Tokens.auroraBlue2,
-      Tokens.auroraBlue3,
-    ],
-    this.blobOpacities = const [0.08, 0.06, 0.05],
+    this.blobColors = EntranceChoreographer.defaultBlobColors,
+    this.blobOpacities = EntranceChoreographer.defaultBlobOpacities,
     this.engineState,
   });
 
@@ -49,8 +51,9 @@ class _AuroraBackgroundState extends State<AuroraBackground>
   int _lastRepaintMs = 0;
   bool _isRunning = true;
 
-  // 预渲染的着色+模糊光团 Image 缓存（每色一张，启动时一次性生成）
-  List<ui.Image>? _blobImages;
+  // 光团图像缓存键 — 图像本体由 EntranceChoreographer 进程级独占共享，
+  // 本 State 不持有 ui.Image（零 dispose 责任）。
+  String? _blobKey;
 
   // 噪点 Picture 缓存 — seed 每 2 秒变化一次，避免每帧重绘
   ui.Picture? _cachedNoisePicture;
@@ -73,16 +76,16 @@ class _AuroraBackgroundState extends State<AuroraBackground>
     WidgetsBinding.instance.addObserver(this);
     _ticker = createTicker(_onTick);
     _ticker.start();
-    // painter 仅创建一次：闭包捕获 this 实时读取 _time/_blobImages/
+    // painter 仅创建一次：闭包捕获 this 实时读取 _time/_blobKey/
     // _cachedNoisePicture，因此值变化无需重建 painter。复用避免 _repaint
     // 监听器累积（详见字段注释）。
     _painter = _AuroraPainter(
       repaint: _repaint,
       time: () => _time,
-      blobImages: () => _blobImages,
+      blobImages: () => EntranceChoreographer.I.cachedImages(_blobKey),
       cachedNoise: () => _cachedNoisePicture,
     );
-    _generateBlobImages();
+    _requestBlobImages();
     widget.engineState?.addListener(_onEngineStateChanged);
   }
 
@@ -96,8 +99,8 @@ class _AuroraBackgroundState extends State<AuroraBackground>
     }
     if (oldWidget.blobColors != widget.blobColors ||
         oldWidget.blobOpacities != widget.blobOpacities) {
-      _disposeBlobImages();
-      _generateBlobImages();
+      // 不再先释放再生成 — 图像不归本实例所有（调色板变更即换键、经缓存请求）。
+      _requestBlobImages();
     }
   }
 
@@ -107,20 +110,46 @@ class _AuroraBackgroundState extends State<AuroraBackground>
     WidgetsBinding.instance.removeObserver(this);
     _ticker.dispose();
     _repaint.dispose();
-    _disposeBlobImages();
+    // 共享图像不在此释放 — 所有权在进程级 EntranceChoreographer 缓存。
     _cachedNoisePicture?.dispose();
     super.dispose();
   }
 
-  void _disposeBlobImages() {
-    // local 捕获消除字段 `!` (字段不提升)
-    final blobs = _blobImages;
-    if (blobs != null) {
-      for (final img in blobs) {
-        img.dispose();
-      }
-      _blobImages = null;
-    }
+  /// 经进程级缓存请求光团图像 — 单飞共享（同键并发只生成一次），就绪/失败
+  /// 都仅触发 repaint（图像列表由 painter 下一帧经缓存读取）。
+  void _requestBlobImages() {
+    _blobKey = EntranceChoreographer.keyFor(
+      widget.blobColors,
+      widget.blobOpacities,
+    );
+    unawaited(
+      EntranceChoreographer.I
+          .ensureImages(
+            colors: widget.blobColors,
+            opacities: widget.blobOpacities,
+          )
+          .then(
+            // ignore: no-empty-block
+            (_) {
+              // mounted 守卫：卸载后到达的完成结果不得触碰已释放的 repaint
+              // 通知器，也不销毁共享图像（所有权在缓存）。
+              if (mounted) _repaint.markDirty();
+            },
+            onError: (Object error) {
+              // 生成失败降级：背景停纯色底（painter 走 images == null 早退路径），
+              // 此处只落日志，不再向上传播。
+              // 参数类型刻意为 Object（对 CLAUDE.md「不捕获 Error 子类型」通例的
+              // 有理由偏离）：缓存层交来的失败是 StateError，属 Error 家族，
+              // 只按 Exception 型接会漏接；本处只落日志不上传（不上错误卡、不阻断
+              // 启动）。失败分支才触达，刻意不加 isInitialized 守卫（逐字镜像
+              // 实验提交；默认调色板不会失败）。
+              KernelLogger.I.w(
+                '[aurora] blob image request failed',
+                context: <String, Object?>{'error': '$error'},
+              );
+            },
+          ),
+    );
   }
 
   /// 引擎状态变化时同步 Ticker 生命周期
@@ -159,68 +188,6 @@ class _AuroraBackgroundState extends State<AuroraBackground>
       _regenerateNoiseCache(_layoutSize);
       _repaint.markDirty();
       _lastRepaintMs = ms;
-    }
-  }
-
-  /// 预渲染 3 个着色+模糊的光团 Image（一次性 saveLayer 开销）
-  ///
-  /// 每张图: 白色径向渐变 + ColorFilter 着色 + ImageFilter.blur。
-  /// blur sigma = 256 × 0.6 × 0.3 = 46.08（breathScale=1.0 时的参考值）。
-  /// 运行时通过 drawImage + scale 变换实现呼吸效果，零 saveLayer。
-  Future<void> _generateBlobImages() async {
-    const size = Tokens.auroraBlobImageSize;
-    const refSigma = size * 0.6 * 0.3; // 46.08
-
-    // 1. 创建白色径向渐变源图
-    final srcRecorder = ui.PictureRecorder();
-    final srcCanvas = Canvas(srcRecorder);
-    srcCanvas.drawCircle(
-      const Offset(size / 2, size / 2),
-      size / 2,
-      Paint()
-        ..shader = ui.Gradient.radial(
-          const Offset(size / 2, size / 2),
-          size / 2,
-          [Tokens.auroraBlobCore, Tokens.auroraBlobEdge],
-          [0.0, 1.0],
-        ),
-    );
-    final srcPicture = srcRecorder.endRecording();
-    final srcImage = await srcPicture.toImage(size, size);
-
-    // 2. 对每个光团: 着色 + 模糊 → 预渲染 Image
-    final images = <ui.Image>[];
-    for (var i = 0; i < 3; i++) {
-      final color = widget.blobColors[i].withValues(
-        alpha: widget.blobOpacities[i],
-      );
-      final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder);
-      canvas.saveLayer(
-        Rect.fromLTWH(0, 0, size.toDouble(), size.toDouble()),
-        Paint()
-          ..colorFilter = ui.ColorFilter.mode(color, ui.BlendMode.srcIn)
-          ..imageFilter = ui.ImageFilter.blur(
-            sigmaX: refSigma,
-            sigmaY: refSigma,
-          ),
-      );
-      canvas.drawImage(srcImage, Offset.zero, Paint());
-      canvas.restore();
-      final picture = recorder.endRecording();
-      images.add(await picture.toImage(size, size));
-    }
-    srcImage.dispose();
-
-    if (mounted) {
-      _blobImages = images;
-      // The painter reads the current image cache through its callback, so
-      // notify only the render object instead of rebuilding this widget.
-      _repaint.markDirty();
-    } else {
-      for (final img in images) {
-        img.dispose();
-      }
     }
   }
 

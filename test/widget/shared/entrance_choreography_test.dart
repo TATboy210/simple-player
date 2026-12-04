@@ -1,13 +1,22 @@
 /// 极光光团进程级共享缓存契约测试 (v3.0 审计 002 / FE-START-01)。
 ///
 /// 只经公开接口断言 (arm / ensureImages / cachedImages / keyFor /
-/// resetForTesting) — tdd SKILL.md:10: 测试验证行为而非实现细节。缓存层契约:
+/// resetForTesting, 以及两个生产挂载点的 widget 配置) — tdd SKILL.md:10:
+/// 测试验证行为而非实现细节。
+///
+/// 缓存层契约:
 /// 1. keyFor 内容寻址 — 内容相等即同键, 任一颜色 / 不透明度不同即异键;
 /// 2. 在途单飞 — 未预生成时同步连发两次请求只生成一份 (同一列表实例);
 /// 3. arm 幂等 — 重复调用不产生第二次生成;
 /// 4. 淘汰上限 2 键 — 第 3 键完成时逐出最早键并释放其图像;
 /// 5. 失败不缓存 — 失败 Future 以 StateError 完成、在途键清除、同参重试得新
 ///    Future。
+///
+/// 挂载级契约 (审计 002 验收向量 V1–V5; V2 在途腿与 V3 即上面的缓存层用例):
+/// - V1 壳 + 真源合计生成 1 次 — 两个挂载点共用同一缓存列表;
+/// - V2 二次挂载命中 — 不 arm 直接挂载, 缓存只可能由 widget 经缓存请求填充;
+/// - V4 生成失败优雅降级 — 一条 WARNING 行 + 纯色底 + 不上错误卡 + 重新挂载重试;
+/// - V5 实例销毁不销毁共享图像。
 ///
 /// 测试纪律: 进程单例带状态 — setUp / tearDown 均 resetForTesting; 触发过生成
 /// 的用例结束前必须收敛并断言 (在途生成不得跨用例, 01-RESEARCH「测试设施事实」
@@ -20,8 +29,72 @@ import 'dart:ui' as ui;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
+import 'package:simple_player_flutter/kernel/engine/engine_state.dart';
+import 'package:simple_player_flutter/l10n/app_localizations.dart';
+import 'package:simple_player_flutter/ui/shared/aurora_background.dart';
+import 'package:simple_player_flutter/ui/shared/empty_state.dart';
 import 'package:simple_player_flutter/ui/shared/entrance_choreographer.dart';
 import 'package:simple_player_flutter/ui/theme/tokens.dart';
+
+import '../../helpers/l10n_delegates.dart' show l10nDelegates;
+
+/// 挂载单个 AuroraBackground (aurora_background_test.dart `_buildSubject`
+/// 同形: Stack 祖先 + 默认调色板可覆写)。
+Widget _auroraHost({
+  List<Color> blobColors = EntranceChoreographer.defaultBlobColors,
+  List<double> blobOpacities = EntranceChoreographer.defaultBlobOpacities,
+}) {
+  return MaterialApp(
+    home: Scaffold(
+      body: Stack(
+        children: [
+          AuroraBackground(
+            blobColors: blobColors,
+            blobOpacities: blobOpacities,
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// 壳配置 — 生产挂载点 player_feature.dart `_progressiveShell` 同形
+/// (const EmptyState(engineState: null, shellMode: true), 仅渲染极光背景)。
+/// 与真源配置用不同 key: 两个实例是先卸载后新建的两个 State, 而非同一
+/// State 的 didUpdateWidget。
+Widget _shellApp() {
+  return const MaterialApp(
+    home: Scaffold(
+      body: EmptyState(
+        key: ValueKey('shell'),
+        engineState: null,
+        shellMode: true,
+      ),
+    ),
+  );
+}
+
+/// 真源配置 — 生产挂载点 player_feature.dart `_emptyState` 同形
+/// (onOpenFile / dragHoveringListenable / engineState / fadeInOnMount: true)。
+/// 真源空置态读 AppLocalizations, 故带本地化委托。
+Widget _realApp(ValueNotifier<bool> hover, ValueNotifier<MediaState> state) {
+  return MaterialApp(
+    localizationsDelegates: l10nDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: Scaffold(
+      body: EmptyState(
+        key: const ValueKey('real'),
+        onOpenFile: () {},
+        dragHoveringListenable: hover,
+        engineState: state,
+        fadeInOnMount: true,
+      ),
+    ),
+  );
+}
+
+/// 空树 — 卸载挂载中的实例 (aurora_background_test.dart 清理用例同形)。
+const _blankApp = MaterialApp(home: Scaffold(body: SizedBox()));
 
 /// 默认调色板的内容键 — 生产两个挂载点 (壳 / 真源) 共用的那一个键。
 String _defaultKey() => EntranceChoreographer.keyFor(
@@ -103,6 +176,23 @@ void main() {
   tearDown(() {
     choreo.resetForTesting();
   });
+
+  /// 捕获 debugPrint 输出 — 重定向顶层 callback 到行列表, 测试结束自动还原。
+  ///
+  /// Captures sink output by reassigning the top-level `debugPrint` callback
+  /// (a settable variable in flutter/foundation) and registers restoration
+  /// via [addTearDown]. Local to main() so it cannot leak state across files.
+  /// (test/diagnostics/kernel_logger_test.dart `captureDebugPrint` 同款 —
+  /// 控制台 WARN 经 _DebugPrintOutput 调用顶层 debugPrint, 重定向即截获。)
+  List<String> captureDebugPrint() {
+    final lines = <String>[];
+    final original = debugPrint;
+    debugPrint = (String? message, {int? wrapWidth}) {
+      lines.add(message ?? '');
+    };
+    addTearDown(() => debugPrint = original);
+    return lines;
+  }
 
   group('EntranceChoreographer.keyFor', () {
     test('内容寻址 — 内容相等的独立列表同键, 颜色或不透明度不同即异键', () {
@@ -262,50 +352,199 @@ void main() {
       _expectLiveImages(imagesD, reason: '第 4 键后 D');
     });
 
-    testWidgets('失败不缓存 — 失败 Future 以 StateError 完成, 在途键清除, 同参重试得新 Future', (
+    testWidgets(
+      '失败不缓存 — 失败 Future 以 StateError 完成, 全部合流方同一错误, 在途键清除, 同参重试得新 Future',
+      (tester) async {
+        // 空调色板: 首个 toImage 之后 colors[0] 越界 → 确定性失败路径, 无需测试缝。
+        final key = EntranceChoreographer.keyFor(const [], const []);
+        expect(choreo.cachedImages(key), isNull);
+
+        await tester.runAsync(() async {
+          // 首次调用 + 同步连发的合流方 (任何 settle 之前): 两个失败 Future 都在
+          // 调用后立刻挂上 onError (否则成未处理异步错误)。
+          Object? firstError;
+          Object? joinedError;
+          final first = choreo.ensureImages(
+            colors: const [],
+            opacities: const [],
+          );
+          final joined = choreo.ensureImages(
+            colors: const [],
+            opacities: const [],
+          );
+          await first.then<Object?>(
+            (_) => fail('空调色板生成应失败'),
+            onError: (Object error) => firstError = error,
+          );
+          await joined.then<Object?>(
+            (_) => fail('合流方应随在途请求一同失败'),
+            onError: (Object error) => joinedError = error,
+          );
+          expect(firstError, isA<StateError>(), reason: '失败以 StateError 完成');
+          expect(joinedError, same(firstError), reason: '生成失败时全部合流方收到同一错误');
+          expect(choreo.cachedImages(key), isNull, reason: '失败不入缓存');
+
+          // 同参重试: 在途键已清 → 得到新的 Future 对象, 并再次以 StateError 完成。
+          Object? retryError;
+          final retry = choreo.ensureImages(
+            colors: const [],
+            opacities: const [],
+          );
+          expect(retry, isNot(same(first)), reason: '重试得到新 Future (在途键已清)');
+          await retry.then<Object?>(
+            (_) => fail('同参重试应再次失败'),
+            onError: (Object error) => retryError = error,
+          );
+          expect(retryError, isA<StateError>(), reason: '重试再次以 StateError 完成');
+          expect(choreo.cachedImages(key), isNull, reason: '重试失败仍不入缓存');
+
+          // 其它键的生成不受影响。
+          final images = await choreo.ensureImages(
+            colors: EntranceChoreographer.defaultBlobColors,
+            opacities: EntranceChoreographer.defaultBlobOpacities,
+          );
+          _expectLiveImages(images, reason: '失败之后的默认调色板');
+          expect(choreo.cachedImages(_defaultKey()), same(images));
+          expect(choreo.cachedImages(key), isNull);
+        });
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
+
+  group('EntranceChoreographer 挂载级契约 (AuroraBackground 只持键)', () {
+    testWidgets('V5 实例销毁不销毁共享图像 — 卸载后缓存列表同一且未释放', (tester) async {
+      final key = _defaultKey();
+      // 不 arm 直接挂载: 缓存只可能由 widget 经缓存请求来填充。
+      await tester.pumpWidget(_auroraHost());
+      await _settleUntil(
+        tester,
+        () => choreo.cachedImages(key) != null,
+        reason: '挂载后有界 settle 内图像经缓存就绪',
+      );
+      final before = choreo.cachedImages(key);
+      expect(before, isNotNull);
+
+      await tester.pumpWidget(_blankApp);
+      await tester.pump();
+
+      expect(find.byType(AuroraBackground), findsNothing, reason: '实例已卸载');
+      expect(choreo.cachedImages(key), same(before), reason: '卸载后缓存列表同一');
+      _expectLiveImages(before, reason: '实例卸载后');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('V2 二次挂载命中 — 卸载后再次挂载复用同一缓存列表', (tester) async {
+      final key = _defaultKey();
+      await tester.pumpWidget(_auroraHost());
+      await _settleUntil(
+        tester,
+        () => choreo.cachedImages(key) != null,
+        reason: '首次挂载后有界 settle 内图像就绪',
+      );
+      final first = choreo.cachedImages(key);
+      expect(first, isNotNull);
+
+      await tester.pumpWidget(_blankApp);
+      await tester.pump();
+      await tester.pumpWidget(_auroraHost());
+      await _settleUntil(
+        tester,
+        () => choreo.cachedImages(key) != null,
+        reason: '二次挂载后缓存就绪',
+      );
+
+      expect(find.byType(AuroraBackground), findsOneWidget);
+      final second = choreo.cachedImages(key);
+      expect(second, same(first), reason: '二次挂载命中同一列表 (不重新生成)');
+      _expectLiveImages(second, reason: '二次挂载后');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('V1 壳 + 真源合计生成 1 次 — 两挂载点共用预热产物 (同一缓存列表)', (tester) async {
+      final key = _defaultKey();
+      choreo.arm();
+      await _settleUntil(
+        tester,
+        () => choreo.cachedImages(key) != null,
+        reason: 'arm 后有界 settle 内预热产物就绪',
+      );
+      final before = choreo.cachedImages(key);
+      _expectLiveImages(before, reason: '预热产物');
+
+      final hover = ValueNotifier<bool>(false);
+      final state = ValueNotifier<MediaState>(MediaState.idle);
+      addTearDown(hover.dispose);
+      addTearDown(state.dispose);
+
+      // 阶段 1: 壳实例 (engineState: null, shellMode: true)。
+      await tester.pumpWidget(_shellApp());
+      await tester.pump();
+      expect(find.byType(AuroraBackground), findsOneWidget, reason: '壳期恰一个背景');
+      expect(find.byKey(const ValueKey('shell')), findsOneWidget);
+      expect(choreo.cachedImages(key), same(before), reason: '壳挂载不替换缓存列表');
+      _expectLiveImages(before, reason: '壳挂载后');
+      expect(tester.takeException(), isNull);
+
+      // 阶段 2: 换挂真源实例 (不同 key → 先卸载后新建的另一个 State)。
+      await tester.pumpWidget(_realApp(hover, state));
+      await tester.pump();
+      expect(find.byType(AuroraBackground), findsOneWidget, reason: '真源期恰一个背景');
+      expect(find.byKey(const ValueKey('shell')), findsNothing);
+      expect(find.byKey(const ValueKey('real')), findsOneWidget);
+      expect(choreo.cachedImages(key), same(before), reason: '真源挂载不重新生成');
+      _expectLiveImages(before, reason: '真源挂载后');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('V4 widget 失败降级 — 一条 WARNING 行、不上错误卡、失败不缓存、重新挂载重试', (
       tester,
     ) async {
-      // 空调色板: 首个 toImage 之后 colors[0] 越界 → 确定性失败路径, 无需测试缝。
+      final lines = captureDebugPrint();
+      const warnMessage = '[aurora] blob image request failed';
+      // 控制台 WARN 前缀是 WARNING: (logger 包 Level.warning 名大写), 不是 WARN:。
+      List<String> warnLines() => lines
+          .where(
+            (line) =>
+                line.startsWith('WARNING: ') && line.contains(warnMessage),
+          )
+          .toList();
       final key = EntranceChoreographer.keyFor(const [], const []);
-      expect(choreo.cachedImages(key), isNull);
 
-      await tester.runAsync(() async {
-        // 首次调用: 失败 Future 在调用后立刻挂上 onError (否则成未处理异步错误)。
-        Object? firstError;
-        final first = choreo.ensureImages(
-          colors: const [],
-          opacities: const [],
-        );
-        await first.then<Object?>(
-          (_) => fail('空调色板生成应失败'),
-          onError: (Object error) => firstError = error,
-        );
-        expect(firstError, isA<StateError>(), reason: '失败以 StateError 完成');
-        expect(choreo.cachedImages(key), isNull, reason: '失败不入缓存');
+      // 空调色板挂载: 生成确定性失败 → 落一条 WARN。
+      await tester.pumpWidget(
+        _auroraHost(blobColors: const [], blobOpacities: const []),
+      );
+      await _settleUntil(
+        tester,
+        () => warnLines().isNotEmpty,
+        reason: '失败后有界 settle 内出现 WARN 行',
+      );
 
-        // 同参重试: 在途键已清 → 得到新的 Future 对象, 并再次以 StateError 完成。
-        Object? retryError;
-        final retry = choreo.ensureImages(
-          colors: const [],
-          opacities: const [],
-        );
-        expect(retry, isNot(same(first)), reason: '重试得到新 Future (在途键已清)');
-        await retry.then<Object?>(
-          (_) => fail('同参重试应再次失败'),
-          onError: (Object error) => retryError = error,
-        );
-        expect(retryError, isA<StateError>(), reason: '重试再次以 StateError 完成');
-        expect(choreo.cachedImages(key), isNull, reason: '重试失败仍不入缓存');
+      expect(warnLines(), hasLength(1), reason: '恰一条 WARN 行');
+      expect(tester.takeException(), isNull, reason: '不上错误卡 (无未处理异步错误)');
+      expect(
+        find.byType(AuroraBackground),
+        findsOneWidget,
+        reason: 'widget 仍在树中',
+      );
+      expect(choreo.cachedImages(key), isNull, reason: '失败结果不缓存');
 
-        // 其它键的生成不受影响。
-        final images = await choreo.ensureImages(
-          colors: EntranceChoreographer.defaultBlobColors,
-          opacities: EntranceChoreographer.defaultBlobOpacities,
-        );
-        _expectLiveImages(images, reason: '失败之后的默认调色板');
-        expect(choreo.cachedImages(_defaultKey()), same(images));
-        expect(choreo.cachedImages(key), isNull);
-      });
+      // 同参重新挂载: 再次请求、再次失败 → 又一条 WARN (重试成立)。
+      await tester.pumpWidget(_blankApp);
+      await tester.pump();
+      await tester.pumpWidget(
+        _auroraHost(blobColors: const [], blobOpacities: const []),
+      );
+      await _settleUntil(
+        tester,
+        () => warnLines().length >= 2,
+        reason: '重新挂载再次失败后出现第二条 WARN 行',
+      );
+
+      expect(warnLines(), hasLength(2), reason: '重新挂载恰再落一条 WARN 行');
+      expect(choreo.cachedImages(key), isNull, reason: '重试失败仍不缓存');
+      expect(find.byType(AuroraBackground), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
