@@ -16,7 +16,8 @@
 /// - V1 壳 + 真源合计生成 1 次 — 两个挂载点共用同一缓存列表;
 /// - V2 二次挂载命中 — 不 arm 直接挂载, 缓存只可能由 widget 经缓存请求填充;
 /// - V4 生成失败优雅降级 — 一条 WARNING 行 + 纯色底 + 不上错误卡 + 重新挂载重试;
-/// - V5 实例销毁不销毁共享图像。
+/// - V5 实例销毁不销毁共享图像;
+/// - V5b 在途卸载 — 完成回调晚于 dispose 到达时不触碰已释放的 repaint 通知器。
 ///
 /// 测试纪律: 进程单例带状态 — setUp / tearDown 均 resetForTesting; 触发过生成
 /// 的用例结束前必须收敛并断言 (在途生成不得跨用例, 01-RESEARCH「测试设施事实」
@@ -432,6 +433,42 @@ void main() {
       expect(choreo.cachedImages(key), same(before), reason: '卸载后缓存列表同一');
       _expectLiveImages(before, reason: '实例卸载后');
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('V5b 在途卸载 — 完成回调晚于 dispose 到达时不触碰已释放的 repaint 通知器', (
+      tester,
+    ) async {
+      final key = _defaultKey();
+      // 同一同步段内挂载再卸载 — 与 AutomatedTestWidgetsFlutterBinding.pump 同构, 但
+      // 不经 TestAsyncUtils.guard (连调两次即撞 guard 冲突)。attachRootWidget 对已有
+      // 根只 markNeedsBuild, 构建发生在帧内; 而每一次 await 都足以让 4 段 toImage 全部
+      // 完成 (以 await pumpWidget 挂载时「卸载时仍在途」前置断言实测即红), 只有同步段
+      // 才能把「在途」钉住。
+      final binding = tester.binding;
+      void mountInSyncSegment(Widget widget) {
+        binding.attachRootWidget(binding.wrapWithDefaultView(widget));
+        binding.handleBeginFrame(null);
+        binding.handleDrawFrame();
+      }
+
+      mountInSyncSegment(_auroraHost());
+      mountInSyncSegment(_blankApp);
+      expect(find.byType(AuroraBackground), findsNothing, reason: '实例已卸载');
+      expect(choreo.cachedImages(key), isNull, reason: '前置: dispose 时生成仍在途');
+
+      await _settleUntil(
+        tester,
+        () => choreo.cachedImages(key) != null,
+        reason: '卸载后在途生成仍有界 settle 内完成入缓存',
+      );
+      await tester.pump();
+
+      _expectLiveImages(choreo.cachedImages(key), reason: '在途卸载后共享图像仍归缓存独占');
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: '完成回调触碰已释放的 _repaint 即在此变红',
+      );
     });
 
     testWidgets('V2 二次挂载命中 — 卸载后再次挂载复用同一缓存列表', (tester) async {
