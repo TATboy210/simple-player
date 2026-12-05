@@ -23,6 +23,7 @@ import 'ui/dialogs/settings/diagnostic_log_target.dart';
 import 'ui/dialogs/settings/error_feedback_settings.dart';
 import 'ui/player/error_capture_snapshot.dart';
 import 'ui/shared/entrance_choreographer.dart';
+import 'ui/shared/startup_entrance.dart';
 
 /// UAT Test 16 故障注入开关 — 仅当
 /// `--dart-define=UAT_FAULT_WINDOW_INIT=true` 时启用，模拟 windowService.init()
@@ -189,6 +190,8 @@ Future<void> main(List<String> args) {
             );
           }
 
+          // 所有者 2026-12-05 裁决授权挪启动锚点：runApp 前有界等待默认光团就绪（≤300 ms，超时照常启动），并开启外框与居中内容同帧淡入。
+          await StartupEntrance.I.openGate();
           runApp(
             App(
               startupTimeline: startupTimeline,
@@ -355,7 +358,7 @@ void _recordStaticEnvironment() {
 }
 
 /// 首帧等待超时 — 覆盖引擎在隐藏窗口下不产帧的平台差异风险。
-const _firstFrameRevealTimeout = Duration(milliseconds: 800);
+const _firstFrameRevealTimeout = Duration(milliseconds: 1200);
 
 /// Resolves and activates durable diagnostic evidence after global capture is live.
 ///
