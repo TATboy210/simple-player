@@ -27,6 +27,7 @@ import 'player_keyboard_actions.dart';
 import 'panel_workspace_controller.dart';
 import 'workspace_menu_session.dart';
 import '../shared/secondary_surface_visibility.dart';
+import '../shared/startup_entrance.dart';
 import '../dialogs/settings/settings_panel_session.dart';
 
 /// 播放器主屏幕 — 组合窗口壳、视频 surface、键盘与控制层。
@@ -393,7 +394,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
         children: [
           // 标题栏 widget identity 在 initState 固定；窗口模式变化只更新
           // 标题栏内部真正依赖 mode 的局部节点，不重建整棵标题栏子树。
-          SecondarySurfaceOwner(visible: !isFullscreen, child: _titleBar),
+          // 外框与居中内容共用同一 400ms easeOut 入场；生产专用缝 ——
+          // 默认关闭时 maybeWrapChrome 原样返回 _titleBar，既有测试与 golden 的
+          // widget 树零新增节点。包装放在使用点而非 _createTitleBar()：后者在
+          // initState 与 didUpdateWidget 两处被调用，在那里包会在窗口服务替换时重播淡入。
+          SecondarySurfaceOwner(
+            visible: !isFullscreen,
+            child: StartupEntrance.I.maybeWrapChrome(_titleBar),
+          ),
           // 播放列表面板在控制层内 (player_video_controls),
           // 与视频同属此 Stack, 全屏下同样可见.
           Expanded(child: Stack(children: [?videoContent])),
