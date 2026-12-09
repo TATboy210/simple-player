@@ -61,6 +61,7 @@ flutter:
 
   assets:
     - assets/logos/
+    - assets/aurora/
 
   fonts:
     - family: Noto Sans SC

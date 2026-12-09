@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
 import '../../kernel/diagnostics/kernel_logger.dart';
@@ -15,7 +16,11 @@ import '../theme/tokens.dart';
 /// 触发 4 次 GPU `toImage` 往返，首帧 painter `images == null` 早退只画纯色底；
 /// F10 壳→真源换订弃壳重建，post-ready 新实例从零再生成）。本类把生成延迟
 /// 收归进程只付一次：[arm] 在组合根启动即异步预生成，图像归本类所有、跨壳 /
-/// 真源双实例共享。不做磁盘缓存（`ui.Image` 无低成本序列化路径）。
+/// 真源双实例共享。默认调色板的光团以构建期预生成资源随包发布
+/// （`assets/aurora/blob-{0,1,2}.png`，app 后端渲染件），启动期只做 CPU 解码
+/// （`rootBundle.load` + `ui.instantiateImageCodec`），不再做 4 次 GPU `toImage`
+/// 往返；非默认调色板保留运行期 GPU 配方 [renderBlobsOnGpu]（所有者 2026-12-05
+/// 授权的磁盘缓存，见 STATE 决策日志）。
 ///
 /// 测试纪律：进程单例带状态，[resetForTesting] 全量复位；未 [arm] 时
 /// [ensureImages] 仍可被实例挂载直接调用（惰性单飞生成）；main.dart 不在
@@ -143,12 +148,62 @@ final class EntranceChoreographer {
     }
   }
 
+  /// 取 3 张光团图像 — 默认调色板走随包资源（CPU 解码），其余走
+  /// [renderBlobsOnGpu]（运行期 GPU 配方）。
+  Future<List<ui.Image>> _generateBlobImages(
+    List<Color> colors,
+    List<double> opacities,
+  ) async {
+    if (_isDefaultPalette(colors, opacities)) return _loadDefaultBlobAssets();
+    return renderBlobsOnGpu(colors, opacities);
+  }
+
+  /// 是否与默认调色板逐项相等（颜色 ARGB32 与不透明度，含长度）。
+  static bool _isDefaultPalette(List<Color> colors, List<double> opacities) {
+    if (colors.length != defaultBlobColors.length ||
+        opacities.length != defaultBlobOpacities.length) {
+      return false;
+    }
+    for (var i = 0; i < colors.length; i++) {
+      if (colors[i].toARGB32() != defaultBlobColors[i].toARGB32() ||
+          opacities[i] != defaultBlobOpacities[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// 解码随包的 3 张默认调色板光团（CPU，不做 GPU 往返）。
+  Future<List<ui.Image>> _loadDefaultBlobAssets() async {
+    return Future.wait(<Future<ui.Image>>[
+      for (var i = 0; i < defaultBlobColors.length; i++)
+        _decodeAsset('assets/aurora/blob-$i.png'),
+    ]);
+  }
+
+  /// 解码一张随包 PNG — `Codec` 用完即释放，图像由调用方持有。
+  static Future<ui.Image> _decodeAsset(String key) async {
+    final data = await rootBundle.load(key);
+    final codec = await ui.instantiateImageCodec(
+      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    );
+    try {
+      return (await codec.getNextFrame()).image;
+    } finally {
+      codec.dispose();
+    }
+  }
+
   /// 预渲染 3 个着色+模糊光团 Image — 自 AuroraBackground._generateBlobImages
   /// 原样迁入 (一次 saveLayer 开销换运行期零 saveLayer 平移缩放)。
   ///
+  /// 公开静态：生产非默认调色板、资源生成器（tool/aurora/generate_blob_assets_test.dart）
+  /// 与漂移测试（test/widget/shared/aurora_blob_asset_drift_test.dart）三处共用同一
+  /// 份配方，配方不在两处漂移。
+  ///
   /// 已知预存弱点 (审计 002 边界内不修, 如实披露): 循环中途失败时未显式释放
   /// srcImage 与已生成的部分图像, 原生句柄待 GC 终结器回收。
-  Future<List<ui.Image>> _generateBlobImages(
+  static Future<List<ui.Image>> renderBlobsOnGpu(
     List<Color> colors,
     List<double> opacities,
   ) async {
