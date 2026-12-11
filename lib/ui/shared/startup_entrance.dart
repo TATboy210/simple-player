@@ -51,6 +51,27 @@ final class StartupEntrance {
   Widget maybeWrapChrome(Widget child) =>
       _chromeFadeEnabled ? ChromeEntranceFade(child: child) : child;
 
+  /// 控制栏入场接入点 —— **内容**包裹器（与 [maybeWrapChrome] 的整块包裹器并存，
+  /// 不改既有行为）。
+  ///
+  /// 必须被消费方套在 `GlassBlurLayer` 的 child **之内**，使
+  /// `BackdropFilter.grouped` 位于入场不透明度层**之外**、读回真实应用背景；
+  /// 关闭时返回 `null`，消费方原样透传 content，widget 树零新增节点。标题栏仍用
+  /// 既有的 [maybeWrapChrome]（标题栏无玻璃，不需要下沉）。
+  ///
+  /// 消费方是 `lib/ui/player/control_bar.dart` 自己 ——
+  /// `lib/ui/player/controls_bar_layer.dart` 是冻结面，不得经它传参。
+  ///
+  /// 形态说明：计划原文写的是 `late final` 闭包字段，但 `flutter analyze
+  /// --fatal-infos` 的 `prefer_function_declarations_over_variables` 判它为 info，
+  /// 且本仓纪律不得用 `// ignore:` 掩盖，故改为函数声明——消费方是**立即调用**
+  /// 包裹器（不存储、不比较），闭包 identity 并非承重，行为逐字等价。
+  Widget _wrapChromeContent(Widget child) => ChromeEntranceFade(child: child);
+
+  /// 控制栏入场接入点（见 [_wrapChromeContent]）—— 关闭时为 `null`。
+  Widget Function(Widget child)? get chromeContentWrapper =>
+      _chromeFadeEnabled ? _wrapChromeContent : null;
+
   /// 全量复位外框淡入门 —— 单测隔离（进程单例状态不跨用例泄漏）。
   @visibleForTesting
   void resetForTesting() => _chromeFadeEnabled = false;

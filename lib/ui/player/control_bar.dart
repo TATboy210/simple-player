@@ -5,6 +5,7 @@ import '../theme/tokens.dart';
 import '../shared/control_bar_decoration.dart';
 import '../shared/edge_glow.dart';
 import '../shared/glass_widgets.dart';
+import '../shared/startup_entrance.dart';
 import 'control_bar_layout.dart';
 import 'control_bar_view_model.dart';
 import 'player_actions.dart';
@@ -83,6 +84,12 @@ class ControlBar extends StatelessWidget {
       null => _decorationPlaying,
     };
 
+    // 控制栏入场包裹器 —— 由 ControlBar 自己在使用点从进程单例读取（不新增构造
+    // 参数：controls_bar_layer.dart 是冻结面，不得经它传参）。它必须套在
+    // GlassBlurLayer 的 child 之内，使 BackdropFilter.grouped 位于入场不透明度层
+    // 之外、读回真实应用背景；关闭外框淡入时为 null，content 原样透传。
+    final chromeContentWrapper = StartupEntrance.I.chromeContentWrapper;
+
     // 视觉恒定策略：不再向 EdgeGlow 注入 resize 降级信号 — 辉光在拖动全程
     // 保持完整渲染（组件内部分支保留，供标题栏等其他场景使用）。
     final content = EdgeGlow(
@@ -93,20 +100,27 @@ class ControlBar extends StatelessWidget {
       ),
     );
 
-    if (!enableBlur) return RepaintBoundary(child: content);
+    if (!enableBlur) {
+      return RepaintBoundary(
+        child: chromeContentWrapper?.call(content) ?? content,
+      );
+    }
 
     // opacity 渐变由 PlayerVideoControls 的动画控制器驱动；
     // 淡出尾部只停用滤镜，保持可交互后代的祖先拓扑稳定。
-    return _buildBlur(content);
+    return _buildBlur(content, chromeContentWrapper);
   }
 
-  Widget _buildBlur(Widget content) {
+  Widget _buildBlur(
+    Widget content,
+    Widget Function(Widget child)? chromeContentWrapper,
+  ) {
     // 全场景实时模糊（D-01 终局，2026-12-01 用户裁决）：scrub 挂起门控退役，
     // 拖动进度条期间玻璃实时跟随视频 seek 帧；仅存 opacity 淡出尾段门控。
     return GlassBlurLayer(
       borderRadius: ControlBar._borderRadius,
       opacity: opacity,
-      child: content,
+      child: chromeContentWrapper?.call(content) ?? content,
     );
   }
 }
