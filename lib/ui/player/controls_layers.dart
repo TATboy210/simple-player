@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../shared/startup_entrance.dart';
 import 'auto_hide_controller.dart';
 import 'controls_bar_layer.dart';
 import 'controls_cursor_region.dart';
@@ -84,23 +83,23 @@ class ControlsLayers extends StatelessWidget {
                   resizing: c.resizing,
                   decoration: decoration,
                 ),
-                // 控制栏与标题栏、居中内容同帧同参淡入；只包控制栏层 ——
-                // ControlsEmptyGestureLayer（承载 emptyState 与极光 Layer 0）
-                // 刻意不包，极光背景不参与淡入。
-                StartupEntrance.I.maybeWrapChrome(
-                  ControlsBarLayer(
-                    controlsState: controlsState,
-                    actions: c.actions,
-                    isFullscreen: isFullscreen,
-                    isIdle: isIdle,
-                    titleListenable: c.currentFileName,
-                    autoHide: autoHide,
-                    decoration: decoration,
-                    resizing: c.resizing,
-                    workspace: c.workspace,
-                    workspaceFocus: workspaceFocus,
-                    onToggleFullscreen: onToggleFullscreen,
-                  ),
+                // 控制栏的入场包裹点已下沉到 ControlBar 的 GlassBlurLayer 之内
+                // （使 BackdropFilter.grouped 位于入场不透明度层之外、读回真实应用
+                // 背景，且入场离屏层面积从整块视频区缩到控制栏自身），因此本层不再
+                // 包裹；ControlsEmptyGestureLayer（承载 emptyState 与极光 Layer 0）
+                // 仍不包，极光背景不参与淡入。
+                ControlsBarLayer(
+                  controlsState: controlsState,
+                  actions: c.actions,
+                  isFullscreen: isFullscreen,
+                  isIdle: isIdle,
+                  titleListenable: c.currentFileName,
+                  autoHide: autoHide,
+                  decoration: decoration,
+                  resizing: c.resizing,
+                  workspace: c.workspace,
+                  workspaceFocus: workspaceFocus,
+                  onToggleFullscreen: onToggleFullscreen,
                 ),
               ],
             ),
