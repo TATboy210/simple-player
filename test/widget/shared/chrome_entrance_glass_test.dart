@@ -135,6 +135,15 @@ void main() {
       ),
       findsNothing,
     );
+    // Assert —— 入场开启态下那唯一的滤镜确实存在、就在玻璃之内（正向断言：
+    // 上一条在滤镜缺失时会空真）。
+    expect(
+      find.descendant(
+        of: find.byType(GlassBlurLayer),
+        matching: find.byType(BackdropFilter),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('关闭外框淡入时零新增节点，玻璃结构不变', (tester) async {
@@ -145,10 +154,10 @@ void main() {
     await tester.pumpWidget(buildBar(enableBlur: true));
     await tester.pump();
 
-    // Assert —— 没有入场包装，且玻璃层与滤镜仍在（结构未被改动）。
+    // Assert —— 没有入场包装，且玻璃层与那唯一的滤镜仍在（结构未被改动）。
     expect(find.byType(ChromeEntranceFade), findsNothing);
     expect(find.byType(GlassBlurLayer), findsOneWidget);
-    expect(find.byType(BackdropFilter), findsWidgets);
+    expect(find.byType(BackdropFilter), findsOneWidget);
   });
 
   testWidgets('与 EmptyState 居中内容同帧同参淡入', (tester) async {
@@ -184,6 +193,8 @@ void main() {
 
     // Assert —— EmptyState 内那唯一一个「child 为 RepaintBoundary」的
     // FadeTransition（即居中内容入场）与控制栏入场 FadeTransition 同帧同参。
+    // 控制栏一侧按「由 CurvedAnimation 驱动」钉住入场淡入 —— 内容里将来出现
+    // 别的 FadeTransition（如悬停淡入）不会让本用例误红。
     final contentFade = tester.widget<FadeTransition>(
       find.descendant(
         of: find.byType(EmptyState),
@@ -195,7 +206,9 @@ void main() {
     final chromeFade = tester.widget<FadeTransition>(
       find.descendant(
         of: find.byType(ChromeEntranceFade),
-        matching: find.byType(FadeTransition),
+        matching: find.byWidgetPredicate(
+          (Widget w) => w is FadeTransition && w.opacity is CurvedAnimation,
+        ),
       ),
     );
     expect(
