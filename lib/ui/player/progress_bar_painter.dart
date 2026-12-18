@@ -5,14 +5,12 @@ class _BarPainter extends CustomPainter {
   final double playedFraction;
   final bool dragging;
   final double barHeight;
-  final double? hoverFraction;
   final bool disabled;
 
   _BarPainter({
     required this.playedFraction,
     required this.dragging,
     required this.barHeight,
-    this.hoverFraction,
     required this.disabled,
   });
 
@@ -77,6 +75,5 @@ class _BarPainter extends CustomPainter {
       old.playedFraction != playedFraction ||
       old.dragging != dragging ||
       old.barHeight != barHeight ||
-      old.hoverFraction != hoverFraction ||
       old.disabled != disabled;
 }
