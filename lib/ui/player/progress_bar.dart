@@ -98,7 +98,7 @@ class _ProgressBarState extends State<ProgressBar>
   bool _reducedMotion = false;
   double? _dragStartX;
 
-  /// 绘制态合并监听源（不含高频 position，F4）：duration/drag/hover/高度动画
+  /// 绘制态合并监听源（不含高频 position，F4）：duration/drag/高度动画
   /// 变化时直驱 [_repaint] 纯重绘并同步整百分比 Semantics，不重建 CustomPaint。
   late _MergedListenable _paintListenable;
 
@@ -138,7 +138,7 @@ class _ProgressBarState extends State<ProgressBar>
     readBarHeight: () => _barHeightAnimation.value,
     readHoverFraction: () => _hoverNotifier.value.hovering ? _hoverX : null,
     readDisabled: () => _disabled,
-    repaint: _repaint,
+    signal: _repaint,
   );
   late final Widget _barLayer = RepaintBoundary(
     child: CustomPaint(size: Size.infinite, painter: _barPainter),
@@ -234,12 +234,12 @@ class _ProgressBarState extends State<ProgressBar>
     _reducedMotion = MediaQuery.disableAnimationsOf(context);
   }
 
-  /// 合并绘制态源（duration/drag/hover/高度动画，不含高频 position）。
+  /// 合并绘制态源（duration/drag/高度动画，不含高频 position 与悬停 x）；悬停边沿
+  /// 对条形像素的作用全部经高度展开动画传导，无需单独的边沿信号。
   _MergedListenable _buildPaintListenable() {
     return _MergedListenable([
       widget.duration,
       _dragNotifier,
-      _hoverNotifier,
       _barHeightAnimation,
     ]);
   }
@@ -531,6 +531,28 @@ class _ProgressBarState extends State<ProgressBar>
 
 /// 纯 repaint 信号源（F4）：单点转发 position tick 到 RenderCustomPaint。
 class _RepaintSignal extends ChangeNotifier {
+  /// 当前挂在重绘信号上的监听器个数 —— 按挂摘的调用次数加减（同一闭包重复注册
+  /// 时每次注册各占一个实例），只为让监听器守恒可观测，不参与重绘逻辑。
+  int _listenerCount = 0;
+
+  /// 库内只读的监听器数；测试经测试缝取用，生产渲染逻辑不读。
+  int get listenerCount => _listenerCount;
+
+  @override
+  void addListener(VoidCallback listener) {
+    _listenerCount++;
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    // 对未注册的闭包调 removeListener 是静默返回；计数减到 0 为止，不进负数。
+    if (_listenerCount > 0) {
+      _listenerCount--;
+    }
+    super.removeListener(listener);
+  }
+
   void tick() => notifyListeners();
 }
 
@@ -543,6 +565,14 @@ int _hoverNotificationCount = 0;
 /// 仅供 widget 测试观测悬停通知次数的只读测试缝，不参与生产渲染逻辑。
 @visibleForTesting
 int get hoverNotificationCountForTesting => _hoverNotificationCount;
+
+/// 仅供 widget 测试观测重绘信号的监听器数，不参与生产渲染逻辑；
+/// 传入的 painter 不是本库的进度绘制器时返回 null。
+@visibleForTesting
+int? repaintListenerCountForTesting(CustomPainter painter) => switch (painter) {
+  _RepaintBarPainter(:final _signal) => _signal.listenerCount,
+  _ => null,
+};
 
 /// 整百分比分频通知器（F4 a11y）：仅整 % 边沿异值通知 Semantics；[syncSilent] 供 build 期同步。
 class _PercentNotifier extends ChangeNotifier implements ValueListenable<int> {
@@ -569,14 +599,19 @@ class _RepaintBarPainter extends CustomPainter {
     required this.readBarHeight,
     required this.readHoverFraction,
     required this.readDisabled,
-    required super.repaint,
-  });
+    required _RepaintSignal signal,
+  }) : _signal = signal,
+       super(repaint: signal);
 
   final double Function() readFraction;
   final bool Function() readDragging;
   final double Function() readBarHeight;
   final double? Function() readHoverFraction;
   final bool Function() readDisabled;
+
+  /// 自持的重绘信号引用：CustomPainter 不暴露 repaint，子类持有它才能让监听器数
+  /// 可观测；重绘仍全走父类的 repaint 通道，重绘路径本身没有变。
+  final _RepaintSignal _signal;
 
   @override
   void paint(Canvas canvas, Size size) {
