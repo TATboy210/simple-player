@@ -1,13 +1,20 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:simple_player_flutter/kernel/engine/media_state.dart';
 import 'package:simple_player_flutter/kernel/utils/time_utils.dart';
+import 'package:simple_player_flutter/kernel/window_bridge/window_bridge.dart';
 import 'package:simple_player_flutter/l10n/app_localizations.dart';
+import 'package:simple_player_flutter/ui/player/player_actions.dart';
+import 'package:simple_player_flutter/ui/player/player_video_controls.dart';
 import 'package:simple_player_flutter/ui/player/progress_bar.dart';
 import 'package:simple_player_flutter/ui/theme/tokens.dart';
 
 import '../../helpers/fake_engine.dart';
+import '../../helpers/fake_video_controls.dart';
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
 
 /// 测试自持的计数 position 源：FakeEngine 的 position 是裸 ValueNotifier，读不到
@@ -54,11 +61,56 @@ double _bubbleLeft(WidgetTester tester) {
   return left;
 }
 
+/// 只计数并转给 parent 的 Zone 规格：数出一段同步代码里创建的 Timer。
+///
+/// 转给 parent 才能让 FakeAsync 照常创建与触发 Timer；这里只旁路计数。
+ZoneSpecification _countingTimers(VoidCallback onCount) => ZoneSpecification(
+  createTimer: (self, parent, zone, duration, void Function() f) {
+    onCount();
+    return parent.createTimer(zone, duration, f);
+  },
+  createPeriodicTimer: (self, parent, zone, period, void Function(Timer) f) {
+    onCount();
+    return parent.createPeriodicTimer(zone, period, f);
+  },
+);
+
+/// 视频中心风暴的外壳：生产 [PlayerVideoControls] 加项目 fake，1280 × 720，
+/// 控制栏初值可见（同 progress_bar_data_chain_diagnosis_test 的 _controlsShell）。
+Widget _stormShell({
+  required FakeEngine engine,
+  required FakeVideoControlsPort video,
+  required ValueListenable<WindowMode> windowMode,
+}) => MaterialApp(
+  localizationsDelegates: l10nDelegates,
+  supportedLocales: AppLocalizations.supportedLocales,
+  home: Scaffold(
+    body: SizedBox(
+      width: 1280,
+      height: 720,
+      child: PlayerVideoControls(
+        video: video,
+        engine: engine,
+        actions: const PlayerActions(),
+        currentFileName: ValueNotifier<String>('storm.mp4'),
+        windowMode: windowMode,
+      ),
+    ),
+  ),
+);
+
 /// 进度条悬停高频开销回归锁。
 ///
 /// 字面口径（SC-1）：同 x 悬停零通知，x 变化的悬停只走气泡链。能走行为面的
 /// 观测量（气泡实例身份、气泡位置、painter 重绘信号、position 源监听器数）走
 /// 行为面；只有字面口径要求的悬停通知数与重绘信号监听器数才经只读测试缝读取。
+///
+/// 另有视频中心悬停风暴回归锁（SC-2，用例 5）：Timer 创建数只有 Zone 拦截能
+/// 数到——测试体跑在 FakeAsync 的 zone 里，悬停事件的派发同步发生在调用方
+/// zone，所以在用例体内把派发段包进 [runZoned] 即可逐个计数。放法不能是
+/// 「包住 testWidgets 的注册调用」：测试体由 test runner 从引擎所在 zone 分叉
+/// 运行，注册时的分叉不是它的祖先，数不到（02-07 Task 1 可行性验证实测：
+/// 包注册调用 = 0，用例体内 = 1）。
 void main() {
   group('ProgressBar hover churn', () {
     late FakeEngine engine;
@@ -376,5 +428,71 @@ void main() {
       expect(find.text(expectedFinalText), findsOneWidget);
       await mouse.removePointer();
     });
+  });
+
+  // 视频中心悬停风暴回归锁（SC-2）：只走生产外壳的公开行为。落点取视频中心，
+  // 位于控制栏矩形之外，所以这一段风暴既不该排帧，也不该创建定时器。
+  group('Video-center hover storm (production shell)', () {
+    late FakeEngine engine;
+
+    setUp(() {
+      engine = FakeEngine()..state.value = MediaState.playing;
+    });
+
+    tearDown(() {
+      engine.dispose();
+    });
+
+    testWidgets(
+      '用例 5：视频中心悬停风暴零排帧零定时器 —— 控制栏可见时，向视频中心同步派发 200 次悬停事件，段内 Timer 创建数为 0，推进一帧后 hasScheduledFrame 为假',
+      (tester) async {
+        final video = FakeVideoControlsPort();
+        final windowMode = ValueNotifier<WindowMode>(WindowMode.windowed);
+        addTearDown(video.dispose);
+        addTearDown(windowMode.dispose);
+        await tester.pumpWidget(
+          _stormShell(engine: engine, video: video, windowMode: windowMode),
+        );
+        await tester.pump();
+
+        // 落点：视频中心。它距底 360，远在控制栏矩形（距底 16 到 126）之外。
+        final center = tester.getCenter(find.byType(PlayerVideoControls));
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: center);
+        await tester.pump();
+
+        // 场景前提：控制栏可见（淡出完成后会关闭 hit test），外壳已沉降。
+        expect(
+          find.byType(ProgressBar).hitTestable(),
+          findsOneWidget,
+          reason: '风暴之前控制栏必须可见',
+        );
+        expect(
+          tester.binding.hasScheduledFrame,
+          isFalse,
+          reason: '风暴之前外壳必须已沉降',
+        );
+
+        // 风暴：200 次悬停事件在同一个同步段内派发完（帧间不推进）。派发段包在
+        // 计数 zone 里：悬停事件的派发同步发生在调用方 zone，段内创建的每个
+        // Timer 都会被数到；推进一帧的 pump 留在段外，只数风暴本身。
+        var timerCreations = 0;
+        const stormEvents = 200;
+        await runZoned(() async {
+          for (var i = 0; i < stormEvents; i++) {
+            await mouse.moveTo(center);
+          }
+        }, zoneSpecification: _countingTimers(() => timerCreations++));
+        await tester.pump();
+
+        expect(timerCreations, 0, reason: '落在视频中心的悬停事件不得创建定时器');
+        expect(
+          tester.binding.hasScheduledFrame,
+          isFalse,
+          reason: '落在视频中心的悬停事件不得排帧',
+        );
+        await mouse.removePointer();
+      },
+    );
   });
 }
