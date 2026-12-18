@@ -22,6 +22,32 @@ class _HoverState {
   static const empty = _HoverState(false, 0.0);
   final bool hovering;
   final double x;
+
+  /// 值相等 —— 悬停态只由 hovering 与 x 两个值决定（不可变值类型契约）。
+  ///
+  /// [ValueNotifier] 的 setter 据此短路：同 x 的悬停事件（含命中区内的纯竖移）
+  /// 写入等值后不再通知，两条合并链不再逐事件扇出；写入点因此无需自己判等。
+  @override
+  bool operator ==(Object other) =>
+      other is _HoverState && other.hovering == hovering && other.x == x;
+
+  /// 哈希与值相等同步，同样只由 hovering 与 x 决定。
+  @override
+  int get hashCode => Object.hash(hovering, x);
+}
+
+/// 悬停态通知器 —— 每次真实广播前把库内的悬停通知计数加一。
+///
+/// 计数只供测试缝读取，生产渲染逻辑不读它；[ValueNotifier] 的 setter 在值相等时
+/// 短路，同值写入不会走到这里，所以计数就是「真实通知次数」。
+class _HoverNotifier extends ValueNotifier<_HoverState> {
+  _HoverNotifier() : super(_HoverState.empty);
+
+  @override
+  void notifyListeners() {
+    _hoverNotificationCount++;
+    super.notifyListeners();
+  }
 }
 
 /// 进度条 — 已播放/未播放两层圆角矩形。
@@ -66,7 +92,7 @@ class ProgressBar extends StatefulWidget {
 class _ProgressBarState extends State<ProgressBar>
     with TickerProviderStateMixin {
   final _dragNotifier = ValueNotifier<double?>(null);
-  final _hoverNotifier = ValueNotifier<_HoverState>(_HoverState.empty);
+  final ValueNotifier<_HoverState> _hoverNotifier = _HoverNotifier();
 
   /// 系统"减少动画"偏好 — 在 [didChangeDependencies] 同步, 不在 build 内写入.
   bool _reducedMotion = false;
@@ -507,6 +533,16 @@ class _ProgressBarState extends State<ProgressBar>
 class _RepaintSignal extends ChangeNotifier {
   void tick() => notifyListeners();
 }
+
+// ── 测试缝 ──
+
+/// 悬停通知器的真实通知次数 —— 库私有的进程级累计，由 [_HoverNotifier] 递增，
+/// 不复位；测试一律读差值。
+int _hoverNotificationCount = 0;
+
+/// 仅供 widget 测试观测悬停通知次数的只读测试缝，不参与生产渲染逻辑。
+@visibleForTesting
+int get hoverNotificationCountForTesting => _hoverNotificationCount;
 
 /// 整百分比分频通知器（F4 a11y）：仅整 % 边沿异值通知 Semantics；[syncSilent] 供 build 期同步。
 class _PercentNotifier extends ChangeNotifier implements ValueListenable<int> {
