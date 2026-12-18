@@ -4,6 +4,7 @@ part of 'progress_bar.dart';
 ///
 /// The portal shares the bar's inherited text scale and follows its live paint
 /// transform on layout. It owns no timer, focus, seek state or animation.
+/// O8 (same as the marquee precedents): system font changes do not re-measure.
 class _ProgressTimePreview extends StatefulWidget {
   const _ProgressTimePreview({
     required this.fraction,
@@ -105,6 +106,19 @@ class _ProgressTimePreviewState extends State<_ProgressTimePreview> {
     vertical: Tokens.spXs,
   );
 
+  /// Last measured inputs and result. The portal layout callback re-runs on
+  /// every scheduled frame, but the size depends only on (text, merged style,
+  /// textScaler, textDirection, maxWidth); unchanged inputs reuse the size.
+  /// The style is compared with `==`, not `identical`: every
+  /// `DefaultTextStyle.of(context).style.merge(_style)` allocates a new object.
+  String? _measuredText;
+  TextStyle? _measuredStyle;
+  TextScaler? _measuredScaler;
+  TextDirection? _measuredDirection;
+  double? _measuredMaxWidth;
+  double _measuredTextWidth = 0;
+  double _measuredTextHeight = 0;
+
   @override
   Widget build(BuildContext context) => Positioned.fill(
     child: IgnorePointer(
@@ -123,17 +137,11 @@ class _ProgressTimePreviewState extends State<_ProgressTimePreview> {
       1.0,
       double.infinity,
     );
-    // Measurement must include inherited font family/line height, exactly as
-    // Text does; measuring an unmerged style underestimates the painted box.
-    final style = DefaultTextStyle.of(context).style.merge(_style);
-    final painter = TextPainter(
-      text: TextSpan(text: widget.text, style: style),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-    )..layout(maxWidth: available - _padding.horizontal);
-    final width = (painter.width + _padding.horizontal).clamp(1.0, available);
-    final height = painter.height + _padding.vertical;
-    painter.dispose();
+    // The raw text size is cached on its inputs; the clamp below is recomputed
+    // from the current available width on every frame.
+    final measured = _measure(context, available - _padding.horizontal);
+    final width = (measured.width + _padding.horizontal).clamp(1.0, available);
+    final height = measured.height + _padding.vertical;
     // Transforming the local point keeps the preview attached through resize,
     // retained layout changes and route-local fullscreen controls recreation.
     final anchor = MatrixUtils.transformPoint(
@@ -170,4 +178,51 @@ class _ProgressTimePreviewState extends State<_ProgressTimePreview> {
       ),
     );
   }
+
+  /// Measure the preview text — the file's only layout point. The three
+  /// dependency reads precede the cache check and run on every call, so an
+  /// environment change re-runs this layout callback.
+  ({double width, double height}) _measure(
+    BuildContext context,
+    double maxWidth,
+  ) {
+    // Measurement must include inherited font family/line height, exactly as
+    // Text does; measuring an unmerged style underestimates the painted box.
+    final style = DefaultTextStyle.of(context).style.merge(_style);
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    if (_measuredText == widget.text &&
+        _measuredStyle == style &&
+        _measuredScaler == scaler &&
+        _measuredDirection == direction &&
+        _measuredMaxWidth == maxWidth) {
+      return (width: _measuredTextWidth, height: _measuredTextHeight);
+    }
+    _previewMeasureMissCount += 1;
+    final painter = TextPainter(
+      text: TextSpan(text: widget.text, style: style),
+      textDirection: direction,
+      textScaler: scaler,
+    )..layout(maxWidth: maxWidth);
+    final size = (width: painter.width, height: painter.height);
+    painter.dispose();
+    _measuredText = widget.text;
+    _measuredStyle = style;
+    _measuredScaler = scaler;
+    _measuredDirection = direction;
+    _measuredMaxWidth = maxWidth;
+    _measuredTextWidth = size.width;
+    _measuredTextHeight = size.height;
+    return size;
+  }
 }
+
+// ── 测试缝 ──
+
+/// 预览文字测量的真实排版次数 —— 库私有的进程级累计，只在真正新建画布并
+/// 排版之前递增，不复位；测试一律读差值。
+int _previewMeasureMissCount = 0;
+
+/// 仅供 widget 测试观测预览文字测量未命中次数的只读测试缝，不参与生产逻辑。
+@visibleForTesting
+int get previewMeasureMissCountForTesting => _previewMeasureMissCount;
