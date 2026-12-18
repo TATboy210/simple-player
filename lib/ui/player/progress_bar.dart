@@ -136,7 +136,6 @@ class _ProgressBarState extends State<ProgressBar>
     readFraction: () => _effectiveFraction,
     readDragging: () => _dragNotifier.value != null,
     readBarHeight: () => _barHeightAnimation.value,
-    readHoverFraction: () => _hoverNotifier.value.hovering ? _hoverX : null,
     readDisabled: () => _disabled,
     signal: _repaint,
   );
@@ -597,7 +596,6 @@ class _RepaintBarPainter extends CustomPainter {
     required this.readFraction,
     required this.readDragging,
     required this.readBarHeight,
-    required this.readHoverFraction,
     required this.readDisabled,
     required _RepaintSignal signal,
   }) : _signal = signal,
@@ -606,7 +604,6 @@ class _RepaintBarPainter extends CustomPainter {
   final double Function() readFraction;
   final bool Function() readDragging;
   final double Function() readBarHeight;
-  final double? Function() readHoverFraction;
   final bool Function() readDisabled;
 
   /// 自持的重绘信号引用：CustomPainter 不暴露 repaint，子类持有它才能让监听器数
@@ -619,7 +616,6 @@ class _RepaintBarPainter extends CustomPainter {
       playedFraction: readFraction(),
       dragging: readDragging(),
       barHeight: readBarHeight(),
-      hoverFraction: readHoverFraction(),
       disabled: readDisabled(),
     ).paint(canvas, size);
   }
