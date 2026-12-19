@@ -231,7 +231,14 @@ class _ProgressBarState extends State<ProgressBar>
     super.didChangeDependencies();
     // 副作用写入从 build 移到依赖变更回调 — disableAnimationsOf 已注册依赖,
     // 偏好变化时本回调重跑, 与 build 内每帧读取等价.
-    _reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    if (_reducedMotion == reduce) return;
+    _reducedMotion = reduce;
+    if (reduce) {
+      _expandController.reset();
+    } else if (_hoverNotifier.value.hovering || _dragNotifier.value != null) {
+      _expandController.forward();
+    }
   }
 
   /// 合并绘制态源（duration/drag/高度动画，不含高频 position 与悬停 x）；悬停边沿
@@ -309,13 +316,13 @@ class _ProgressBarState extends State<ProgressBar>
   }
 
   void _updateTooltipVisibility() {
-    if (_reducedMotion) return;
     final show = _hoverNotifier.value.hovering || _dragNotifier.value != null;
+    // 减弱动效只禁止轨道伸缩，时间提示仍需淡入。
     if (show) {
-      _expandController.forward();
+      if (!_reducedMotion) _expandController.forward();
       _tooltipFadeController.forward();
     } else {
-      _expandController.reverse();
+      if (!_reducedMotion) _expandController.reverse();
       _tooltipFadeController.reverse();
     }
   }
@@ -342,7 +349,8 @@ class _ProgressBarState extends State<ProgressBar>
     // 配对 onSeekStart — 重启隐藏计时(即使未真正拖动也保持 start/end 配对,
     // 避免 onSeekStart cancel 了 timer 却无 onSeekEnd 重启导致控件永显).
     widget.onSeekEnd?.call();
-    if (_dragNotifier.value == null) return;
+    final release = _dragNotifier.value;
+    if (release == null) return;
     // 取消路径 / duration 已翻转 ≤0: 不补发 seek / 不进 seek-hold, 仅复位拖拽态.
     if (cancelled || widget.duration.value <= 0) {
       _clearDrag();
@@ -352,8 +360,13 @@ class _ProgressBarState extends State<ProgressBar>
     // 修 C (事件驱动 v2): 不立即清 drag — 监听 position 到达目标容差内
     // 才清, 遮住旧 stream 回拨防回跳. 超时兜底防 seek 失败永久卡住.
     _seekHold.begin(widget.position, _dragPositionMs);
-    // 恢复悬停状态（鼠标仍在 bar 上）
-    _hoverNotifier.value = _HoverState(true, _hoverX);
+    // 减弱动效下只恢复真实悬停，触屏和移出条外的拖拽没有悬停位置。
+    if (!_reducedMotion || _hoverNotifier.value.hovering) {
+      _hoverNotifier.value = _HoverState(
+        true,
+        _reducedMotion ? release : _hoverX,
+      );
+    }
     _updateTooltipVisibility();
   }
 
@@ -364,8 +377,11 @@ class _ProgressBarState extends State<ProgressBar>
   }
 
   void _onExit(PointerExitEvent _) {
-    // 拖拽中不重置 hover，防止松手时 thumb 闪跳到 0.0
-    if (_dragNotifier.value != null) return;
+    // 普通模式沿用原悬停状态。减弱动效下拖拽值继续驱动气泡直到松手。
+    if (_dragNotifier.value != null) {
+      if (_reducedMotion) _hoverNotifier.value = _HoverState.empty;
+      return;
+    }
     _hoverNotifier.value = _HoverState.empty;
     _updateTooltipVisibility();
   }
@@ -401,6 +417,10 @@ class _ProgressBarState extends State<ProgressBar>
         return;
       }
       _dragStartX = null;
+      // 触屏没有悬停边沿，只在首次越过阈值时启动时间提示。
+      if (_reducedMotion && !_hoverNotifier.value.hovering) {
+        _tooltipFadeController.forward();
+      }
     }
     _dragNotifier.value = (dx / barWidth).clamp(0.0, 1.0);
     // 修 B + Slice B 尾沿补发：leading + trailing throttle（上限仍为
