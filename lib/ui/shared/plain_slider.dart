@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -20,7 +21,8 @@ import '../theme/tokens.dart';
 class PlainSlider extends StatefulWidget {
   const PlainSlider({
     super.key,
-    required this.value,
+    required this._value,
+    this.valueListenable,
     required this.onChanged,
     this.min = 0.0,
     this.max = 1.0,
@@ -34,7 +36,11 @@ class PlainSlider extends StatefulWidget {
     this.overlayRadius = 10,
   });
 
-  final double value;
+  final double _value;
+
+  /// When supplied, the live value drives paint, keyboard steps and semantics.
+  final ValueListenable<double>? valueListenable;
+  double get value => valueListenable?.value ?? _value;
   final double min;
   final double max;
 
@@ -78,8 +84,46 @@ class _PlainSliderState extends State<PlainSlider> {
   double get _fraction =>
       _span <= 0 ? 0 : ((widget.value - widget.min) / _span).clamp(0.0, 1.0);
 
+  final _repaint = _SliderRepaint();
+  late final _percent = ValueNotifier<int>((_fraction * 100).round());
+  late final _painter = _PlainSliderPainter(
+    repaint: _repaint,
+    configuration: () => widget,
+    readFraction: () => _fraction,
+    readOverlayAlpha: () => _dragging
+        ? 0.24
+        : (_hovered || _focused)
+        ? 0.12
+        : 0,
+  );
+
+  void _refreshValue() {
+    _repaint.tick();
+    _percent.value = (_fraction * 100).round();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.valueListenable?.addListener(_refreshValue);
+  }
+
+  @override
+  void didUpdateWidget(PlainSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.valueListenable, widget.valueListenable)) {
+      oldWidget.valueListenable?.removeListener(_refreshValue);
+      widget.valueListenable?.addListener(_refreshValue);
+    }
+    // A retained painter is not replaced when colors, bounds or enabled change.
+    _refreshValue();
+  }
+
   @override
   void dispose() {
+    widget.valueListenable?.removeListener(_refreshValue);
+    _percent.dispose();
+    _repaint.dispose();
     _ownFocusNode?.dispose();
     super.dispose();
   }
@@ -97,8 +141,7 @@ class _PlainSliderState extends State<PlainSlider> {
     _dragging = true;
     widget.onChangeStart?.call(widget.value);
     _update(local, width);
-    // ignore: no-empty-block
-    setState(() {});
+    _repaint.tick();
   }
 
   void _update(Offset local, double width) {
@@ -111,8 +154,7 @@ class _PlainSliderState extends State<PlainSlider> {
     if (!_dragging) return;
     _dragging = false;
     widget.onChangeEnd?.call(_lastValue);
-    // ignore: no-empty-block
-    if (mounted) setState(() {});
+    if (mounted) _repaint.tick();
   }
 
   /// 键盘 / 语义动作单步 — 只发 onChanged (Material 同语义).
@@ -142,31 +184,43 @@ class _PlainSliderState extends State<PlainSlider> {
     return KeyEventResult.ignored;
   }
 
-  String _percent(double fraction) => '${(fraction * 100).round()}%';
-
   @override
   Widget build(BuildContext context) {
-    final fraction = _fraction;
-    final step = PlainSlider.keyboardStep;
-    return Semantics(
-      slider: true,
-      enabled: _enabled,
-      focusable: _enabled,
-      value: _percent(fraction),
-      increasedValue: _percent((fraction + step).clamp(0.0, 1.0)),
-      decreasedValue: _percent((fraction - step).clamp(0.0, 1.0)),
-      onIncrease: _enabled ? () => _step(1) : null,
-      onDecrease: _enabled ? () => _step(-1) : null,
+    // Only the accessibility label depends on rounded percentage changes.
+    return ValueListenableBuilder<int>(
+      valueListenable: _percent,
+      builder: (_, percent, child) {
+        const step = PlainSlider.keyboardStep * 100;
+        return Semantics(
+          slider: true,
+          enabled: _enabled,
+          focusable: _enabled,
+          value: '$percent%',
+          increasedValue: '${(percent + step).clamp(0, 100).round()}%',
+          decreasedValue: '${(percent - step).clamp(0, 100).round()}%',
+          onIncrease: _enabled ? () => _step(1) : null,
+          onDecrease: _enabled ? () => _step(-1) : null,
+          child: child,
+        );
+      },
       child: Focus(
         focusNode: _focusNode,
         canRequestFocus: _enabled,
         onKeyEvent: _onKey,
-        onFocusChange: (f) => setState(() => _focused = f),
+        onFocusChange: (f) {
+          _focused = f;
+          _repaint.tick();
+        },
         child: MouseRegion(
           cursor: _enabled ? SystemMouseCursors.click : MouseCursor.defer,
-          // hover 只在进出时 setState 一次 — 移动不触发重建.
-          onEnter: (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
+          onEnter: (_) {
+            _hovered = true;
+            _repaint.tick();
+          },
+          onExit: (_) {
+            _hovered = false;
+            _repaint.tick();
+          },
           child: SizedBox(
             height: widget.overlayRadius * 2,
             child: LayoutBuilder(
@@ -180,22 +234,10 @@ class _PlainSliderState extends State<PlainSlider> {
                       _update(d.localPosition, width),
                   onHorizontalDragEnd: (_) => _end(),
                   onHorizontalDragCancel: _end,
-                  child: CustomPaint(
-                    size: Size(width, widget.overlayRadius * 2),
-                    painter: _PlainSliderPainter(
-                      fraction: fraction,
-                      active: widget.activeColor,
-                      inactive: widget.inactiveColor,
-                      trackHeight: widget.trackHeight,
-                      thumbRadius: widget.thumbRadius,
-                      overlayRadius: widget.overlayRadius,
-                      // 光晕: 悬停/聚焦淡显, 拖动加深 — 对齐 Material 反馈.
-                      overlayAlpha: _dragging
-                          ? 0.24
-                          : (_hovered || _focused)
-                          ? 0.12
-                          : 0.0,
-                      enabled: _enabled,
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      size: Size(width, widget.overlayRadius * 2),
+                      painter: _painter,
                     ),
                   ),
                 );
@@ -208,39 +250,40 @@ class _PlainSliderState extends State<PlainSlider> {
   }
 }
 
-/// 轨道 + 已激活段 + 光晕 + 拇指. 纯函数式绘制, 仅参数变化时重绘.
+class _SliderRepaint extends ChangeNotifier {
+  void tick() => notifyListeners();
+}
+
 class _PlainSliderPainter extends CustomPainter {
-  const _PlainSliderPainter({
-    required this.fraction,
-    required this.active,
-    required this.inactive,
-    required this.trackHeight,
-    required this.thumbRadius,
-    required this.overlayRadius,
-    required this.overlayAlpha,
-    required this.enabled,
+  _PlainSliderPainter({
+    required super.repaint,
+    required this.configuration,
+    required this.readFraction,
+    required this.readOverlayAlpha,
   });
 
-  final double fraction;
-  final Color active;
-  final Color inactive;
-  final double trackHeight;
-  final double thumbRadius;
-  final double overlayRadius;
-  final double overlayAlpha;
-  final bool enabled;
+  final PlainSlider Function() configuration;
+  final double Function() readFraction;
+  final double Function() readOverlayAlpha;
+  final _paint = Paint();
 
   @override
   void paint(Canvas canvas, Size size) {
+    final style = configuration();
+    final active = style.activeColor;
+    final overlayRadius = style.overlayRadius;
+    final trackHeight = style.trackHeight;
+    final overlayAlpha = readOverlayAlpha();
+    final enabled = style.onChanged != null;
     final cy = size.height / 2;
     final left = overlayRadius;
     final right = size.width - overlayRadius;
     if (right <= left) return;
-    final thumbX = left + (right - left) * fraction;
+    final thumbX = left + (right - left) * readFraction();
     final radius = Radius.circular(trackHeight / 2);
     final activeColor = enabled ? active : active.withValues(alpha: 0.38);
 
-    final paint = Paint()..color = inactive;
+    final paint = _paint..color = style.inactiveColor;
     canvas.drawRRect(
       RRect.fromLTRBR(
         left,
@@ -267,17 +310,9 @@ class _PlainSliderPainter extends CustomPainter {
       canvas.drawCircle(Offset(thumbX, cy), overlayRadius, paint);
     }
     paint.color = activeColor;
-    canvas.drawCircle(Offset(thumbX, cy), thumbRadius, paint);
+    canvas.drawCircle(Offset(thumbX, cy), style.thumbRadius, paint);
   }
 
   @override
-  bool shouldRepaint(_PlainSliderPainter old) =>
-      old.fraction != fraction ||
-      old.active != active ||
-      old.inactive != inactive ||
-      old.trackHeight != trackHeight ||
-      old.thumbRadius != thumbRadius ||
-      old.overlayRadius != overlayRadius ||
-      old.overlayAlpha != overlayAlpha ||
-      old.enabled != enabled;
+  bool shouldRepaint(_PlainSliderPainter old) => false;
 }
