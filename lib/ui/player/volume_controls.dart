@@ -183,7 +183,18 @@ class _VolumeSliderState extends State<VolumeSlider> {
   double? _pendingVolume;
 
   /// Local gesture authority is independent of throttled engine echoes.
-  double? _dragValue;
+  late final _displayVolume = ValueNotifier<double>(widget.volume.value);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.volume.addListener(_syncVolume);
+  }
+
+  void _syncVolume() {
+    if (_active && !_interacting) _displayVolume.value = widget.volume.value;
+  }
+
   bool _interacting = false;
   bool _active = true;
 
@@ -191,7 +202,7 @@ class _VolumeSliderState extends State<VolumeSlider> {
   void _onChangedStart(double value) {
     if (!_active) return;
     _interacting = true;
-    setState(() => _dragValue = value);
+    _displayVolume.value = value;
     widget.onInteractionStart?.call();
   }
 
@@ -204,8 +215,7 @@ class _VolumeSliderState extends State<VolumeSlider> {
     // 写法对齐滚轮路径的既有 clamp 风格。
     final v = rawValue.clamp(0.0, 1.0);
     if (_interacting) {
-      // ── 拖动分支：方法体与修复前逐字一致（拖动红线零变化）──
-      setState(() => _dragValue = v);
+      _displayVolume.value = v;
       _pendingVolume = v;
       _throttleTimer ??= Timer(
         const Duration(milliseconds: Tokens.volumeThrottleMs),
@@ -218,7 +228,7 @@ class _VolumeSliderState extends State<VolumeSlider> {
     // 删掉此门则 volume_drag_feedback_test 的替换用例（旧回调不得复活
     // 定时器）必然转红，这是红线而非多余防御。
     if (!_focusNode.hasFocus) return;
-    // 键盘调节没有 onChangeEnd 来清残留：不得 setState / 不得写 _dragValue
+    // 键盘调节没有 onChangeEnd 来清残留：不得直接覆盖显示值
     // （否则滑条冻死在旧值对抗引擎回声）；视觉反馈经 widget.volume 的
     // 引擎回声到达，与门控前旧实现一致。
     _pendingVolume = v;
@@ -246,8 +256,8 @@ class _VolumeSliderState extends State<VolumeSlider> {
     _pendingVolume = null;
     widget.onSetVolume(v);
     OsdService.I.show('${(v * 100).round()}%', progress: v);
-    setState(() => _dragValue = null);
     _interacting = false;
+    _syncVolume();
     widget.onInteractionEnd?.call();
   }
 
@@ -256,15 +266,19 @@ class _VolumeSliderState extends State<VolumeSlider> {
     _throttleTimer?.cancel();
     _throttleTimer = null;
     _pendingVolume = null;
-    _dragValue = null;
     final wasInteracting = _interacting;
     _interacting = false;
+    _syncVolume();
     if (wasInteracting) (onEnd ?? widget.onInteractionEnd)?.call();
   }
 
   @override
   void didUpdateWidget(VolumeSlider oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.volume, widget.volume)) {
+      oldWidget.volume.removeListener(_syncVolume);
+      widget.volume.addListener(_syncVolume);
+    }
     // 双信号取消设计（威胁 T-261009-fiu-01）：任一信号触发即取消在途拖动。
     // ① notifier 实例身份（结构兜底条款，措辞不动）——即使调用方漏换
     //    sourceKey，实例替换仍触发取消；
@@ -289,11 +303,14 @@ class _VolumeSliderState extends State<VolumeSlider> {
   void activate() {
     super.activate();
     _active = true;
+    _syncVolume();
   }
 
   @override
   void dispose() {
+    widget.volume.removeListener(_syncVolume);
     _cancelDrag();
+    _displayVolume.dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -304,11 +321,7 @@ class _VolumeSliderState extends State<VolumeSlider> {
       width: Tokens.volumeSliderWidth,
       child: Listener(
         // 指针取消须先于滑条手势收尾丢弃待提交值 (滑条把取消当 onChangeEnd).
-        onPointerCancel: (_) {
-          _cancelDrag();
-          // ignore: no-empty-block
-          if (mounted) setState(() {});
-        },
+        onPointerCancel: (_) => _cancelDrag(),
         // 滚轮是离散事件（~3-5 次/秒），无需节流
         onPointerSignal: (event) {
           if (event is PointerScrollEvent) {
@@ -318,17 +331,13 @@ class _VolumeSliderState extends State<VolumeSlider> {
             OsdService.I.show('${(v * 100).round()}%', progress: v);
           }
         },
-        child: ValueListenableBuilder<double>(
-          valueListenable: widget.volume,
-          // PlainSlider 而非 Material Slider: 后者常驻值指示器 OverlayPortal,
-          // Windows 无障碍桥每次语义更新报 AXTree 错误并重建 (见其 doc).
-          builder: (_, volume, _) => PlainSlider(
-            focusNode: _focusNode,
-            value: _dragValue ?? volume,
-            onChangeStart: _onChangedStart,
-            onChanged: _onChanged,
-            onChangeEnd: _onChangedEnd,
-          ),
+        child: PlainSlider(
+          focusNode: _focusNode,
+          value: widget.volume.value,
+          valueListenable: _displayVolume,
+          onChangeStart: _onChangedStart,
+          onChanged: _onChanged,
+          onChangeEnd: _onChangedEnd,
         ),
       ),
     );

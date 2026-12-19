@@ -42,14 +42,55 @@ class SettingSliderRow extends StatefulWidget {
 class _SettingSliderRowState extends State<SettingSliderRow> {
   bool _hovered = false;
   bool _dragging = false;
-  double _dragValue = 0;
+  late final _display = ValueNotifier<double>(widget.notifier.value);
   Timer? _debounce;
 
-  double get _effectiveValue => _dragging ? _dragValue : widget.notifier.value;
+  @override
+  void initState() {
+    super.initState();
+    widget.notifier.addListener(_syncFromSource);
+  }
+
+  @override
+  void didUpdateWidget(SettingSliderRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.notifier, widget.notifier)) {
+      oldWidget.notifier.removeListener(_syncFromSource);
+      widget.notifier.addListener(_syncFromSource);
+      _dragging = false;
+      _syncFromSource();
+    }
+  }
+
+  void _syncFromSource() {
+    if (_dragging) return;
+    _debounce?.cancel();
+    _display.value = widget.notifier.value;
+  }
+
+  // Keyboard and semantics changes have no end callback. Their writes still
+  // settle through the timer while the readout follows the local value.
+  void _change(double value) {
+    _display.value = value;
+    _debounce?.cancel();
+    _debounce = Timer(widget.debounceDuration, () {
+      widget.notifier.value = value;
+    });
+  }
+
+  void _finish(double value) {
+    if (!_dragging) return;
+    _dragging = false;
+    _debounce?.cancel();
+    widget.notifier.value = value;
+    _syncFromSource();
+  }
 
   @override
   void dispose() {
     _debounce?.cancel();
+    widget.notifier.removeListener(_syncFromSource);
+    _display.dispose();
     super.dispose();
   }
 
@@ -66,63 +107,50 @@ class _SettingSliderRowState extends State<SettingSliderRow> {
           color: _hovered ? Tokens.bgHover : Colors.transparent,
           borderRadius: BorderRadius.circular(Tokens.radiusSm),
         ),
-        child: ValueListenableBuilder<double>(
-          valueListenable: widget.notifier,
-          builder: (_, _, _) {
-            final display = _effectiveValue;
-            return Row(
-              children: [
-                SizedBox(
-                  width: 64,
-                  child: Text(
-                    widget.label,
-                    style: const TextStyle(
-                      color: Tokens.textSecondary,
-                      fontSize: Tokens.fontOverline,
-                    ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 64,
+              child: Text(
+                widget.label,
+                style: const TextStyle(
+                  color: Tokens.textSecondary,
+                  fontSize: Tokens.fontOverline,
+                ),
+              ),
+            ),
+            Expanded(
+              child: PlainSlider(
+                key: ObjectKey(widget.notifier),
+                trackHeight: 4,
+                thumbRadius: 7,
+                overlayRadius: 14,
+                value: widget.notifier.value,
+                valueListenable: _display,
+                min: widget.min,
+                max: widget.max,
+                onChangeStart: (_) => _dragging = true,
+                onChanged: _change,
+                onChangeEnd: _finish,
+              ),
+            ),
+            SizedBox(
+              width: 36,
+              child: ValueListenableBuilder<double>(
+                valueListenable: _display,
+                builder: (_, value, _) => Text(
+                  '${(value * widget.displayMultiplier).round()}'
+                  '${widget.displaySuffix ?? ''}',
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    color: Tokens.textTertiary,
+                    fontSize: Tokens.fontOverline,
+                    fontFeatures: [Tokens.tabularFigures],
                   ),
                 ),
-                Expanded(
-                  // PlainSlider: 避开 Material Slider 的常驻 OverlayPortal
-                  // (Windows AXTree 错误源, 见 plain_slider.dart).
-                  child: PlainSlider(
-                    trackHeight: 4,
-                    thumbRadius: 7,
-                    overlayRadius: 14,
-                    value: display,
-                    min: widget.min,
-                    max: widget.max,
-                    onChanged: (v) {
-                      setState(() {
-                        _dragging = true;
-                        _dragValue = v;
-                      });
-                      _debounce?.cancel();
-                      _debounce = Timer(widget.debounceDuration, () {
-                        widget.notifier.value = v;
-                      });
-                    },
-                    onChangeEnd: (_) {
-                      setState(() => _dragging = false);
-                    },
-                  ),
-                ),
-                SizedBox(
-                  width: 36,
-                  child: Text(
-                    '${(display * widget.displayMultiplier).round()}'
-                    '${widget.displaySuffix ?? ''}',
-                    textAlign: TextAlign.right,
-                    style: const TextStyle(
-                      color: Tokens.textTertiary,
-                      fontSize: Tokens.fontOverline,
-                      fontFeatures: [Tokens.tabularFigures],
-                    ),
-                  ),
-                ),
-              ],
-            );
-          },
+              ),
+            ),
+          ],
         ),
       ),
     );
