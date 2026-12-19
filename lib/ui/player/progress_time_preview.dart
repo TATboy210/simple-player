@@ -4,7 +4,6 @@ part of 'progress_bar.dart';
 ///
 /// The portal shares the bar's inherited text scale and follows its live paint
 /// transform on layout. It owns no timer, focus, seek state or animation.
-/// O8 (same as the marquee precedents): system font changes do not re-measure.
 class _ProgressTimePreview extends StatefulWidget {
   const _ProgressTimePreview({
     required this.fraction,
@@ -30,6 +29,18 @@ class _ProgressTimePreviewState extends State<_ProgressTimePreview> {
   bool _isCurrent = true;
   bool _active = true;
   bool _syncQueued = false;
+
+  @override
+  void initState() {
+    super.initState();
+    PaintingBinding.instance.systemFonts.addListener(_onFontsChanged);
+  }
+
+  void _onFontsChanged() {
+    // The resolved font can change without a change to the inherited style.
+    // Rebuild even if the pointer is stationary over the same timestamp.
+    setState(() => _measuredText = null);
+  }
 
   @override
   void didChangeDependencies() {
@@ -92,6 +103,7 @@ class _ProgressTimePreviewState extends State<_ProgressTimePreview> {
 
   @override
   void dispose() {
+    PaintingBinding.instance.systemFonts.removeListener(_onFontsChanged);
     _owner?.removeListener(_syncPortal);
     super.dispose();
   }
@@ -107,8 +119,8 @@ class _ProgressTimePreviewState extends State<_ProgressTimePreview> {
   );
 
   /// Last measured inputs and result. The portal layout callback re-runs on
-  /// every scheduled frame, but the size depends only on (text, merged style,
-  /// textScaler, textDirection, maxWidth); unchanged inputs reuse the size.
+  /// every scheduled frame. Between font changes, matching text, merged style,
+  /// textScaler, textDirection and maxWidth reuse the size.
   /// The style is compared with `==`, not `identical`: every
   /// `DefaultTextStyle.of(context).style.merge(_style)` allocates a new object.
   String? _measuredText;
