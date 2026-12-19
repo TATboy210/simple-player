@@ -195,6 +195,7 @@ class GlassButton extends StatefulWidget {
 class _GlassButtonState extends State<GlassButton>
     with SingleTickerProviderStateMixin {
   late final AnimationController _scaleController;
+  bool _reduceMotion = false;
   late final Animation<double> _scaleAnim;
   late final FocusNode _internalFocusNode;
   // 惰性缓存动作，避免生命周期恢复时读取未初始化字段，也避免每次 build
@@ -253,23 +254,29 @@ class _GlassButtonState extends State<GlassButton>
     super.dispose();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    // 偏好可在悬停或按下时改变，同时停止进行中的缩放。
+    if (reduce && !_reduceMotion) _scaleController.value = 1.0;
+    _reduceMotion = reduce;
+  }
+
   void _onHoverChanged(bool hovering) {
-    if (!_effectiveEnabled) return;
+    if (!_effectiveEnabled || _reduceMotion) return;
     _scaleController.animateTo(hovering ? Tokens.hoverScale : 1.0);
   }
 
   void _onTapDown(TapDownDetails _) {
-    if (!_effectiveEnabled) return;
+    if (!_effectiveEnabled || _reduceMotion) return;
     _scaleController.value = Tokens.pressScale;
   }
 
-  void _onTapUp(TapUpDetails _) {
-    if (!_effectiveEnabled) return;
-    _scaleController.animateTo(1.0);
-  }
+  void _onTapUp(TapUpDetails _) => _restoreScale();
 
-  void _onTapCancel() {
-    if (!_effectiveEnabled) return;
+  void _restoreScale() {
+    if (!_effectiveEnabled || _reduceMotion) return;
     _scaleController.animateTo(1.0);
   }
 
@@ -364,7 +371,7 @@ class _GlassButtonState extends State<GlassButton>
             onSecondaryTapUp: widget.onSecondaryTapUp,
             onTapDown: _onTapDown,
             onTapUp: _onTapUp,
-            onTapCancel: _onTapCancel,
+            onTapCancel: _restoreScale,
             hoverColor: _effectiveEnabled ? Tokens.bgHover : Colors.transparent,
             highlightColor: Colors.transparent,
             borderRadius: GlassButton._radiusBtn,
@@ -428,7 +435,7 @@ class _GlassButtonState extends State<GlassButton>
         onSecondaryTapUp: widget.onSecondaryTapUp,
         onTapDown: _onTapDown,
         onTapUp: _onTapUp,
-        onTapCancel: _onTapCancel,
+        onTapCancel: _restoreScale,
         hoverColor: _effectiveEnabled ? Tokens.bgHover : Colors.transparent,
         highlightColor: Colors.transparent,
         borderRadius: GlassButton._radiusIcon,

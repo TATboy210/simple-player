@@ -111,6 +111,16 @@ class _SpinControlState extends State<SpinControl> {
 
   @override
   Widget build(BuildContext context) {
+    final text = _displayText;
+    final value = Text(
+      text,
+      key: ValueKey<String>(text),
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        color: Tokens.textPrimary,
+        fontSize: Tokens.fontBody,
+      ),
+    );
     return Focus(
       key: widget.focusKey,
       onFocusChange: (focused) => setState(() => _focused = focused),
@@ -139,19 +149,13 @@ class _SpinControlState extends State<SpinControl> {
             SizedBox(
               width: 100,
               child: ClipRect(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 200),
-                  transitionBuilder: _buildSlideTransition,
-                  child: Text(
-                    _displayText,
-                    key: ValueKey<String>(_displayText),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Tokens.textPrimary,
-                      fontSize: Tokens.fontBody,
-                    ),
-                  ),
-                ),
+                child: MediaQuery.disableAnimationsOf(context)
+                    ? value
+                    : AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 200),
+                        transitionBuilder: _buildSlideTransition,
+                        child: value,
+                      ),
               ),
             ),
             // 右箭头
