@@ -97,6 +97,7 @@ class _ProgressBarState extends State<ProgressBar>
   /// 系统"减少动画"偏好 — 在 [didChangeDependencies] 同步, 不在 build 内写入.
   bool _reducedMotion = false;
   double? _dragStartX;
+  ({int pointer, double x})? _pendingMouseClick;
 
   /// 绘制态合并监听源（不含高频 position，F4）：duration/drag/高度动画
   /// 变化时直驱 [_repaint] 纯重绘并同步整百分比 Semantics，不重建 CustomPaint。
@@ -332,6 +333,7 @@ class _ProgressBarState extends State<ProgressBar>
   /// 停止播放) 时释放被跳过 → scrubbing 挂起信号卡死, 三玻璃面模糊永久
   /// 冻结。start 无条件, end 也必须无条件; seek 补发/清理仍守卫 duration。
   void _finishDrag({required bool cancelled}) {
+    _pendingMouseClick = null;
     _dragStartX = null;
     _seekThrottle?.cancel();
     _seekThrottle = null;
@@ -439,6 +441,7 @@ class _ProgressBarState extends State<ProgressBar>
   }
 
   void _onTapDown(TapDownDetails details, double barWidth) {
+    _pendingMouseClick = null;
     if (widget.duration.value <= 0) return;
     // 瞬时 seek — 配对 start+end(等同 show + scheduleHide:
     // 闪现控件,3s 后隐藏)
@@ -482,8 +485,52 @@ class _ProgressBarState extends State<ProgressBar>
     );
   }
 
+  // 鼠标轻移可能已被横拖识别器接管，却还没有达到条内的拖拽阈值。
+  // 仅在真实抬起时补发。取消手势也可能走 dragEnd，不能在那里补发。
+  void _onMouseUp(PointerUpEvent event, double barWidth) {
+    final click = _pendingMouseClick;
+    if (click == null || click.pointer != event.pointer) return;
+    _pendingMouseClick = null;
+    if (_dragStartX == null ||
+        _dragNotifier.value != null ||
+        _disabled ||
+        barWidth <= 0) {
+      return;
+    }
+
+    // 轻微抖动按原点击点跳转。单次大幅移动后直接松手则取释放点。
+    final up = event.localPosition.dx;
+    final x = (up - click.x).abs() < Tokens.progressDragThreshold
+        ? click.x
+        : up;
+    final fraction = (x / barWidth).clamp(0.0, 1.0);
+    widget.onSeek((fraction * widget.duration.value).round());
+  }
+
   /// 固定手势 + 高度壳（经 child 透传，position tick 与拖拽全程零重建条形层）。
   Widget _buildGestureShell(double barWidth) {
+    return Listener(
+      onPointerDown: (event) {
+        if (event.kind == PointerDeviceKind.mouse &&
+            event.buttons == kPrimaryMouseButton &&
+            !_disabled) {
+          _pendingMouseClick = (
+            pointer: event.pointer,
+            x: event.localPosition.dx,
+          );
+        }
+      },
+      onPointerUp: (event) => _onMouseUp(event, barWidth),
+      onPointerCancel: (event) {
+        if (_pendingMouseClick?.pointer == event.pointer) {
+          _pendingMouseClick = null;
+        }
+      },
+      child: _buildGestureDetector(barWidth),
+    );
+  }
+
+  Widget _buildGestureDetector(double barWidth) {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       // 修 A: 回调始终非 null,体内判断 duration; H-1: End/Cancel 互斥配对 onSeekEnd。
