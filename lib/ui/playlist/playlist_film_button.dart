@@ -42,6 +42,7 @@ class PlaylistFilmButton extends StatefulWidget {
 class _PlaylistFilmButtonState extends State<PlaylistFilmButton> {
   bool _hovering = false;
   bool _pressed = false;
+  bool _reduceMotion = false;
 
   /// 两段延迟揭示状态 — hover 后图标渐显, 再隔一段文字展开.
   bool _iconShown = false;
@@ -76,9 +77,20 @@ class _PlaylistFilmButtonState extends State<PlaylistFilmButton> {
     return Colors.transparent;
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    if (_reduceMotion == reduce) return;
+    _reduceMotion = reduce;
+    _cancelReveal();
+    // 切回普通模式时，已显示的内容保留到鼠标移出。
+    _iconShown = _textShown = _hovering && _enabled;
+  }
+
   void _onEnter() {
     setState(() => _hovering = true);
-    if (!_enabled) return;
+    if (!_enabled || _reduceMotion) return;
     _iconTimer = Timer(_iconDelay, () {
       if (!mounted) return;
       setState(() => _iconShown = true);
@@ -88,13 +100,15 @@ class _PlaylistFilmButtonState extends State<PlaylistFilmButton> {
     });
   }
 
-  void _onExit() {
-    // 移出立即反向渐退 — 计时器作废, 两态同帧回落 (AnimatedOpacity 与
-    // widthFactor 各自渐退), 未触发的延迟揭示不再发生.
+  void _cancelReveal() {
     _iconTimer?.cancel();
     _textTimer?.cancel();
     _iconTimer = null;
     _textTimer = null;
+  }
+
+  void _onExit() {
+    _cancelReveal();
     setState(() {
       _hovering = false;
       _pressed = false;
@@ -105,8 +119,7 @@ class _PlaylistFilmButtonState extends State<PlaylistFilmButton> {
 
   @override
   void dispose() {
-    _iconTimer?.cancel();
-    _textTimer?.cancel();
+    _cancelReveal();
     super.dispose();
   }
 
@@ -136,6 +149,37 @@ class _PlaylistFilmButtonState extends State<PlaylistFilmButton> {
   /// 图标 + 渐显文字 — 图标 hover 后渐显 (居中), 文字再隔一段
   /// widthFactor 0→1 展开, 图标被推左.
   Widget _buildContent() {
+    final icon = Icon(
+      widget.icon,
+      size: PlaylistTokens.filmIconSize,
+      color: _enabled ? Tokens.textPrimary : Tokens.textSecondary,
+    );
+    final label = Padding(
+      padding: const EdgeInsets.only(left: PlaylistTokens.filmLabelGap),
+      child: Text(
+        widget.label,
+        maxLines: 1,
+        style: const TextStyle(
+          color: Tokens.textPrimary,
+          fontSize: PlaylistTokens.filmLabelFontSize,
+        ),
+      ),
+    );
+    if (_reduceMotion) {
+      return Center(
+        child: AnimatedOpacity(
+          opacity: _hovering && _enabled ? 1.0 : 0.0,
+          duration: _fadeDuration,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              icon,
+              Flexible(child: label),
+            ],
+          ),
+        ),
+      );
+    }
     return Center(
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -143,11 +187,7 @@ class _PlaylistFilmButtonState extends State<PlaylistFilmButton> {
           AnimatedOpacity(
             opacity: _iconShown && _enabled ? 1.0 : 0.0,
             duration: _fadeDuration,
-            child: Icon(
-              widget.icon,
-              size: PlaylistTokens.filmIconSize,
-              color: _enabled ? Tokens.textPrimary : Tokens.textSecondary,
-            ),
+            child: icon,
           ),
           // 渐显文字区 — ClipRect + widthFactor 0→1 (展开推图标左移);
           // 静置宽 0 不占位, 缩略图焦点不受损.
@@ -162,19 +202,7 @@ class _PlaylistFilmButtonState extends State<PlaylistFilmButton> {
                 heightFactor: 1.0,
                 child: child,
               ),
-              child: Padding(
-                padding: const EdgeInsets.only(
-                  left: PlaylistTokens.filmLabelGap,
-                ),
-                child: Text(
-                  widget.label,
-                  maxLines: 1,
-                  style: const TextStyle(
-                    color: Tokens.textPrimary,
-                    fontSize: PlaylistTokens.filmLabelFontSize,
-                  ),
-                ),
-              ),
+              child: label,
             ),
           ),
         ],
