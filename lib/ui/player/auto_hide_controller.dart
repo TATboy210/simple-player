@@ -96,12 +96,13 @@ class AutoHideController {
 
   /// 显示控制栏（带动画）。
   ///
-  /// 即使 [visible] 已为 true，也要调用 forward：自动淡出中的暂停事件必须
-  /// 反转尚未结束的 reverse animation，避免 dismissed 回调随后错误隐藏非播放控件。
+  /// 仅在完全显示且动画已停止时跳过唤醒。淡出刚开始时值也可能为 1，
+  /// 此时仍需反转动画，避免暂停后控制栏继续淡出。
   void show() {
     if (!visible.value) {
       visible.value = true;
     }
+    if (!_animController.isAnimating && _animController.value == 1.0) return;
     _animController.forward();
   }
 
