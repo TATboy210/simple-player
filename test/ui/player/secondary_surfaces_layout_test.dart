@@ -405,7 +405,8 @@ void main() {
           _complete(tester, find.text(text), rect);
           expect(rect.left, greaterThanOrEqualTo(0));
           expect(rect.right, lessThanOrEqualTo(854));
-          expect(rect.bottom, lessThanOrEqualTo(bar.top));
+          expect(rect.top, lessThan(bar.top));
+          expect(rect.bottom, closeTo(bar.center.dy - 6 - Tokens.spXs, .01));
           // An overlay must escape primary clipping; a Text string alone cannot prove it.
           // Portal widgets retain logical inherited ancestry but their render
           // subtree is painted by Overlay. Inspect physical render parents.

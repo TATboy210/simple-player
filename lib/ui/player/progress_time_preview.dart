@@ -154,11 +154,13 @@ class _ProgressTimePreviewState extends State<_ProgressTimePreview> {
     final measured = _measure(context, available - _padding.horizontal);
     final width = (measured.width + _padding.horizontal).clamp(1.0, available);
     final height = measured.height + _padding.vertical;
-    // Transforming the local point keeps the preview attached through resize,
-    // retained layout changes and route-local fullscreen controls recreation.
+    // Anchor to the painted thumb, independent of the taller pointer hit box.
     final anchor = MatrixUtils.transformPoint(
       info.childPaintTransform,
-      Offset(widget.fraction * widget.barWidth, 0),
+      Offset(
+        widget.fraction * widget.barWidth,
+        (info.childSize.height - _BarPainter._thumbHeight) / 2,
+      ),
     );
     final left = (anchor.dx - width / 2).clamp(
       Tokens.spMd,
