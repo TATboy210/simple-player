@@ -152,7 +152,9 @@ class _SpinControlState extends State<SpinControl> {
                 child: MediaQuery.disableAnimationsOf(context)
                     ? value
                     : AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 200),
+                        duration: const Duration(
+                          milliseconds: Tokens.durationSwitcher,
+                        ),
                         transitionBuilder: _buildSlideTransition,
                         child: value,
                       ),
