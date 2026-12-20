@@ -3,16 +3,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:simple_player_flutter/l10n/app_localizations.dart';
 import 'package:simple_player_flutter/ui/player/progress_bar.dart';
+import 'package:simple_player_flutter/ui/shared/secondary_surface.dart';
 import 'package:simple_player_flutter/ui/theme/tokens.dart';
 
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
 
 class _TrackCanvas extends Fake implements Canvas {
   double? thickness;
+  RRect? lastRect;
 
   @override
   void drawRRect(RRect rrect, Paint paint) {
     thickness ??= rrect.height;
+    lastRect = rrect;
   }
 }
 
@@ -28,7 +31,7 @@ void main() {
     addTearDown(duration.dispose);
   });
 
-  Widget host({bool reduce = true}) => MaterialApp(
+  Widget host({bool reduce = true, double height = 24}) => MaterialApp(
     localizationsDelegates: l10nDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     home: MediaQuery(
@@ -37,7 +40,7 @@ void main() {
         body: Center(
           child: SizedBox(
             width: 240,
-            height: 24,
+            height: height,
             child: ProgressBar(
               position: position,
               duration: duration,
@@ -49,13 +52,37 @@ void main() {
     ),
   );
 
-  double? thickness(WidgetTester tester) {
+  _TrackCanvas paintedBar(WidgetTester tester) {
     final paint = tester.widget<CustomPaint>(
       find.descendant(of: bar, matching: find.byType(CustomPaint)),
     );
     final canvas = _TrackCanvas();
     paint.painter?.paint(canvas, tester.getSize(bar));
-    return canvas.thickness;
+    return canvas;
+  }
+
+  double? thickness(WidgetTester tester) => paintedBar(tester).thickness;
+
+  for (final reduce in [false, true]) {
+    testWidgets(
+      'Preview follows the painted thumb, not the hit box (reduce=$reduce)',
+      (tester) async {
+        await tester.pumpWidget(
+          host(reduce: reduce, height: Tokens.progressBarHeight),
+        );
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer();
+        await mouse.moveTo(tester.getCenter(bar));
+        await tester.pumpAndSettle();
+        final thumb = paintedBar(tester).lastRect!;
+        expect(thumb.height, 12);
+        final top = tester.getTopLeft(bar).dy + thumb.top;
+        final bubble = tester.getRect(find.byType(SecondarySurface));
+        expect(top - bubble.bottom, closeTo(Tokens.spXs, .01));
+        expect(tester.getSize(bar).height, Tokens.progressBarHeight);
+        await mouse.removePointer();
+      },
+    );
   }
 
   void expectVisible(WidgetTester tester, String time) {

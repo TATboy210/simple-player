@@ -234,13 +234,13 @@ void _glyphsInsideBubble(WidgetTester tester, String text) {
   }
 }
 
-/// 气泡下沿停在条顶上方 Tokens.spXs 处（容差 0.5）。
+/// 气泡跟随可见滑块的上沿，不能因点击区域高度不同而漂移。
 void _hoversAboveBar(WidgetTester tester) {
-  final barTop = tester.getRect(find.byType(ProgressBar)).top;
+  final thumbTop = tester.getCenter(find.byType(ProgressBar)).dy - 6;
   expect(
     _bubbleRect(tester).bottom,
-    moreOrLessEquals(barTop - Tokens.spXs, epsilon: 0.5),
-    reason: '气泡下沿停在条顶上方 Tokens.spXs 处',
+    moreOrLessEquals(thumbTop - Tokens.spXs, epsilon: 0.5),
+    reason: '气泡下沿与 12px 滑块上沿相距 Tokens.spXs',
   );
 }
 
