@@ -8,7 +8,7 @@ import '../theme/tokens.dart';
 ///
 /// 控制栏自动隐藏逻辑，独立可测试。
 ///
-/// 隐藏与播放状态**无关** — 静置 (hover 离开/不响应区) 计时到点即隐藏,
+/// 隐藏与播放状态**无关** — 鼠标停在控制栏上时保持显示，离开后开始计时，
 /// 暂停时同样隐藏 (桌面播放器通行交互)。在此基础上的项目层优化:
 /// - [modalOpen]: 模态窗口 (设置/菜单) 开启期间冻结隐藏计时, 关窗重新计时
 /// - [_activeInteractionCount]: 进度条/滑块拖拽等交互会话保持显示
@@ -45,6 +45,7 @@ class AutoHideController {
   late final Animation<double> _opacity;
 
   bool _hovering = false;
+  bool _barHovered = false;
   bool _resizing = false;
   bool _modalOpen = false;
   bool _pinned = false;
@@ -70,6 +71,18 @@ class AutoHideController {
 
   /// 是否正在悬停
   bool get isHovering => _hovering;
+
+  /// 实际控制栏的悬停独立于整个视频区域的进出，也不随播放状态重置。
+  set barHovered(bool value) {
+    if (_barHovered == value) return;
+    _barHovered = value;
+    if (value) {
+      _hideTimer?.cancel();
+      if (!_resizing) show();
+    } else {
+      scheduleHide();
+    }
+  }
 
   /// 更新全屏状态（窗口/全屏切换时调用）
   set isFullscreen(bool value) {
@@ -97,7 +110,7 @@ class AutoHideController {
   void hide() {
     // 将 resize/modal/pinned gate 放在最终状态转换处：已进入事件队列的旧 Timer 回调
     // 即使无法再被 cancel，也不能在会话内启动淡出动画。
-    if (_resizing || _modalOpen || _pinned) return;
+    if (_barHovered || _resizing || _modalOpen || _pinned) return;
     if (visible.value) {
       _popupCloseNotifier?.value++;
       _animController.reverse();
@@ -116,13 +129,14 @@ class AutoHideController {
   /// 无活跃子控件交互时计时隐藏。
   void scheduleHide() {
     _hideTimer?.cancel();
-    if (_resizing || _modalOpen || _activeInteractionCount > 0 || _pinned) {
+    if (_barHovered ||
+        _resizing ||
+        _modalOpen ||
+        _activeInteractionCount > 0 ||
+        _pinned) {
       return;
     }
     _hideTimer = Timer(_hideDelay, () {
-      // v0.0.4:显现/保活的响应区已由 UI 层 MouseRegion 门控到控制栏本体矩形
-      // (见 PlayerVideoControls.isPointerInsideControlBar) — 指针移出矩形
-      // 即不再刷新计时,静止或悬停区外 3s 后照常隐藏。
       if (_activeInteractionCount == 0) hide();
     });
   }
@@ -172,7 +186,7 @@ class AutoHideController {
   /// 鼠标移动（节流 100ms，基于事件时间戳 — 热路径零分配）—
   /// 暂停时 hover 同样唤起.
   void onMouseMove(Duration eventTimeStamp) {
-    if (_resizing) return;
+    if (_resizing || _barHovered) return;
     final last = _lastHoverTimeStamp;
     if (last != null && eventTimeStamp - last < _hoverThrottle) return;
     _lastHoverTimeStamp = eventTimeStamp;

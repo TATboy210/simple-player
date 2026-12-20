@@ -35,7 +35,11 @@ class ControlsBarVisibility extends StatelessWidget {
           child: SecondarySurfaceOwner(
             visible: isVisible,
             eligibility: autoHide.visible,
-            child: FadeTransition(opacity: autoHide.opacity, child: child),
+            child: MouseRegion(
+              onEnter: (_) => autoHide.barHovered = true,
+              onExit: (_) => autoHide.barHovered = false,
+              child: FadeTransition(opacity: autoHide.opacity, child: child),
+            ),
           ),
         ),
       ),

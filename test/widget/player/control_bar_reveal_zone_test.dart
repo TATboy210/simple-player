@@ -294,6 +294,33 @@ void main() {
       await settleForTestEnd(tester);
     });
 
+    testWidgets('播放时静停控制栏 10 秒不隐藏，离开后重新计时', (tester) async {
+      await pumpPlaying(tester);
+      final bar = controlBarRect(tester);
+      await pumpUntilHidden(tester);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: const Offset(100, 100));
+      await mouse.moveTo(bar.center);
+      await tester.pumpAndSettle();
+      expect(visibilityOf(tester), isTrue);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(visibilityOf(tester), isTrue, reason: '静止期间仍在控制栏内');
+
+      port.emitPlaying(false);
+      await pumpUntilHidden(tester);
+      expect(visibilityOf(tester), isTrue, reason: '暂停不能清掉真实悬停');
+      port.emitPlaying(true);
+      await mouse.moveTo(bar.topCenter - const Offset(0, 50));
+      await tester.pump(const Duration(seconds: Tokens.hideDelayWindowed - 1));
+      expect(visibilityOf(tester), isTrue);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(visibilityOf(tester), isFalse);
+      await mouse.removePointer();
+      await settleForTestEnd(tester);
+    });
+
     testWidgets('控制栏可见后指针移出矩形，3s 静止即隐藏（保活收窄）', (tester) async {
       await pumpPlaying(tester);
       final barRect = controlBarRect(tester);
