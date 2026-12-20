@@ -444,7 +444,7 @@ void main() {
     });
 
     testWidgets(
-      '用例 5：视频中心悬停风暴零排帧零定时器 —— 控制栏可见时，向视频中心同步派发 200 次悬停事件，段内 Timer 创建数为 0，推进一帧后 hasScheduledFrame 为假',
+      '用例 5：视频中心悬停风暴零排帧零定时器 —— 控制栏可见时，向视频中心同步派发 200 次悬停事件，段内 Timer 创建数为 0，pump 前后均无待处理帧',
       (tester) async {
         final video = FakeVideoControlsPort();
         final windowMode = ValueNotifier<WindowMode>(WindowMode.windowed);
@@ -483,13 +483,18 @@ void main() {
             await mouse.moveTo(center);
           }
         }, zoneSpecification: _countingTimers(() => timerCreations++));
-        await tester.pump();
-
         expect(timerCreations, 0, reason: '落在视频中心的悬停事件不得创建定时器');
+        // pump 会消费已排的单帧，须先确认悬停本身没有请求这一帧。
         expect(
           tester.binding.hasScheduledFrame,
           isFalse,
           reason: '落在视频中心的悬停事件不得排帧',
+        );
+        await tester.pump();
+        expect(
+          tester.binding.hasScheduledFrame,
+          isFalse,
+          reason: '推进一帧后也不应遗留待处理帧',
         );
         await mouse.removePointer();
       },
