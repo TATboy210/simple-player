@@ -4,7 +4,7 @@
 ///
 /// shared_preferences 存储 (WindowPersistence 同风格), **每 key 独立写**
 /// — 无读改写竞态; 调用方 (AppSettingsService) 负责防抖.
-/// 本类是纯持久化层: 无 notifier、无业务编排, 读写均逐字段容错回退默认.
+/// 存储层按键合并尚未开始的写入，读取时逐字段容错。
 library;
 
 import 'dart:convert';
@@ -60,7 +60,7 @@ final class AppSettingsData {
   final bool contentProtection;
 }
 
-/// 应用偏好存储 — 纯读写, 无状态编排.
+/// 应用偏好存储，所有键共用一条写入队列。
 final class AppSettingsStore {
   /// [_preferences] 可注入以隔离测试; 默认 shared_preferences 单例
   /// (WindowPersistence 同款私有初始化形参模式).
@@ -86,16 +86,31 @@ final class AppSettingsStore {
   Future<AppSettingsData> load() async {
     try {
       final prefs = await _getPreferences();
+
+      // Typed getters cast before returning. A mismatched key must not abort
+      // restoration of the remaining preferences.
+      T? read<T extends Object>(String key) {
+        final value = prefs.get(key);
+        return value is T ? value : null;
+      }
+
+      double bounded(String key, double min, double max) {
+        final value = read<num>(key);
+        if (value == null || !value.isFinite) return 1.0;
+        return value.toDouble().clamp(min, max);
+      }
+
       return AppSettingsData(
-        volume: (prefs.getDouble(_volumeKey) ?? 1.0).clamp(0.0, 1.0),
-        isMuted: prefs.getBool(_mutedKey) ?? false,
-        playbackRate: (prefs.getDouble(_rateKey) ?? 1.0).clamp(0.25, 4.0),
-        resumeEnabled: prefs.getBool(_resumeKey) ?? true,
-        hardwareDecoding: prefs.getBool(_hwdecKey) ?? true,
-        audioDelayMs: prefs.getInt(_audioDelayKey) ?? 0,
-        subtitleDelayMs: prefs.getInt(_subtitleDelayKey) ?? 0,
-        video: _parseVideo(prefs.getString(_videoKey)),
-        contentProtection: prefs.getBool(_contentProtectionKey) ?? false,
+        volume: bounded(_volumeKey, 0.0, 1.0),
+        isMuted: read<bool>(_mutedKey) ?? false,
+        playbackRate: bounded(_rateKey, 0.25, 4.0),
+        resumeEnabled: read<bool>(_resumeKey) ?? true,
+        hardwareDecoding: read<bool>(_hwdecKey) ?? true,
+        // Keyboard adjustments can exceed the panel's range and step.
+        audioDelayMs: read<int>(_audioDelayKey) ?? 0,
+        subtitleDelayMs: read<int>(_subtitleDelayKey) ?? 0,
+        video: _parseVideo(read<String>(_videoKey)),
+        contentProtection: read<bool>(_contentProtectionKey) ?? false,
       );
     } on Exception {
       // 存储不可用视作无历史 — 默认值不阻断启动.
@@ -136,22 +151,55 @@ final class AppSettingsStore {
   Future<void> saveContentProtection(bool v) =>
       _write(_contentProtectionKey, v);
 
-  Future<void> _write(String key, Object value) async {
+  // Windows writes the entire preferences file. Keep only the latest queued
+  // value per key and never let a delayed write overtake its replacement.
+  final _queued = <String, Object>{};
+  final _failed = <String, Object>{};
+  Future<void>? _writing;
+
+  Future<void> _write(String key, Object value) {
+    _failed.remove(key);
+    _queued[key] = value;
+    return _writing ??= _drain();
+  }
+
+  Future<void> _drain() async {
+    try {
+      while (_queued.isNotEmpty) {
+        final key = _queued.keys.first;
+        final value = _queued.remove(key)!;
+        final saved = await _persist(key, value);
+        if (!saved && !_queued.containsKey(key)) _failed[key] = value;
+      }
+    } finally {
+      _writing = null;
+    }
+  }
+
+  Future<bool> _persist(String key, Object value) async {
     try {
       final prefs = await _getPreferences();
-      switch (value) {
-        case final double v:
-          await prefs.setDouble(key, v);
-        case final bool v:
-          await prefs.setBool(key, v);
-        case final int v:
-          await prefs.setInt(key, v);
-        case final String v:
-          await prefs.setString(key, v);
-      }
+      return await switch (value) {
+        final double v => prefs.setDouble(key, v),
+        final bool v => prefs.setBool(key, v),
+        final int v => prefs.setInt(key, v),
+        final String v => prefs.setString(key, v),
+        _ => throw ArgumentError('Unsupported preference type'),
+      };
     } on Exception {
-      // 写失败仅丢偏好 — 播放流程不受阻 (与 PlaylistStore 同哲学).
+      return false;
     }
+  }
+
+  /// Wait for outstanding writes, then retry failed keys once on normal exit.
+  Future<bool> flushForExit() async {
+    await _writing;
+    if (_failed.isNotEmpty) {
+      _queued.addAll(_failed);
+      _failed.clear();
+      await (_writing ??= _drain());
+    }
+    return _failed.isEmpty;
   }
 
   Future<SharedPreferences> _getPreferences() async {
@@ -176,19 +224,23 @@ final class AppSettingsStore {
       orElse: () => AspectRatioMode.keepOriginal,
     );
     return VideoProcessingState(
-      brightness: _asDouble(decoded['brightness']),
-      contrast: _asDouble(decoded['contrast']),
-      saturation: _asDouble(decoded['saturation']),
-      hue: _asDouble(decoded['hue']),
+      brightness: _colorValue(decoded['brightness']),
+      contrast: _colorValue(decoded['contrast']),
+      saturation: _colorValue(decoded['saturation']),
+      hue: _colorValue(decoded['hue']),
       deinterlaceEnabled: decoded['deinterlaceEnabled'] is bool
           ? decoded['deinterlaceEnabled'] as bool
           : false,
-      rotation: _asInt(decoded['rotation']),
+      rotation: switch (decoded['rotation']) {
+        90 => 90,
+        180 => 180,
+        270 => 270,
+        _ => 0,
+      },
       aspectRatioMode: mode,
     );
   }
 
-  static double _asDouble(Object? v) => v is num ? v.toDouble() : 0.0;
-
-  static int _asInt(Object? v) => v is num ? v.toInt() : 0;
+  static double _colorValue(Object? value) =>
+      value is num && value >= -1 && value <= 1 ? value.toDouble() : 0.0;
 }

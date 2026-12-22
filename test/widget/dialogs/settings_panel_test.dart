@@ -11,6 +11,7 @@ import 'package:simple_player_flutter/kernel/persistence/settings_store.dart';
 import 'package:simple_player_flutter/kernel/services/app_settings_service.dart';
 import 'package:simple_player_flutter/kernel/services/video_processing_service.dart';
 import 'package:simple_player_flutter/l10n/app_localizations.dart';
+import 'package:simple_player_flutter/ui/dialogs/settings/about_content.dart';
 import 'package:simple_player_flutter/ui/dialogs/settings/audio_settings_content.dart';
 import 'package:simple_player_flutter/ui/dialogs/settings/general_settings_content.dart';
 import 'package:simple_player_flutter/ui/dialogs/settings/settings_panel.dart';
@@ -115,6 +116,24 @@ void main() {
     // 两级覆盖导航：L0 时分区内容不可见（内容层 Offstage，默认 find 即排除）。
     expect(find.text('mpv_kit'), findsNothing);
     expect(find.byType(GeneralSettingsContent), findsNothing);
+  });
+
+  testWidgets('关于页的版本徽标带单个 v 并位于品牌行右侧', (tester) async {
+    await openDialog(tester);
+    await tester.tap(find.text('关于'));
+    await tester.pumpAndSettle();
+
+    final about = find.byType(AboutContent);
+    final brand = find.text(
+      AppLocalizations.of(tester.element(about)).brandName,
+    );
+    final badge = find.text('v$kAppVersion');
+    expect(badge, findsOneWidget);
+    expect(
+      tester.getRect(badge).left,
+      greaterThanOrEqualTo(tester.getRect(brand).right),
+    );
+    expect(tester.getCenter(badge).dy, closeTo(tester.getCenter(brand).dy, 1));
   });
 
   testWidgets('about pane lists real open-source components and licenses', (
@@ -522,6 +541,37 @@ void main() {
 
       expect(settings.audioDelayMs, 50, reason: 'SpinControl 写入服务并落盘通道');
       expect(settings.subtitleDelayMs, 0, reason: '字幕延迟行不受影响');
+    });
+
+    testWidgets('音频面板保留旧值和快捷键的真实毫秒数，按当前值步进', (tester) async {
+      settings.setAudioDelayMs(120);
+      settings.setSubtitleDelayMs(1500);
+      await tester.pumpWidget(buildInjectedSubject());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('音频'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('120 ms'), findsOneWidget);
+      expect(find.text('1500 ms'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.chevron_right).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.chevron_left).last);
+      await tester.pumpAndSettle();
+      expect(settings.audioDelayMs, 170);
+      expect(settings.subtitleDelayMs, 1450);
+      expect(find.text('1450 ms'), findsOneWidget);
+
+      settings.setAudioDelayMs(-990);
+      settings.setSubtitleDelayMs(-1500);
+      await tester.pumpAndSettle();
+      expect(find.text('-990 ms'), findsOneWidget);
+      expect(find.text('-1500 ms'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.chevron_left).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.chevron_right).last);
+      await tester.pumpAndSettle();
+      expect(settings.audioDelayMs, -1000);
+      expect(settings.subtitleDelayMs, -1450);
     });
 
     testWidgets('通用分区出现断点续播开关并可翻转', (tester) async {

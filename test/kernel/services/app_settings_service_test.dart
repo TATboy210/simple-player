@@ -377,6 +377,28 @@ void main() {
   });
 
   group('dispose', () {
+    test('关窗保存音量、静音、延迟和视频，重复调用与释放后均安全', () async {
+      await service.initialize();
+      engine.setVolume(0.65);
+      engine.setMute(true);
+      service.setAudioDelayMs(120);
+      service.setSubtitleDelayMs(-80);
+      videoProcessing.updateContrast(0.75);
+
+      await Future.wait([service.flushForExit(), service.flushForExit()]);
+
+      final data = await service.store.load();
+      expect(data.volume, 0.65);
+      expect(data.isMuted, isTrue);
+      expect(data.audioDelayMs, 120);
+      expect(data.subtitleDelayMs, -80);
+      expect(data.video.contrast, 0.75);
+      expect(service.pendingVolume, isNull);
+      expect(service.pendingVideo, isNull);
+      service.dispose();
+      await expectLater(service.flushForExit(), completes);
+    });
+
     test('flush 未落盘的防抖待写值', () async {
       await service.initialize();
 

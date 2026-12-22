@@ -423,6 +423,24 @@ void main() {
         expect(readerJa.state.value.language, AppLanguage.japanese);
       });
 
+      test('正常退出等待语言和提示的最后一次写入', () async {
+        final writer = ErrorFeedbackSettings.forTesting(
+          settingsFile: () => settingsFile,
+        );
+        writer.setLanguage(AppLanguage.english);
+        writer.setCardEnabled(false);
+        writer.setLanguage(AppLanguage.chinese);
+
+        await writer.flushForExit();
+
+        final reader = ErrorFeedbackSettings.forTesting(
+          settingsFile: () => settingsFile,
+        );
+        await reader.load();
+        expect(reader.state.value.language, AppLanguage.chinese);
+        expect(reader.state.value.errorCardEnabled, isFalse);
+      });
+
       test('setCardEnabled 保留已写入的语言（旧版「全新快照」丢字段回归）', () async {
         // Arrange — 先写语言，再翻开关。
         final store = ErrorFeedbackSettings.forTesting(

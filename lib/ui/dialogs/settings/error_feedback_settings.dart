@@ -277,9 +277,10 @@ final class ErrorFeedbackSettings {
         .then((_) => _persist(next));
   }
 
-  /// 最近一次 fire-and-forget 持久化的 Future —— 生产路径不等待；
-  /// 测试经 [pendingPersist] 等待写入完成（无生产分支差异）。
+  /// 用户交互时异步写入，正常关窗时等待已有的串行写入完成。
   Future<void> _persistFuture = Future<void>.value();
+
+  Future<void> flushForExit() => _persistFuture;
 
   /// 测试等待点：等待最近一次持久化完成（含被吞没的失败）。
   @visibleForTesting

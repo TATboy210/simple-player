@@ -281,7 +281,36 @@ class AppSettingsService {
   // 生命周期
   // ============================================================
 
-  /// 释放 — 解监听 + 取消防抖定时器 + flush 未落盘的待写值.
+  /// Normal window close terminates the process without waiting for dispose.
+  Future<void> flushForExit() async {
+    if (_disposed) return;
+    _submitPending();
+    if (!await store.flushForExit()) {
+      _log.w('AppSettingsService: some preferences could not be saved');
+    }
+  }
+
+  void _submitPending() {
+    volumeTimer?.cancel();
+    rateTimer?.cancel();
+    videoTimer?.cancel();
+    final volume = pendingVolume;
+    final muted = pendingMuted;
+    final rate = pendingRate;
+    final video = pendingVideo;
+    pendingVolume = null;
+    pendingMuted = null;
+    pendingRate = null;
+    pendingVideo = null;
+    if (volume != null) {
+      unawaited(store.saveVolume(volume));
+      if (muted != null) unawaited(store.saveMuted(muted));
+    }
+    if (rate != null) unawaited(store.savePlaybackRate(rate));
+    if (video != null) unawaited(store.saveVideo(video));
+  }
+
+  /// 释放时保留未触发正常关窗的兜底提交。
   void dispose() {
     if (_disposed) return;
     _disposed = true;
@@ -289,20 +318,7 @@ class AppSettingsService {
     engine.isMuted.removeListener(_onEngineMuted);
     engine.playbackSpeed.removeListener(_onEngineRate);
     videoProcessing.state.removeListener(_onVideoState);
-    volumeTimer?.cancel();
-    rateTimer?.cancel();
-    videoTimer?.cancel();
-    // flush — 未落盘的防抖待写值立即写入 (窗口关闭时不再有 Timer 回调).
-    final volume = pendingVolume;
-    if (volume != null) {
-      unawaited(store.saveVolume(volume));
-      final muted = pendingMuted;
-      if (muted != null) unawaited(store.saveMuted(muted));
-    }
-    final rate = pendingRate;
-    if (rate != null) unawaited(store.savePlaybackRate(rate));
-    final video = pendingVideo;
-    if (video != null) unawaited(store.saveVideo(video));
+    _submitPending();
     resumeEnabled.dispose();
     hardwareDecoding.dispose();
     contentProtection.dispose();
