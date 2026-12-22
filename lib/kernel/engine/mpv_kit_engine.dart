@@ -1,6 +1,6 @@
 // ignore_for_file: invalid_use_of_visible_for_testing_member
 
-/// mpv_kit (libmpv 0.41 FFI) 后端的 [MediaEngine] 实现 — 唯一后端.
+/// mpv_kit (libmpv FFI) 后端的 [MediaEngine] 实现 — 唯一后端.
 ///
 /// mpv_kit backend: [Player] property observers (`MpvState`) and mpv events
 /// bridged into the project's ValueNotifier contract. 实现拆在同库 part 文件:

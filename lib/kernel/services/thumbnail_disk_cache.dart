@@ -19,7 +19,7 @@ export 'thumbnail_disk_cache_cleanup.dart';
 /// temp→publish writes (A.12), 4-byte JPEG validation with read-time
 /// self-healing (A.13), bounded background cleanup (§17).
 ///
-/// 注入点（M3，仿 WindowsThumbnailProvider.resolveCacheDirectory 模式）：
+/// 注入点（M3）：
 /// - [resolveDirectory] — 测试注入临时目录
 /// - [now]              — 测试注入可控时钟（D10 age 清理）
 /// - [limits]           — 测试缩小限额（D9 水位）

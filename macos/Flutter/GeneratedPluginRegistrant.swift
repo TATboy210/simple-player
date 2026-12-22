@@ -5,12 +5,10 @@
 import FlutterMacOS
 import Foundation
 
-import flutter_video_thumbnail_plus
 import mpv_kit_video
 import shared_preferences_foundation
 
 func RegisterGeneratedPlugins(registry: FlutterPluginRegistry) {
-  FlutterVideoThumbnailPlusPlugin.register(with: registry.registrar(forPlugin: "FlutterVideoThumbnailPlusPlugin"))
   MpvKitVideoPlugin.register(with: registry.registrar(forPlugin: "MpvKitVideoPlugin"))
   SharedPreferencesPlugin.register(with: registry.registrar(forPlugin: "SharedPreferencesPlugin"))
 }

@@ -5,7 +5,7 @@ import 'package:flutter/painting.dart';
 import 'package:path/path.dart' as p;
 
 import 'linux_thumbnail_provider.dart';
-import 'macos_thumbnail_provider.dart';
+import 'mpv_thumbnail_decoder.dart';
 import 'noop_thumbnail_provider.dart';
 import 'thumbnail_concurrency_gate.dart';
 import 'thumbnail_disk_cache.dart';
@@ -16,7 +16,6 @@ import 'thumbnail_identity.dart' as thumbnail_identity;
 import 'thumbnail_memory_cache.dart';
 import 'thumbnail_metrics.dart';
 import 'thumbnail_provider.dart';
-import 'windows_thumbnail_provider.dart';
 
 // 公开 API 不变: ThumbnailMetrics 经 ThumbnailService.metrics 对外, 类型随本库导出.
 export 'thumbnail_metrics.dart' show ThumbnailMetrics;
@@ -99,11 +98,11 @@ class ThumbnailService {
     final existing = _impl;
     if (existing != null) return existing;
     final created = switch (defaultTargetPlatform) {
-      // v0.0.5: Windows 从 Noop 升级为原生缩略图解帧.
-      // v1.3.2 (B2): Provider 只出 bytes — 磁盘缓存归 [_diskCache]（I7）。
-      TargetPlatform.windows => const WindowsThumbnailProvider(),
-      TargetPlatform.linux => const LinuxThumbnailProvider(),
-      TargetPlatform.macOS => const MacosThumbnailProvider(),
+      TargetPlatform.windows ||
+      TargetPlatform.macOS => const MpvThumbnailDecoder(),
+      TargetPlatform.linux => const MpvThumbnailDecoder(
+        fallback: LinuxThumbnailProvider(),
+      ),
       _ => const NoopThumbnailProvider(),
     };
     _impl = created;

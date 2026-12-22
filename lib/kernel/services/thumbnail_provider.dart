@@ -9,9 +9,8 @@ import 'package:flutter/foundation.dart';
 ///
 /// Implementations:
 /// - [NoopThumbnailProvider] (fallback)
-/// - [LinuxThumbnailProvider]
-/// - [MacosThumbnailProvider]
-/// - [WindowsThumbnailProvider]
+/// - [MpvThumbnailDecoder] (desktop)
+/// - [LinuxThumbnailProvider] (XDG fallback)
 abstract interface class ThumbnailProvider {
   /// 生成原生缩略图帧 — 成功返回 JPEG bytes，失败返回 null
   ///

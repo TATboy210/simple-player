@@ -58,18 +58,6 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
-# Media Foundation 延迟加载 — 缩略图插件静态导入 mfplat/mfreadwrite, 而
-# Windows N/KN 版未装 Media Feature Pack 时系统无此 DLL: 加载期导入会让
-# 整个 exe 启动失败 (播放走 libmpv, 本不依赖 MF). 延迟到首次调用才解析,
-# Dart 侧 (WindowsThumbnailProvider) 先探测 mfplat.dll 可加载再调用插件,
-# 缺失时缩略图降级占位.
-if(TARGET flutter_video_thumbnail_plus_plugin)
-  target_link_options(flutter_video_thumbnail_plus_plugin PRIVATE
-    "/DELAYLOAD:mfplat.dll" "/DELAYLOAD:mfreadwrite.dll")
-  target_link_libraries(flutter_video_thumbnail_plus_plugin PRIVATE delayimp)
-endif()
-
-
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can
 # run in place. This is done instead of making a separate bundle (as on Linux)
