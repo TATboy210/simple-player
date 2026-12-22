@@ -3,7 +3,6 @@
 #
 
 list(APPEND FLUTTER_PLUGIN_LIST
-  flutter_video_thumbnail_plus
   mpv_kit_video
 )
 
