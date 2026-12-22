@@ -326,8 +326,11 @@ class PlayerServices {
       // 闭包判空而非 `!` — dispose 置空 coordinator 后残留触发不得崩.
       _removeClosingListener = windowService.addClosingListener(() async {
         final coordinator = _playlistCoordinator;
-        if (coordinator == null) return;
-        await coordinator.flushForExit();
+        final settings = _settings;
+        await Future.wait<void>([
+          if (settings != null) settings.flushForExit(),
+          if (coordinator != null) coordinator.flushForExit(),
+        ]);
       });
       // F7 readiness 缝 (test-only) — 生产恒 null 零时序影响; widget 测试
       // 经此构造 pre-ready 窗口锁门禁排队行为 (readinessBarrier 注入先例 =

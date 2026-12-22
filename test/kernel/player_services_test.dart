@@ -8,6 +8,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/clock.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/error_reporter.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
@@ -388,6 +389,33 @@ void main() {
     });
 
     group('closing listener wiring (v0.0.6.2)', () {
+      test('关窗监听完成前保存未到防抖时限的画面和倍速末值', () async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final window = makeTestWindowService();
+        final engine = FakeEngine();
+        final services = PlayerServices(
+          windowService: window,
+          testingDependencies: PlayerServicesDependencies(
+            engineFactory: () => engine,
+            reporter: _reporter(),
+          ),
+        );
+        addTearDown(window.dispose);
+        addTearDown(services.dispose);
+        await services.init();
+        services.videoProcessing.updateBrightness(0.2);
+        services.videoProcessing.updateBrightness(-0.45);
+        engine.setPlaybackRate(1.5);
+
+        await window.closingListeners.single();
+
+        final restored = await AppSettingsStore().load();
+        expect(restored.video.brightness, -0.45);
+        expect(restored.playbackRate, 1.5);
+        expect(services.settings.videoTimer?.isActive, isNot(true));
+        expect(services.settings.rateTimer?.isActive, isNot(true));
+      });
+
       test('init 注册 flushForExit 到关窗链; 触发即落盘不抛', () async {
         final windowService = makeTestWindowService();
         final services = PlayerServices(

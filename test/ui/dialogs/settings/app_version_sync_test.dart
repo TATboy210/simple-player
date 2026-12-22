@@ -22,5 +22,11 @@ void main() {
 
     // Assert
     expect(match?.group(1), kAppVersion);
+    expect(kAppVersion, matches(RegExp(r'^\d+\.\d+\.\d+$')));
+    final msix = RegExp(
+      r'^  msix_version:\s*([\d.]+)',
+      multiLine: true,
+    ).firstMatch(pubspec);
+    expect(msix?.group(1), '$kAppVersion.0');
   });
 }

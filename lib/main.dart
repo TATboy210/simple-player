@@ -148,6 +148,9 @@ Future<void> main(List<String> args) {
               );
             }
             await windowService.init();
+            windowService.addClosingListener(
+              ErrorFeedbackSettings.I.flushForExit,
+            );
             startupTimeline.mark(StartupTimeline.phaseInfrastructure);
           } on Object catch (error, stackTrace) {
             // Preserve the App-facing state while recording this handled failure once.

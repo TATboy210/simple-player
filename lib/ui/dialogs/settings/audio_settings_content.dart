@@ -13,6 +13,8 @@
 /// 行首 accent 竖条（复用 General `_SettingsRow` 语法）。
 library;
 
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -67,12 +69,33 @@ class _AudioSettingsContentState extends State<AudioSettingsContent> {
   /// 行数 — 两行延迟恒显（服务注入在分区级把关），键盘导航行序恒定.
   int get _rowCount => 2;
 
-  /// 延迟毫秒 → SpinControl 索引 (双向线性映射).
-  int _msToIndex(int ms) =>
-      ((ms - _delayMinMs) ~/ _delayStepMs).clamp(0, _optionCount - 1);
-
-  /// SpinControl 索引 → 延迟毫秒.
-  int _indexToMs(int index) => _delayMinMs + index * _delayStepMs;
+  _DelayRow _delayRow(int row, String label, int ms, ValueChanged<int> write) {
+    final onGrid =
+        ms >= _delayMinMs && ms <= _delayMaxMs && ms % _delayStepMs == 0;
+    // 旧偏好可能不在 50 ms 网格上，快捷键还可超出面板范围。
+    // 保留当前读数，只允许超界值向范围内移动，不在打开面板时改值。
+    final options = onGrid
+        ? _delayOptions
+        : [
+            if (ms > _delayMinMs) '${math.max(_delayMinMs, ms - _delayStepMs)}',
+            '$ms',
+            if (ms < _delayMaxMs) '${math.min(_delayMaxMs, ms + _delayStepMs)}',
+          ];
+    final index = onGrid
+        ? (ms - _delayMinMs) ~/ _delayStepMs
+        : ms > _delayMinMs
+        ? 1
+        : 0;
+    return _DelayRow(
+      label: label,
+      options: options,
+      currentIndex: index,
+      formatValue: (raw) => '$raw ms',
+      isFocused: _rowsFocused && _focusedRow == row,
+      valueFocusNode: _valueFocusNodes[row],
+      onChanged: (i) => write(int.parse(options[i])),
+    );
+  }
 
   static const _optionCount = ((_delayMaxMs - _delayMinMs) ~/ _delayStepMs) + 1;
 
@@ -126,7 +149,6 @@ class _AudioSettingsContentState extends State<AudioSettingsContent> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final options = _delayOptions;
 
     return Focus(
       focusNode: widget.rowsFocusNode,
@@ -142,26 +164,17 @@ class _AudioSettingsContentState extends State<AudioSettingsContent> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: Tokens.spXs,
               children: [
-                _DelayRow(
-                  label: l10n.audioDelay,
-                  options: options,
-                  currentIndex: _msToIndex(widget.settings.audioDelayMs),
-                  formatValue: (raw) => '$raw ms',
-                  isFocused: _rowsFocused && _focusedRow == 0,
-                  valueFocusNode: _valueFocusNodes[0],
-                  // Service revision is the sole invalidation for all panels.
-                  onChanged: (i) =>
-                      widget.settings.setAudioDelayMs(_indexToMs(i)),
+                _delayRow(
+                  0,
+                  l10n.audioDelay,
+                  widget.settings.audioDelayMs,
+                  widget.settings.setAudioDelayMs,
                 ),
-                _DelayRow(
-                  label: l10n.subtitleDelay,
-                  options: options,
-                  currentIndex: _msToIndex(widget.settings.subtitleDelayMs),
-                  formatValue: (raw) => '$raw ms',
-                  isFocused: _rowsFocused && _focusedRow == 1,
-                  valueFocusNode: _valueFocusNodes[1],
-                  onChanged: (i) =>
-                      widget.settings.setSubtitleDelayMs(_indexToMs(i)),
+                _delayRow(
+                  1,
+                  l10n.subtitleDelay,
+                  widget.settings.subtitleDelayMs,
+                  widget.settings.setSubtitleDelayMs,
                 ),
               ],
             ),
