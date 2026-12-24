@@ -156,6 +156,7 @@
   "version": "Version",
   "techStack": "Pile technique",
   "licenses": "Licences",
+  "aboutLinkOpenFailed": "Ouverture du lien impossible",
   "copyright": "Construit avec Flutter + mpv_kit (libmpv)",
   "resetShortcuts": "Rétablir les valeurs par défaut",
   "pressKeyToBind": "Appuyez sur une touche…",

@@ -502,6 +502,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get copyright => 'Built with Flutter + mpv_kit (libmpv)';
 
   @override
+  String get aboutLinkOpenFailed => 'Unable to open the link';
+
+  @override
   String get resetShortcuts => 'Reset to Default';
 
   @override

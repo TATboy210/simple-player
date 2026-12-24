@@ -646,6 +646,10 @@
   "@copyright": {
     "description": "Copyright/technology description"
   },
+  "aboutLinkOpenFailed": "Unable to open the link",
+  "@aboutLinkOpenFailed": {
+    "description": "On-screen feedback when the system could not open an About-page external link"
+  },
   "resetShortcuts": "Reset to Default",
   "@resetShortcuts": {
     "description": "Button to reset all keyboard shortcuts to defaults"

@@ -500,6 +500,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get copyright => 'Flutter + mpv_kit (libmpv) ベース';
 
   @override
+  String get aboutLinkOpenFailed => 'リンクを開けませんでした';
+
+  @override
   String get resetShortcuts => 'デフォルトに戻す';
 
   @override

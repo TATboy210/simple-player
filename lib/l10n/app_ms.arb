@@ -156,6 +156,7 @@
   "version": "Versi",
   "techStack": "Teknologi",
   "licenses": "Lesen",
+  "aboutLinkOpenFailed": "Tidak dapat membuka pautan",
   "copyright": "Dibina dengan Flutter + mpv_kit (libmpv)",
   "resetShortcuts": "Set Semula Kepada Lalai",
   "pressKeyToBind": "Tekan sesuatu kekunci...",

@@ -501,6 +501,9 @@ class AppLocalizationsVi extends AppLocalizations {
   String get copyright => 'Xây dựng bằng Flutter + mpv_kit (libmpv)';
 
   @override
+  String get aboutLinkOpenFailed => 'Không thể mở liên kết';
+
+  @override
   String get resetShortcuts => 'Đặt lại mặc định';
 
   @override

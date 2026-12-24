@@ -156,6 +156,7 @@
   "version": "버전",
   "techStack": "기술 스택",
   "licenses": "오픈 소스 라이선스",
+  "aboutLinkOpenFailed": "링크를 열 수 없습니다",
   "copyright": "Flutter + mpv_kit (libmpv) 기반",
   "resetShortcuts": "기본값 복원",
   "pressKeyToBind": "새 키를 누르세요...",

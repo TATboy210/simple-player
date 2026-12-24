@@ -1,6 +1,6 @@
 // ignore_for_file: prefer-async-await, avoid-passing-async-when-sync-expected
 import 'dart:async' show unawaited;
-import 'dart:io' show Process;
+import 'dart:io' show Process, ProcessResult;
 
 import 'package:flutter/foundation.dart';
 
@@ -91,51 +91,62 @@ class PathUtils {
     }
   }
 
+  /// 测试缝：替换 [openUrl] 的进程启动器（默认 [Process.run]）。
+  ///
+  /// 关于页的端到端测试经真实设置面板触发点击，无法把启动器从构造参数
+  /// 一路穿到 [openUrl]，故提供静态替换点；生产代码不得赋值。
+  @visibleForTesting
+  static Future<ProcessResult> Function(String command, List<String> arguments)?
+  debugUrlRunner;
+
   /// 用系统默认浏览器打开外部 URL（平台感知）。
   ///
   /// - `url`: http(s) 外链；调用方负责给 URL 做白名单/常量来源约束
   ///   （本项目内只有「关于」页的社交链接常量表调用）。
+  /// - `onLaunched`: 可选的结果回调。`true` = 平台启动器接受了打开请求
+  ///   （浏览器已交给系统）；`false` = 没能发起打开 —— 平台不支持、启动器
+  ///   进程无法启动、或启动器以非零退出码结束。回调在后续事件循环轮次里
+  ///   调用；网站是否可达不在判定之内（请求由浏览器发出）。
   /// - Side effect: 启动平台浏览器（cmd start / xdg-open / open）。
   /// - Fire-and-forget：启动失败只记 warn 日志，绝不外抛（点链接失败
   ///   不应打断设置面板交互）。
   /// - No-op with a warning log on unsupported platforms.
-  static void openUrl(String url) {
-    void onLaunchError(Object error) {
+  static void openUrl(String url, {ValueChanged<bool>? onLaunched}) {
+    final run = debugUrlRunner ?? Process.run;
+
+    /// 失败/不支持统一记 warn 日志，并把结果交给调用方（如有）。
+    void report(bool launched, String reason, [Object? error]) {
       _log.w(
-        'openUrl: failed to launch browser',
-        context: {'error': error.toString()},
+        'openUrl: $reason',
+        context: {if (error != null) 'error': error.toString()},
       );
+      onLaunched?.call(launched);
+    }
+
+    Future<void> launch(String command, List<String> arguments) async {
+      try {
+        final result = await run(command, arguments);
+        if (result.exitCode != 0) {
+          report(false, 'launcher exited with code ${result.exitCode}');
+          return;
+        }
+        onLaunched?.call(true);
+      } on Object catch (error) {
+        report(false, 'failed to launch browser', error);
+      }
     }
 
     switch (defaultTargetPlatform) {
       case TargetPlatform.windows:
         // start 是 cmd 内建命令（不是可执行文件），必须经 cmd /c 调用；
         // 空串参数占位防止 URL 里的 # 等字符被 start 当窗口标题解析。
-        unawaited(
-          Process.run('cmd', ['/c', 'start', '', url]).then(
-            // ignore: no-empty-block
-            (_) {},
-            onError: onLaunchError,
-          ),
-        );
+        unawaited(launch('cmd', ['/c', 'start', '', url]));
       case TargetPlatform.linux:
-        unawaited(
-          Process.run('xdg-open', [url]).then(
-            // ignore: no-empty-block
-            (_) {},
-            onError: onLaunchError,
-          ),
-        );
+        unawaited(launch('xdg-open', [url]));
       case TargetPlatform.macOS:
-        unawaited(
-          Process.run('open', [url]).then(
-            // ignore: no-empty-block
-            (_) {},
-            onError: onLaunchError,
-          ),
-        );
+        unawaited(launch('open', [url]));
       default:
-        _log.w('openUrl: unsupported platform');
+        report(false, 'unsupported platform');
     }
   }
 }

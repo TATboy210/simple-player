@@ -502,6 +502,9 @@ class AppLocalizationsMs extends AppLocalizations {
   String get copyright => 'Dibina dengan Flutter + mpv_kit (libmpv)';
 
   @override
+  String get aboutLinkOpenFailed => 'Tidak dapat membuka pautan';
+
+  @override
   String get resetShortcuts => 'Set Semula Kepada Lalai';
 
   @override

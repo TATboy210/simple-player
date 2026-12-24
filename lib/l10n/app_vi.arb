@@ -156,6 +156,7 @@
   "version": "Phiên bản",
   "techStack": "Công nghệ",
   "licenses": "Giấy phép",
+  "aboutLinkOpenFailed": "Không thể mở liên kết",
   "copyright": "Xây dựng bằng Flutter + mpv_kit (libmpv)",
   "resetShortcuts": "Đặt lại mặc định",
   "pressKeyToBind": "Nhấn một phím...",

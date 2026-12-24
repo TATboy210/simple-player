@@ -156,6 +156,7 @@
   "version": "Versión",
   "techStack": "Tecnologías",
   "licenses": "Licencias",
+  "aboutLinkOpenFailed": "No se pudo abrir el enlace",
   "copyright": "Creado con Flutter + mpv_kit (libmpv)",
   "resetShortcuts": "Restablecer valores predeterminados",
   "pressKeyToBind": "Presiona una tecla…",

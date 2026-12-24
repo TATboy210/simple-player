@@ -30,6 +30,7 @@ List<String> _producerSummaries(AppLocalizations l10n) => [
   l10n.errorCardLogUnavailable,
   l10n.errorCardLogOpened,
   l10n.errorCardOpenLogFailed,
+  l10n.aboutLinkOpenFailed,
   '100%',
   '0.25x',
 ];

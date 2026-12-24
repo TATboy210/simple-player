@@ -1,3 +1,5 @@
+import 'dart:io' show ProcessException, ProcessResult;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
@@ -137,6 +139,112 @@ void main() {
       );
 
       expect(calledArgs, r'D:\Movies\sub');
+    });
+  });
+
+  group('PathUtils.openUrl', () {
+    late List<(String command, List<String> arguments)> calls;
+    late int exitCode;
+    late Object? launchError;
+
+    setUp(() {
+      calls = [];
+      exitCode = 0;
+      launchError = null;
+      // 假启动器：只录制调用，永不启动真实进程。
+      PathUtils.debugUrlRunner = (command, arguments) {
+        calls.add((command, arguments));
+        if (launchError != null) {
+          return Future<ProcessResult>.error(launchError!);
+        }
+        return Future<ProcessResult>.value(ProcessResult(7, exitCode, '', ''));
+      };
+    });
+
+    tearDown(() {
+      PathUtils.debugUrlRunner = null;
+    });
+
+    /// 在 [platform] 分支上打开 [url]，放行内部异步链后返回结果回调收到的值。
+    Future<List<bool>> launch(
+      String url, {
+      TargetPlatform platform = TargetPlatform.windows,
+    }) async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final results = <bool>[];
+      PathUtils.openUrl(url, onLaunched: results.add);
+      await Future<void>.delayed(Duration.zero);
+      return results;
+    }
+
+    test('Windows: cmd start carries the URL after the empty title', () async {
+      final results = await launch('https://example.invalid/x#top');
+
+      expect(calls.single.$1, 'cmd');
+      expect(calls.single.$2, [
+        '/c',
+        'start',
+        '',
+        'https://example.invalid/x#top',
+      ]);
+      expect(results, [true]);
+    });
+
+    test('Linux: xdg-open with the URL', () async {
+      final results = await launch(
+        'https://example.invalid/',
+        platform: TargetPlatform.linux,
+      );
+
+      expect(calls.single.$1, 'xdg-open');
+      expect(calls.single.$2, ['https://example.invalid/']);
+      expect(results, [true]);
+    });
+
+    test('macOS: open with the URL', () async {
+      final results = await launch(
+        'https://example.invalid/',
+        platform: TargetPlatform.macOS,
+      );
+
+      expect(calls.single.$1, 'open');
+      expect(results, [true]);
+    });
+
+    test('非零退出码 → 没能发起打开', () async {
+      exitCode = 1;
+      final results = await launch('https://example.invalid/');
+
+      expect(results, [false]);
+    });
+
+    test('启动器进程无法启动（抛异常）→ 没能发起打开', () async {
+      launchError = const ProcessException('cmd', [], 'access denied', 5);
+      final results = await launch('https://example.invalid/');
+
+      expect(results, [false]);
+    });
+
+    test('不支持的平台：不调用启动器，结果为 false', () async {
+      final results = await launch(
+        'https://example.invalid/',
+        platform: TargetPlatform.android,
+      );
+
+      expect(calls, isEmpty);
+      expect(results, [false]);
+    });
+
+    test('没有结果回调且启动失败时同样不外抛', () async {
+      exitCode = 1;
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      PathUtils.openUrl('https://example.invalid/');
+      await Future<void>.delayed(Duration.zero);
+
+      expect(calls, hasLength(1));
     });
   });
 }

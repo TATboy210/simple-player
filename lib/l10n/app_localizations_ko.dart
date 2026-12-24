@@ -500,6 +500,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get copyright => 'Flutter + mpv_kit (libmpv) 기반';
 
   @override
+  String get aboutLinkOpenFailed => '링크를 열 수 없습니다';
+
+  @override
   String get resetShortcuts => '기본값 복원';
 
   @override

@@ -156,6 +156,7 @@
   "version": "版本",
   "techStack": "技术栈",
   "licenses": "开源许可",
+  "aboutLinkOpenFailed": "无法打开链接",
   "copyright": "基于 Flutter + mpv_kit (libmpv) 构建",
   "resetShortcuts": "恢复默认",
   "pressKeyToBind": "请按下新按键...",

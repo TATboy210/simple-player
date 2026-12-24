@@ -1049,6 +1049,12 @@ abstract class AppLocalizations {
   /// **'Built with Flutter + mpv_kit (libmpv)'**
   String get copyright;
 
+  /// On-screen feedback when the system could not open an About-page external link
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to open the link'**
+  String get aboutLinkOpenFailed;
+
   /// Button to reset all keyboard shortcuts to defaults
   ///
   /// In en, this message translates to:

@@ -500,6 +500,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get copyright => '基于 Flutter + mpv_kit (libmpv) 构建';
 
   @override
+  String get aboutLinkOpenFailed => '无法打开链接';
+
+  @override
   String get resetShortcuts => '恢复默认';
 
   @override

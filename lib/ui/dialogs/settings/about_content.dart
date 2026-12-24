@@ -5,6 +5,7 @@ import '../../../kernel/utils/path_utils.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../theme/tokens.dart';
 import '../../shared/app_tooltip.dart';
+import '../../shared/osd_overlay.dart';
 
 /// 应用版本号 — 发版时随 pubspec.yaml `version` 同步更新。
 const String kAppVersion = '0.0.14';
@@ -80,7 +81,8 @@ const List<SocialLink> kSocialLinks = [
 ///
 /// v0.0.4 段序：软件标识（品牌 + 社交 logo + 版本）→ **特别鸣谢**（深色
 /// 圆角区域，上移至技术栈之前，支持者一进门即见）→ 开源技术全清单。
-/// 社交 logo 点击经 [PathUtils.openUrl] 走系统浏览器。
+/// 社交 logo 点击经 [PathUtils.openUrl] 走系统浏览器；系统没能发起打开时
+/// 以全局 OSD 反馈（v0.0.14 / SET-05）。
 class AboutContent extends StatelessWidget {
   const AboutContent({super.key, this.scrollController});
 
@@ -217,6 +219,23 @@ class _SocialLogoButton extends StatelessWidget {
     );
   }
 
+  /// 打开外链。系统启动器没能发起打开时用全局 OSD 反馈（与错误卡打不开
+  /// 日志同款），不打断面板交互；成功时浏览器已交给系统，不另提示。
+  void _open(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    PathUtils.openUrl(
+      link.url,
+      onLaunched: (launched) {
+        if (launched) return;
+        OsdService.I.show(
+          l10n.aboutLinkOpenFailed,
+          icon: Icons.error_outline,
+          priority: OsdPriority.failure,
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return AppTooltip(
@@ -227,7 +246,7 @@ class _SocialLogoButton extends StatelessWidget {
           color: Colors.transparent,
           borderRadius: BorderRadius.circular(Tokens.radiusBtn),
           child: InkWell(
-            onTap: () => PathUtils.openUrl(link.url),
+            onTap: () => _open(context),
             mouseCursor: SystemMouseCursors.click,
             borderRadius: BorderRadius.circular(Tokens.radiusBtn),
             hoverColor: Tokens.bgHover,
