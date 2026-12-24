@@ -15,6 +15,7 @@ import 'kernel/diagnostics/error_reporting_dependencies.dart';
 import 'kernel/diagnostics/global_error_hooks.dart';
 import 'kernel/diagnostics/kernel_logger.dart';
 import 'kernel/diagnostics/runtime_environment_report.dart';
+import 'kernel/diagnostics/runtime_environment_static_facts.dart';
 import 'kernel/diagnostics/startup_timeline.dart';
 import 'kernel/lifecycle/single_instance_adapter.dart';
 import 'kernel/window_bridge/service/window_metrics_observer.dart';
@@ -344,22 +345,6 @@ Future<void> _showWindowDegraded(WindowService windowService) async {
   }
 }
 
-/// 进程静态事实 — 引擎侧 (render/decode) 条目由 MpvKitEngine 运行期补齐.
-void _recordStaticEnvironment() {
-  RuntimeEnvironmentReport.I
-    ..record('started', DateTime.now().toIso8601String())
-    ..record(
-      'build',
-      kReleaseMode ? 'release' : (kProfileMode ? 'profile' : 'debug'),
-    )
-    ..record(
-      'os',
-      '${Platform.operatingSystem} ${Platform.operatingSystemVersion}',
-    )
-    ..record('cpus', '${Platform.numberOfProcessors}')
-    ..record('locale', Platform.localeName);
-}
-
 /// 首帧等待超时 — 覆盖引擎在隐藏窗口下不产帧的平台差异风险。
 const _firstFrameRevealTimeout = Duration(milliseconds: 1200);
 
@@ -394,7 +379,7 @@ Future<void> _activateDiagnosticLog(
         // caveat）：sink 构造与 delegate.activate 只存在于协调器内。
         DiagnosticLogTarget.I.activateResolved(file: file);
         // 运行环境快照与 error.log 同目录 (跨机器排障, 见其 doc).
-        _recordStaticEnvironment();
+        recordStaticEnvironment();
         RuntimeEnvironmentReport.I.attach(file.parent);
       case ErrorLogLocationUnavailable(:final error, :final stackTrace):
         KernelLogger.I.warn(
