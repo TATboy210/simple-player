@@ -99,10 +99,35 @@ class PathUtils {
   static Future<ProcessResult> Function(String command, List<String> arguments)?
   debugUrlRunner;
 
+  /// 入口校验拒绝的字符 —— 空白、控制字符（C0 与 DEL），以及 `cmd` 会
+  /// 解释的元字符 `" & | < > ^`。
+  ///
+  /// Windows 分支把 URL 原样交给 `cmd /c start`，这些字符都由 shell 解释；
+  /// 校验先于平台分支，Linux/macOS 分支（不经 shell）受同一道校验约束。
+  static final RegExp _forbiddenUrlChars = RegExp(r'[\s\x00-\x1F\x7F"&|<>^]');
+
+  /// [openUrl] 的入口校验 —— 通过返回 true，否则调用方不得启动。
+  ///
+  /// - 非空，且不含 [_forbiddenUrlChars]；
+  /// - 不含 `%…%`（`cmd` 的环境变量展开形态）：出现两个及以上 `%` 即
+  ///   拒绝，单个百分号编码（如 `%20`）放行；
+  /// - 可解析为 URI，scheme 为 http/https，host 非空。
+  static bool _isLaunchableUrl(String url) {
+    if (url.isEmpty || _forbiddenUrlChars.hasMatch(url)) return false;
+    if (url.indexOf('%') != url.lastIndexOf('%')) return false;
+    final uri = Uri.tryParse(url);
+    return uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+  }
+
   /// 用系统默认浏览器打开外部 URL（平台感知）。
   ///
-  /// - `url`: http(s) 外链；调用方负责给 URL 做白名单/常量来源约束
-  ///   （本项目内只有「关于」页的社交链接常量表调用）。
+  /// - `url`: http(s) 外链。入口处先校验（见 [_isLaunchableUrl]）：空串、
+  ///   空白/控制字符、`cmd` 元字符 `" & | < > ^`、`%…%` 环境变量展开形态、
+  ///   非 http(s) scheme 或无 host 的一律拒绝 —— 不启动，走
+  ///   `report(false, 'rejected url')`，日志不带 URL 原文。调用方的常量
+  ///   来源约束照旧（本项目内只有「关于」页的社交链接常量表调用）。
   /// - `onLaunched`: 可选的结果回调。`true` = 平台启动器接受了打开请求
   ///   （浏览器已交给系统）；`false` = 没能发起打开 —— 平台不支持、启动器
   ///   进程无法启动、或启动器以非零退出码结束。回调在后续事件循环轮次里
@@ -134,6 +159,13 @@ class PathUtils {
       } on Object catch (error) {
         report(false, 'failed to launch browser', error);
       }
+    }
+
+    // 入口校验先于平台分支：三个平台分支拿到的都是已放行的 URL。拒绝时
+    // 日志只记固定原因，不带 URL 原文（被拒输入可能就是恶意构造的内容）。
+    if (!_isLaunchableUrl(url)) {
+      report(false, 'rejected url');
+      return;
     }
 
     switch (defaultTargetPlatform) {

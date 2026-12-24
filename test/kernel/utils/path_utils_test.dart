@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
 import 'package:simple_player_flutter/kernel/utils/path_utils.dart';
+import 'package:simple_player_flutter/ui/dialogs/settings/about_content.dart';
 
 void main() {
   setUpAll(() {
@@ -245,6 +246,89 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(calls, hasLength(1));
+    });
+
+    test('合法外链照常启动 — 生产四个常量链接、http、单个百分号编码', () async {
+      final accepted = <String>[
+        for (final link in kSocialLinks) link.url,
+        'http://example.com',
+        'https://example.com/a%20b',
+      ];
+
+      for (final url in accepted) {
+        calls = [];
+        final results = await launch(url);
+
+        expect(calls.single.$2.last, url, reason: '$url 必须原样交给启动器');
+        expect(results, [true], reason: url);
+      }
+    });
+
+    /// 入口校验拒绝的输入 —— 每条都不得启动，结果回调恰一次且为 false。
+    const rejected = <String, String>{
+      'javascript scheme': 'javascript:alert(1)',
+      'file scheme': 'file:///C:/x',
+      'ftp scheme': 'ftp://example.com',
+      'missing host': 'https://',
+      'no scheme': 'example.com',
+      'embedded space': 'https://example.com/a b',
+      'leading space': ' https://example.com',
+      'tab': 'https://example.com/\tx',
+      'newline': 'https://example.com/\nx',
+      'control character': 'https://example.com/\u001Fx',
+      'double quote': 'https://example.com/"x"',
+      'ampersand': 'https://example.com/?a=1&b=2',
+      'pipe': 'https://example.com/|x',
+      'less-than': 'https://example.com/<x',
+      'greater-than': 'https://example.com/>x',
+      'caret': 'https://example.com/^x',
+      'environment variable expansion': 'https://example.com/%PATH%',
+      'empty string': '',
+    };
+    for (final MapEntry<String, String> entry in rejected.entries) {
+      test('拒绝外链不启动且回调 false — ${entry.key}', () async {
+        final results = await launch(entry.value);
+
+        expect(calls, isEmpty, reason: '${entry.key} 不得交给启动器');
+        expect(results, [false], reason: entry.key);
+      });
+    }
+
+    test('入口校验先于平台分支 — Windows / Linux / macOS 都不启动', () async {
+      const url = 'javascript:alert(1)';
+      const platforms = [
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+        TargetPlatform.macOS,
+      ];
+
+      for (final platform in platforms) {
+        calls = [];
+        final results = await launch(url, platform: platform);
+
+        expect(calls, isEmpty, reason: '$platform 不得启动');
+        expect(results, [false], reason: '$platform');
+      }
+    });
+
+    test('拒绝时只记一条不带 URL 原文的告警', () async {
+      final lines = <String>[];
+      final original = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) {
+        lines.add(message ?? '');
+      };
+      addTearDown(() => debugPrint = original);
+      const url = 'https://example.com/%SECRET_TOKEN%';
+
+      final results = await launch(url);
+
+      final warning = lines.where(
+        (line) => line.contains('openUrl: rejected url'),
+      );
+      expect(results, [false]);
+      expect(warning, hasLength(1));
+      expect(warning.single, isNot(contains('SECRET_TOKEN')));
+      expect(warning.single, isNot(contains('example.com')));
     });
   });
 }
