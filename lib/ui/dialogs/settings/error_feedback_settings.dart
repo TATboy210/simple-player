@@ -408,8 +408,9 @@ final class ErrorFeedbackSettings {
     }
   }
 
-  /// 序列化为扁平 key + version 字段的 JSON（D-01 discretion 形态；
-  /// G-04-1 后恰为两键 —— version + errorCardEnabled，无第三键）。
+  /// 序列化为扁平 key + version 字段的 JSON（D-01 discretion 形态）——
+  /// 恰为三键：version、errorCardEnabled、language（2026-09-06 语言功能加入
+  /// 后由两键扩为三键）。
   static String _encode(ErrorFeedbackSettingsData data) =>
       jsonEncode(<String, Object?>{
         'version': 1,

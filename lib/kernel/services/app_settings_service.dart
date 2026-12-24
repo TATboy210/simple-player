@@ -4,7 +4,8 @@
 /// persistence and engine/services.
 ///
 /// 职责切分 (每层只做一件事):
-/// - [AppSettingsStore] = 纯持久化 (无状态)
+/// - [AppSettingsStore] = 持久化 (有状态: 按键合并的串行写队列、失败表与
+///   在途写 Future —— flushForExit 据此等待在途写入并把失败键重试一次)
 /// - [MpvKitEngine] = 只执行, 不依赖存储; file-scoped mpv 属性自带
 ///   内存缓存 + 新文件装载后重放
 /// - 本类 = 编排: 启动回放 → 变更防抖写回 → 断点开关持有

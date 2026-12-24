@@ -1,9 +1,10 @@
 /// ErrorFeedbackSettings 便携 JSON 存储的行为测试（SET-03 / D-01 / tracer 纵切）。
 ///
 /// Behavioral tests for the portable settings store after the G-04-1 removal:
-/// two-key settings.json (version + error-card toggle), silent fallback on
-/// corrupted input, and the tracer end-to-end slice proving a real
-/// settings.json drives the two-tier log location chain into sink evidence.
+/// three-key settings.json (version + error-card toggle + language), silent
+/// fallback on corrupted input, and the tracer end-to-end slice proving a
+/// real settings.json drives the two-tier log location chain into sink
+/// evidence.
 library;
 
 import 'dart:convert';
