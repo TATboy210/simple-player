@@ -34,6 +34,14 @@ class SpinControl extends StatefulWidget {
   /// 自定义值格式化器（D-09），传入 raw option 返回显示文本
   final String Function(String)? formatValue;
 
+  /// 读屏数值文案（可选）— 传入原始选项，返回朗读文本（例如带符号与本地化
+  /// 单位的毫秒数）。null 时读屏朗读显示文本本身。
+  final String Function(String raw)? semanticFormatterCallback;
+
+  /// 数值变化是否作为无障碍实时区域播报 — 焦点不在数值上时（例如刚按了
+  /// 别处的复位）也能听到新值。默认关闭。
+  final bool announceValueChanges;
+
   /// 用于测试定位的可选 Key
   final Key? focusKey;
 
@@ -43,6 +51,8 @@ class SpinControl extends StatefulWidget {
     required this.currentIndex,
     required this.onChanged,
     this.formatValue,
+    this.semanticFormatterCallback,
+    this.announceValueChanges = false,
     this.focusKey,
   });
 
@@ -146,20 +156,7 @@ class _SpinControlState extends State<SpinControl> {
             ),
             // 值显示区域 — ClipRect + AnimatedSwitcher 水平滑入/滑出（D-06/D-07）
             // 固定宽度 100px，避免在 SettingRow 的 Row 中收到无界约束
-            SizedBox(
-              width: 100,
-              child: ClipRect(
-                child: MediaQuery.disableAnimationsOf(context)
-                    ? value
-                    : AnimatedSwitcher(
-                        duration: const Duration(
-                          milliseconds: Tokens.durationSwitcher,
-                        ),
-                        transitionBuilder: _buildSlideTransition,
-                        child: value,
-                      ),
-              ),
-            ),
+            _buildValueArea(context, value),
             // 右箭头
             _buildArrowButton(
               icon: Icons.chevron_right,
@@ -169,6 +166,39 @@ class _SpinControlState extends State<SpinControl> {
           ],
         ),
       ),
+    );
+  }
+
+  /// 值显示区域 — 调用方提供读屏文案或要求播报变化时，外包一层稳定的
+  /// 语义节点：数值经 [Semantics.value] 播报，切值动画重建的文本不再另起
+  /// 节点，实时区域才能在每次变化时播报。两者都未要求时与原先完全一致。
+  Widget _buildValueArea(BuildContext context, Widget value) {
+    final area = SizedBox(
+      width: 100,
+      child: ClipRect(
+        child: MediaQuery.disableAnimationsOf(context)
+            ? value
+            : AnimatedSwitcher(
+                duration: const Duration(milliseconds: Tokens.durationSwitcher),
+                transitionBuilder: _buildSlideTransition,
+                child: value,
+              ),
+      ),
+    );
+    final formatter = widget.semanticFormatterCallback;
+    if (formatter == null && !widget.announceValueChanges) return area;
+    final raw = widget.options.isEmpty
+        ? null
+        : widget.options[widget.currentIndex];
+    return Semantics(
+      container: true,
+      value: raw == null ? null : formatter?.call(raw),
+      // 播报文本已含数值与单位 — 不再重复朗读显示文本。
+      excludeSemantics: formatter != null,
+      liveRegion: widget.announceValueChanges,
+      focusable: true,
+      focused: _focused,
+      child: area,
     );
   }
 

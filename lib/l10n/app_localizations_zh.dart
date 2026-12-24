@@ -271,6 +271,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get subtitleDelay => '字幕延迟';
 
   @override
+  String get audioDelayReset => '重置音频延迟';
+
+  @override
+  String get subtitleDelayReset => '重置字幕延迟';
+
+  @override
+  String delayMilliseconds(String value) {
+    return '$value 毫秒';
+  }
+
+  @override
   String get sortBy => '排序';
 
   @override

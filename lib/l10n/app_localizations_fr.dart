@@ -275,6 +275,17 @@ class AppLocalizationsFr extends AppLocalizations {
   String get subtitleDelay => 'Retard des sous-titres';
 
   @override
+  String get audioDelayReset => 'Réinitialiser le retard audio';
+
+  @override
+  String get subtitleDelayReset => 'Réinitialiser le retard des sous-titres';
+
+  @override
+  String delayMilliseconds(String value) {
+    return '$value millisecondes';
+  }
+
+  @override
   String get sortBy => 'Trier';
 
   @override

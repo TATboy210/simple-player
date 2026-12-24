@@ -20,6 +20,7 @@ void main() {
     FocusNode? focusNode,
     String? semanticsLabel,
     bool? semanticsToggled,
+    String? semanticsValue,
   }) {
     return MaterialApp(
       home: Scaffold(
@@ -40,6 +41,7 @@ void main() {
                   focusNode: focusNode,
                   semanticsLabel: semanticsLabel,
                   semanticsToggled: semanticsToggled,
+                  semanticsValue: semanticsValue,
                 )
               : GlassButton.iconOnly(
                   icon: icon,
@@ -55,6 +57,7 @@ void main() {
                   focusNode: focusNode,
                   semanticsLabel: semanticsLabel,
                   semanticsToggled: semanticsToggled,
+                  semanticsValue: semanticsValue,
                 ),
         ),
       ),
@@ -329,6 +332,50 @@ void main() {
           isEnabled: true,
           hasToggledState: true,
           isToggled: true,
+          hasTapAction: true,
+        ),
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('exposes its optional semantic value next to the label', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+
+      await tester.pumpWidget(
+        buildSubject(
+          icon: Icons.restart_alt,
+          semanticsLabel: 'Reset audio delay',
+          semanticsValue: '+450 milliseconds',
+        ),
+      );
+
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Reset audio delay')),
+        matchesSemantics(
+          label: 'Reset audio delay',
+          value: '+450 milliseconds',
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: true,
+          hasTapAction: true,
+        ),
+      );
+      // 未提供时语义节点没有 value — 其他调用方的读屏结果不变。
+      await tester.pumpWidget(
+        buildSubject(
+          icon: Icons.restart_alt,
+          semanticsLabel: 'Reset audio delay',
+        ),
+      );
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Reset audio delay')),
+        matchesSemantics(
+          label: 'Reset audio delay',
+          isButton: true,
+          hasEnabledState: true,
+          isEnabled: true,
           hasTapAction: true,
         ),
       );

@@ -275,6 +275,17 @@ class AppLocalizationsEs extends AppLocalizations {
   String get subtitleDelay => 'Retraso de subtítulos';
 
   @override
+  String get audioDelayReset => 'Restablecer el retraso de audio';
+
+  @override
+  String get subtitleDelayReset => 'Restablecer el retraso de subtítulos';
+
+  @override
+  String delayMilliseconds(String value) {
+    return '$value milisegundos';
+  }
+
+  @override
   String get sortBy => 'Ordenar';
 
   @override

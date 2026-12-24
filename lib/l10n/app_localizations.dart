@@ -623,6 +623,24 @@ abstract class AppLocalizations {
   /// **'Subtitle Delay'**
   String get subtitleDelay;
 
+  /// Accessible name and tooltip of the button that resets the audio delay to 0 ms (v0.0.14)
+  ///
+  /// In en, this message translates to:
+  /// **'Reset audio delay'**
+  String get audioDelayReset;
+
+  /// Accessible name and tooltip of the button that resets the subtitle delay to 0 ms (v0.0.14)
+  ///
+  /// In en, this message translates to:
+  /// **'Reset subtitle delay'**
+  String get subtitleDelayReset;
+
+  /// Screen-reader text for an audio or subtitle delay; {value} is the signed number without its unit (v0.0.14)
+  ///
+  /// In en, this message translates to:
+  /// **'{value} milliseconds'**
+  String delayMilliseconds(String value);
+
   /// Tooltip for the playlist sort button (v0.0.6)
   ///
   /// In en, this message translates to:

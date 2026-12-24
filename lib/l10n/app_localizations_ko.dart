@@ -271,6 +271,17 @@ class AppLocalizationsKo extends AppLocalizations {
   String get subtitleDelay => '자막 지연';
 
   @override
+  String get audioDelayReset => '오디오 지연 재설정';
+
+  @override
+  String get subtitleDelayReset => '자막 지연 재설정';
+
+  @override
+  String delayMilliseconds(String value) {
+    return '$value 밀리초';
+  }
+
+  @override
   String get sortBy => '정렬';
 
   @override

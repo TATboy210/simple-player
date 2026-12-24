@@ -30,6 +30,7 @@ import 'package:simple_player_flutter/ui/player/player_actions.dart';
 import 'package:simple_player_flutter/ui/player/player_keyboard_actions.dart';
 import 'package:simple_player_flutter/ui/player/player_screen.dart';
 import 'package:simple_player_flutter/ui/player/player_screen_actions.dart';
+import 'package:simple_player_flutter/ui/shared/glass_container.dart';
 
 import '../../helpers/fake_engine.dart';
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
@@ -169,6 +170,27 @@ void main() {
 
     await changeTrack(tester, 'C:/test/second.mp4');
 
+    expect(engine.subtitleDelay, settings.subtitleDelayMs);
+  });
+
+  testWidgets('快捷键调过字幕延迟后在面板复位，换片后仍是 0', (tester) async {
+    await pumpSubject(tester);
+    await changeTrack(tester, 'C:/test/first.mp4');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.bracketRight);
+    await tester.pump();
+    expect(trackPreference.current.subtitleDelay, 500);
+
+    await tester.tap(
+      find.byWidgetPredicate((w) => w is GlassButton && w.tooltip == '重置字幕延迟'),
+    );
+    await tester.pump();
+    expect(settings.subtitleDelayMs, 0);
+    expect(engine.subtitleDelay, 0);
+
+    await changeTrack(tester, 'C:/test/second.mp4');
+
+    expect(engine.subtitleDelay, 0, reason: '换片后不得回放更早的快捷键值');
     expect(engine.subtitleDelay, settings.subtitleDelayMs);
   });
 }

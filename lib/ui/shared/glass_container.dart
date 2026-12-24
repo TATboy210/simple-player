@@ -142,6 +142,10 @@ class GlassButton extends StatefulWidget {
   /// 屏幕阅读器使用的明确按钮名称；未提供时回退至 tooltip 或 label。
   final String? semanticsLabel;
 
+  /// 屏幕阅读器播报的当前值（可选）— 例如「重置音频延迟」按钮报告当前的
+  /// 有符号毫秒数；未提供时语义节点不带 value。
+  final String? semanticsValue;
+
   /// 可选的切换状态，例如播放/暂停按钮当前是否处于播放状态。
   final bool? semanticsToggled;
 
@@ -163,6 +167,7 @@ class GlassButton extends StatefulWidget {
     this.focusNode,
     this.autofocus = false,
     this.semanticsLabel,
+    this.semanticsValue,
     this.semanticsToggled,
     this.onFocusChange,
   });
@@ -182,6 +187,7 @@ class GlassButton extends StatefulWidget {
     this.focusNode,
     this.autofocus = false,
     this.semanticsLabel,
+    this.semanticsValue,
     this.semanticsToggled,
     this.onFocusChange,
   }) : label = null;
@@ -313,6 +319,7 @@ class _GlassButtonState extends State<GlassButton>
       container: true,
       excludeSemantics: true,
       label: semanticLabel,
+      value: widget.semanticsValue,
       button: true,
       enabled: _effectiveEnabled,
       toggled: widget.semanticsToggled,

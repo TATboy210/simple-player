@@ -271,6 +271,17 @@ class AppLocalizationsJa extends AppLocalizations {
   String get subtitleDelay => '字幕の遅延';
 
   @override
+  String get audioDelayReset => '音声の遅延をリセット';
+
+  @override
+  String get subtitleDelayReset => '字幕の遅延をリセット';
+
+  @override
+  String delayMilliseconds(String value) {
+    return '$value ミリ秒';
+  }
+
+  @override
   String get sortBy => '並べ替え';
 
   @override

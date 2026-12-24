@@ -272,6 +272,17 @@ class AppLocalizationsVi extends AppLocalizations {
   String get subtitleDelay => 'Độ trễ phụ đề';
 
   @override
+  String get audioDelayReset => 'Đặt lại độ trễ âm thanh';
+
+  @override
+  String get subtitleDelayReset => 'Đặt lại độ trễ phụ đề';
+
+  @override
+  String delayMilliseconds(String value) {
+    return '$value mili giây';
+  }
+
+  @override
   String get sortBy => 'Sắp xếp';
 
   @override

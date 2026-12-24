@@ -273,6 +273,17 @@ class AppLocalizationsMs extends AppLocalizations {
   String get subtitleDelay => 'Kelewatan Sari Kata';
 
   @override
+  String get audioDelayReset => 'Set Semula Kelewatan Audio';
+
+  @override
+  String get subtitleDelayReset => 'Set Semula Kelewatan Sari Kata';
+
+  @override
+  String delayMilliseconds(String value) {
+    return '$value milidetik';
+  }
+
+  @override
   String get sortBy => 'Isih';
 
   @override

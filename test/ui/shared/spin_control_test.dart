@@ -5,6 +5,7 @@
 // formatValue 回调、空列表安全。
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart' show SemanticsData, SemanticsNode;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_player_flutter/ui/shared/spin_control.dart';
@@ -297,6 +298,97 @@ void main() {
       final decoration = container.decoration! as BoxDecoration;
       final border = decoration.border as Border?;
       expect(border?.top.color, Tokens.borderHighlight);
+    });
+
+    /// SpinControl 语义子树里带非空 value 或实时区域标记的节点。
+    List<SemanticsData> spokenNodes(WidgetTester tester) {
+      final root = tester.getSemantics(find.byType(SpinControl));
+      final found = <SemanticsData>[];
+      void visit(SemanticsNode node) {
+        final data = node.getSemanticsData();
+        if (data.value.isNotEmpty || data.flagsCollection.isLiveRegion) {
+          found.add(data);
+        }
+        node.visitChildren((child) {
+          visit(child);
+          return true;
+        });
+      }
+
+      visit(root);
+      return found;
+    }
+
+    testWidgets(
+      'semantic formatter replaces only the spoken value and announces changes',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SpinControl(
+                options: const ['0', '450'],
+                currentIndex: 1,
+                onChanged: (_) {},
+                formatValue: (raw) => '$raw ms',
+                semanticFormatterCallback: (raw) => '+$raw milliseconds',
+                announceValueChanges: true,
+              ),
+            ),
+          ),
+        );
+
+        // 视觉显示仍走 formatValue。
+        expect(find.text('450 ms'), findsOneWidget);
+        final nodes = spokenNodes(tester);
+        expect(nodes, hasLength(1), reason: '数值只有一个读屏节点');
+        expect(nodes.single.label, isEmpty, reason: '不重复朗读显示文本');
+        expect(nodes.single.value, '+450 milliseconds');
+        expect(nodes.single.flagsCollection.isLiveRegion, isTrue);
+        semantics.dispose();
+      },
+    );
+
+    testWidgets('semantics stay unchanged when the optional hooks are unused', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await pumpSpinControl(
+        tester,
+        options: ['0', '450'],
+        currentIndex: 1,
+        onChanged: (_) {},
+        formatValue: (raw) => '$raw ms',
+      );
+
+      // 其他调用方（视频页的旋转/比例行）：没有 value，也没有实时区域。
+      expect(spokenNodes(tester), isEmpty);
+      expect(find.text('450 ms'), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('empty options stay safe with the semantic hooks enabled', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SpinControl(
+              options: const [],
+              currentIndex: 0,
+              onChanged: (_) {},
+              semanticFormatterCallback: (raw) => '+$raw milliseconds',
+              announceValueChanges: true,
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(SpinControl), findsOneWidget);
+      expect(spokenNodes(tester).single.flagsCollection.isLiveRegion, isTrue);
+      semantics.dispose();
     });
   });
 }
