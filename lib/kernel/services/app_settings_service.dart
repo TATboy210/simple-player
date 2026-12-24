@@ -43,6 +43,7 @@ class AppSettingsService {
     required this.videoProcessing,
     required this.store,
     this.windowService,
+    this.onSubtitleDelayChanged,
     this.engineWriteDebounce = _defaultEngineWriteDebounce,
     this.videoWriteDebounce = _defaultVideoWriteDebounce,
   });
@@ -50,6 +51,14 @@ class AppSettingsService {
   final MediaEngine engine;
   final VideoProcessingService videoProcessing;
   final AppSettingsStore store;
+
+  /// 字幕延迟的会话内镜像接收方（可选）。
+  ///
+  /// 换片时 [TrackPreferenceService.restoreAfterOpen] 会恢复会话内记录的
+  /// 字幕延迟。本服务是面板、复位与快捷键共用的唯一写通道，每次改值都经
+  /// 此回调同步会话内记录，换片后才不会被更早的值覆盖。null = 无会话内
+  /// 轨道偏好（测试退路），行为与此前一致。
+  final void Function(int ms)? onSubtitleDelayChanged;
 
   /// 窗口桥 — 防录屏 apply 通道 (D4: service dep + 显式时序). 生产组合根
   /// (PlayerServices) 在 WindowService.init() 之后才构造本服务, bridge-dep
@@ -204,11 +213,12 @@ class AppSettingsService {
     unawaited(store.saveAudioDelayMs(ms));
   }
 
-  /// 设置字幕延迟 (毫秒) — 引擎生效 + 落盘.
+  /// 设置字幕延迟 (毫秒) — 引擎生效 + 落盘 + 同步会话内轨道偏好。
   void setSubtitleDelayMs(int ms) {
     if (_disposed) return;
     _subtitleDelayMs = ms;
     engine.setSubtitleDelay(ms);
+    onSubtitleDelayChanged?.call(ms);
     _delayRevision.value++;
     unawaited(store.saveSubtitleDelayMs(ms));
   }

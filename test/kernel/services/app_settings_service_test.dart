@@ -176,6 +176,29 @@ void main() {
       expect(prefs.getInt('settingsSubtitleDelayMs'), -40);
     });
 
+    test('setSubtitleDelayMs 同步会话内镜像接收方 — 音频延迟与启动回放不触发', () async {
+      final mirrored = <int>[];
+      final hooked = AppSettingsService(
+        engine: engine,
+        videoProcessing: videoProcessing,
+        store: AppSettingsStore(),
+        onSubtitleDelayChanged: mirrored.add,
+        engineWriteDebounce: Duration.zero,
+        videoWriteDebounce: Duration.zero,
+      );
+      addTearDown(hooked.dispose);
+      // 先写入非零持久值：启动回放它时不镜像，会话内偏好保持 0，
+      // 换片恢复才会跳过并交给引擎自身的 file-scoped 重放。
+      service.setSubtitleDelayMs(650);
+      await Future<void>.delayed(Duration.zero);
+      await hooked.initialize();
+      expect(mirrored, isEmpty, reason: '启动回放不镜像');
+
+      hooked.setAudioDelayMs(120);
+      hooked.setSubtitleDelayMs(450);
+      expect(mirrored, [450], reason: '只有字幕延迟写通道镜像新值');
+    });
+
     test('setHardwareDecoding — 引擎生效 + 落盘', () async {
       await service.initialize();
 

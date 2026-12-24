@@ -154,6 +154,33 @@ void main() {
         expect(engine.switchAudioTrackCallCount, 1);
         expect(engine.lastSwitchAudioTrack, 1);
       });
+
+      test('设置写通道改过的字幕延迟在换片后仍是引擎生效值', () async {
+        final media = File('${mediaDir.path}/movie.mp4')..createSync();
+        engine.configureMedia(durationMs: 60000);
+        // 快捷键 `]` 的两次写入：持久化通道 + 会话内轨道偏好（+500 ms）。
+        services.settings.setSubtitleDelayMs(500);
+        services.controller.trackPreferenceService?.recordSubtitleDelay(500);
+        expect(await services.controller.openAndPlay(media.path), isTrue);
+        engine.emitTrackTableChange();
+        await pumpEventQueue();
+        expect(engine.subtitleDelay, 500);
+
+        // 音频面板只经设置写通道改值，不触碰会话内轨道偏好。
+        services.settings.setSubtitleDelayMs(450);
+        expect(engine.subtitleDelay, 450);
+
+        // 换片 — 轨道表首帧触发会话内偏好恢复。
+        expect(await services.controller.openAndPlay(media.path), isTrue);
+        engine.emitTrackTableChange();
+        await pumpEventQueue();
+
+        expect(
+          engine.subtitleDelay,
+          services.settings.subtitleDelayMs,
+          reason: '换片后引擎字幕延迟被更早的快捷键值覆盖',
+        );
+      });
     });
 
     group('readiness face (F7 attach 前命令门禁)', () {

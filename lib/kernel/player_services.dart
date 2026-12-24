@@ -236,6 +236,9 @@ class PlayerServices {
       // 不依赖 attachVideo 产物) — 构造后立即启动异步初始化, 与下方
       // attachVideo 重叠执行, 消除设置盘 I/O 对 attach 的串行等待;
       // join 于 PlaylistCoordinator 构造前 (resumeEnabled 届时已是持久值)。
+      // 会话内轨道偏好先于设置服务构造 — 设置的字幕延迟写通道把它作为
+      // 镜像接收方 (换片恢复不再回放更早的快捷键值), 控制器复用同一实例。
+      final trackPreference = TrackPreferenceService(engine);
       final settingsFactory = dependencies?.settingsFactory;
       _settings = settingsFactory != null
           ? settingsFactory(engine, videoProcessing)
@@ -244,6 +247,7 @@ class PlayerServices {
               videoProcessing: videoProcessing,
               store: AppSettingsStore(),
               windowService: windowService,
+              onSubtitleDelayChanged: trackPreference.recordSubtitleDelay,
             );
       settingsInitialize = _settings!.initialize();
       // W2 错误容纳 — 启动即挂日志型监听: 设置初始化若同步失败, join 前存在
@@ -310,7 +314,7 @@ class PlayerServices {
         engine: engine,
         onError: _playerErrorBridge?.reportControllerError,
         subtitleService: SubtitleService(engine),
-        trackPreferenceService: TrackPreferenceService(engine),
+        trackPreferenceService: trackPreference,
       );
       _controllerCreated = true;
 
