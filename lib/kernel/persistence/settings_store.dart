@@ -82,7 +82,13 @@ final class AppSettingsStore {
 
   final SharedPreferences? _preferences;
 
-  /// 读取快照 — 任一字段损坏/缺失回退该字段默认, 绝不抛出.
+  /// 读取快照 — 任一字段损坏/缺失回退该字段默认.
+  ///
+  /// 「错型的持久值不致抛出」靠的是下方逐键类型校验（`value is T`）与
+  /// 范围钳制的构造，而不是方法末尾的 `on Exception`：本仓库固定的
+  /// Dart 3.14.3 里 `Error` 不实现 `Exception`，错型读取抛出的 `TypeError`
+  /// 会穿过它（PITFALLS P03）。`on Exception` 兜的只是存储后端自身抛出的
+  /// 异常 —— 存储不可用视作无历史，整体回退默认.
   Future<AppSettingsData> load() async {
     try {
       final prefs = await _getPreferences();
@@ -184,7 +190,11 @@ final class AppSettingsStore {
         final bool v => prefs.setBool(key, v),
         final int v => prefs.setInt(key, v),
         final String v => prefs.setString(key, v),
-        _ => throw ArgumentError('Unsupported preference type'),
+        // 未知类型按写失败处理，不打断队列：这里抛出的 `Error` 子类型
+        // （如 ArgumentError）不会被下方的 `on Exception` 接住（Dart 3.14.3
+        // 里 Error 不实现 Exception），逃逸会让 _drain 带异常结束、滞留值
+        // 不再落盘而 flushForExit 仍报成功。
+        _ => Future<bool>.value(false),
       };
     } on Exception {
       return false;
