@@ -192,12 +192,18 @@ final class AppSettingsStore {
   }
 
   /// Wait for outstanding writes, then retry failed keys once on normal exit.
+  ///
+  /// 并发调用共享同一次重试：后到的一路等先到的一路启动的重试落定后再
+  /// 判定，不会在失败键尚未重试完时提前报告成功。
   Future<bool> flushForExit() async {
     await _writing;
     if (_failed.isNotEmpty) {
       _queued.addAll(_failed);
       _failed.clear();
       await (_writing ??= _drain());
+    } else if (_writing != null) {
+      // 并发调用：另一路已把失败键重新入队并启动重试，等它落定再判定。
+      await _writing;
     }
     return _failed.isEmpty;
   }

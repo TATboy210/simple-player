@@ -48,6 +48,19 @@ void main() {
       expect(prefs.values, [50, 50, 100]);
     });
 
+    test('并发 flushForExit：失败键重试落定前两路都不得返回成功', () async {
+      final prefs = _DelayedPreferences()..fail = true;
+      prefs.release.complete();
+      final store = AppSettingsStore(preferences: prefs);
+      await store.saveAudioDelayMs(50);
+      final results = await Future.wait([
+        store.flushForExit(),
+        store.flushForExit(),
+      ]);
+      expect(results, everyElement(isFalse));
+      expect(prefs.values, [50, 50]); // 仍只重试一次
+    });
+
     test('单项持久化抛异常后其他键继续保存，关闭重试失败的项', () async {
       final prefs = _DelayedPreferences()..throwOnce = true;
       prefs.release.complete();
