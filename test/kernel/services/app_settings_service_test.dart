@@ -4,6 +4,7 @@
 /// 防抖写回/开关/flush 全链路. 防抖窗口注入零值, 事件循环下一轮即落盘.
 library;
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
@@ -448,4 +449,64 @@ void main() {
       expect(prefs.getBool('settingsContentProtection'), isNull); // 未落盘
     });
   });
+
+  group('flushForExit 写失败告警', () {
+    /// 告警文案是否出现在捕获到的控制台输出里。
+    bool hasSaveWarning(List<String> lines) => lines.any(
+      (line) => line.contains('some preferences could not be saved'),
+    );
+
+    /// 以恒拒写的平台存储装配服务（回放读到的全是默认值）。
+    AppSettingsService failingService() {
+      final failing = AppSettingsService(
+        engine: engine,
+        videoProcessing: videoProcessing,
+        store: AppSettingsStore(preferences: _FailingPreferences()),
+        engineWriteDebounce: Duration.zero,
+        videoWriteDebounce: Duration.zero,
+      );
+      addTearDown(failing.dispose);
+      return failing;
+    }
+
+    test('存储层重试后仍写失败 → 记一条「some preferences could not be saved」告警', () async {
+      final lines = _captureDebugPrint();
+      final failing = failingService();
+      await failing.initialize();
+      failing.setResumeEnabled(false);
+
+      await failing.flushForExit();
+
+      expect(hasSaveWarning(lines), isTrue);
+    });
+
+    test('存储层全部写成功 → 不记这条告警', () async {
+      final lines = _captureDebugPrint();
+
+      await service.initialize();
+      service.setResumeEnabled(false);
+      await service.flushForExit();
+
+      expect(hasSaveWarning(lines), isFalse);
+    });
+  });
+}
+
+/// 捕获 debugPrint 输出 —— 诊断单例的日志经控制台 sink 调用顶层 debugPrint
+/// （test/diagnostics/kernel_logger_test.dart 的 `captureDebugPrint` 同款）。
+List<String> _captureDebugPrint() {
+  final lines = <String>[];
+  final original = debugPrint;
+  debugPrint = (String? message, {int? wrapWidth}) => lines.add(message ?? '');
+  addTearDown(() => debugPrint = original);
+  return lines;
+}
+
+/// 平台存储恒拒写 —— 令存储层 `flushForExit` 重试一次后如实返回 false。
+class _FailingPreferences extends Fake implements SharedPreferences {
+  @override
+  Future<bool> setBool(String key, bool value) async => false;
+
+  @override
+  Object? get(String key) => null;
 }

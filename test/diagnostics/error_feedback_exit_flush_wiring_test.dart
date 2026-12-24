@@ -21,16 +21,28 @@
 /// 喂给同一把锁即可复现变红：
 /// `SIMPLER_PLAYER_MAIN_SOURCE_OVERRIDE=<副本> flutter test <本文件>`。
 /// 不设置（常规运行 / CI）即审仓库内的 `lib/main.dart`。
+///
+/// 3. 双监听：生产上关窗链挂着两个监听 —— 组合根注册的
+///    [ErrorFeedbackSettings.flushForExit] 与 [PlayerServices.init] 注册的
+///    设置/断点监听（`CloseSequence` 按注册序逐个 await）。用真实
+///    [PlayerServices]（`makeTestWindowService` + FakeEngine）按生产顺序把两个
+///    都注册上，改语言与一个设置后关窗，断言两处存储在 `exit(0)` 之前都已
+///    是末值。同组反事实用例不注册组合根那一笔，钉住正例断言的必要性。
 library;
 
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:simple_player_flutter/kernel/diagnostics/clock.dart';
+import 'package:simple_player_flutter/kernel/diagnostics/error_reporter.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
+import 'package:simple_player_flutter/kernel/persistence/settings_store.dart';
+import 'package:simple_player_flutter/kernel/player_services.dart';
 import 'package:simple_player_flutter/kernel/window_bridge/service/window_service.dart';
 import 'package:simple_player_flutter/ui/dialogs/settings/error_feedback_settings.dart';
 
+import '../helpers/fake_engine.dart';
 import '../helpers/window_service_test_kit.dart';
 
 /// 变异验证缝的环境变量名（见库文档）：值 = 替代 `lib/main.dart` 的文件路径。
@@ -185,11 +197,12 @@ const _lastWrite = <String, Object?>{
   'language': 'chinese',
 };
 
-/// 一次会话的装配结果：真实窗口服务 + 两个观察位。
+/// 一次会话的装配结果：真实窗口服务 + 观察位。
 typedef _Session = ({
   WindowService windowService,
   List<int> exitCodes,
   String? Function() diskAtExit,
+  Future<AppSettingsData>? Function() appSettingsAtExit,
 });
 
 /// 装配一次真实会话：磁盘预置上次会话的值，窗口服务已 init；exit 桩在
@@ -199,11 +212,15 @@ Future<_Session> _startSession(File settingsFile) async {
   ErrorFeedbackSettings.I.resetForTesting(settingsFile: () => settingsFile);
   await ErrorFeedbackSettings.I.load();
   String? diskAtExit;
+  Future<AppSettingsData>? appSettingsAtExit;
   final exitCodes = <int>[];
   final windowService = makeTestWindowService(
     exitOnClose: (code) {
       exitCodes.add(code);
       diskAtExit = settingsFile.readAsStringSync();
+      // 偏好落在内存 mock 存储里：exit 点同步起读（微任务级，早于任何
+      // 事件循环轮次），读到的即 exit(0) 时刻的存储内容。
+      appSettingsAtExit = AppSettingsStore().load();
     },
   );
   await windowService.init();
@@ -211,6 +228,46 @@ Future<_Session> _startSession(File settingsFile) async {
     windowService: windowService,
     exitCodes: exitCodes,
     diskAtExit: () => diskAtExit,
+    appSettingsAtExit: () => appSettingsAtExit,
+  );
+}
+
+/// 生产同款注册顺序的真实会话：组合根在 init 后先注册
+/// [ErrorFeedbackSettings.flushForExit]（[withExitFlush] 为 false 即「组合根
+/// 丢掉那三行」的等价变异），随后 [PlayerServices.init] 注册设置/断点监听。
+/// 装配后改语言与一个设置，一次也不等落盘。
+Future<({PlayerServices services, _Session session})> _startPlayerSession(
+  File settingsFile, {
+  bool withExitFlush = true,
+}) async {
+  final session = await _startSession(settingsFile);
+  // 被锁的接线 —— 组合根在 init 成功后的同一笔注册。
+  if (withExitFlush) {
+    session.windowService.addClosingListener(
+      ErrorFeedbackSettings.I.flushForExit,
+    );
+  }
+  final services = PlayerServices(
+    windowService: session.windowService,
+    testingDependencies: PlayerServicesDependencies(
+      engineFactory: FakeEngine.new,
+      reporter: _reporter(),
+    ),
+  );
+  await services.init();
+  _queuePendingWrites();
+  // 画面亮度进入 500 ms 防抖窗口 —— 关窗序列走不完这么久，关窗时仍在待写。
+  services.videoProcessing.updateBrightness(-0.45);
+  return (services: services, session: session);
+}
+
+/// [PlayerServices] 的测试依赖所需的诊断 reporter（沿 player_services_test 先例）。
+ErrorReporterImpl _reporter() {
+  var sequence = 0;
+  return ErrorReporterImpl.forTesting(
+    clock: FakeClock(DateTime.utc(2026)),
+    eventIdGenerator: () => 'wiring-${++sequence}',
+    currentMediaPath: () => null,
   );
 }
 
@@ -226,6 +283,10 @@ Map<String, Object?> _decoded(String text) =>
     jsonDecode(text) as Map<String, Object?>;
 
 void main() {
+  // 双监听组会 init 真实 PlayerServices —— debug 构建下它挂帧采样器，需要
+  // SchedulerBinding（沿 player_services_test 先例）。
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   setUpAll(() {
     // 诊断单例测试惯例：先复位再 init（关窗序列的告警走 KernelLogger）。
     KernelLoggerImpl.resetForTesting();
@@ -370,5 +431,87 @@ windowService.addClosingListener(
         expect(_decoded(settingsFile.readAsStringSync()), _lastWrite);
       },
     );
+  });
+
+  group('window close runs both production closing listeners', () {
+    late Directory root;
+    late File settingsFile;
+
+    setUp(() async {
+      // Arrange — 每个用例独立的真实临时目录；落盘绝不指向用户真实偏好。
+      root = await Directory.systemTemp.createTemp('ef-both-listeners-');
+      settingsFile = File('${root.path}${Platform.pathSeparator}settings.json');
+    });
+
+    tearDown(() async {
+      // 在飞的写入落定后再清理；随后复位单例（同上一组的收尾）。
+      await ErrorFeedbackSettings.I.pendingPersist;
+      ErrorFeedbackSettings.I.resetForTesting();
+      await root.delete(recursive: true);
+    });
+
+    test(
+      'with the composition-root flush and the PlayerServices listener both '
+      'registered, each store holds its last values before exit(0)',
+      () async {
+        // Arrange — tearDown 逆序执行：先写窗口服务，后写 PlayerServices，
+        // 保证 PlayerServices.dispose 先于窗口服务释放。
+        final player = await _startPlayerSession(settingsFile);
+        addTearDown(player.session.windowService.dispose);
+        addTearDown(player.services.dispose);
+        expect(
+          _decoded(settingsFile.readAsStringSync()),
+          _previousSession,
+          reason: 'the error-feedback writes must still be queued, not on disk',
+        );
+        expect(
+          (await AppSettingsStore().load()).video.brightness,
+          0,
+          reason: 'the brightness change must still sit in the debounce window',
+        );
+
+        // Act
+        await player.session.windowService.close();
+
+        // Assert — exit(0) 之前两处都已是末值；关窗完成后仍是末值。
+        expect(player.session.exitCodes, [0]);
+        expect(_decoded(player.session.diskAtExit()!), _lastWrite);
+        expect(
+          (await player.session.appSettingsAtExit()!).video.brightness,
+          -0.45,
+        );
+        expect(_decoded(settingsFile.readAsStringSync()), _lastWrite);
+        expect((await AppSettingsStore().load()).video.brightness, -0.45);
+      },
+    );
+
+    test('counterfactual: without the composition-root registration, exit(0) '
+        'runs while the error-feedback writes are still in flight; the '
+        'PlayerServices listener alone saves only the app settings', () async {
+      // Arrange — 同一场景，唯独不注册 flushForExit（= 组合根丢掉那三行）。
+      final player = await _startPlayerSession(
+        settingsFile,
+        withExitFlush: false,
+      );
+      addTearDown(player.session.windowService.dispose);
+      addTearDown(player.services.dispose);
+
+      // Act
+      await player.session.windowService.close();
+
+      // Assert — 正例里关于 settings.json 的末值断言在这个形态下必然变红
+      // （exit(0) 时磁盘仍是上次会话的值）；偏好一侧由 PlayerServices 自己
+      // 的监听照常落盘，两处存储互不替代。
+      expect(player.session.exitCodes, [0]);
+      expect(_decoded(player.session.diskAtExit()!), _previousSession);
+      expect(
+        (await player.session.appSettingsAtExit()!).video.brightness,
+        -0.45,
+      );
+
+      // 写入本身没有丢，只是没有被关窗等待。
+      await ErrorFeedbackSettings.I.pendingPersist;
+      expect(_decoded(settingsFile.readAsStringSync()), _lastWrite);
+    });
   });
 }
