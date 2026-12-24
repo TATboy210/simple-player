@@ -36,7 +36,7 @@ void main() {
     });
 
     group('tracer 端到端纵切', () {
-      test('两键 settings.json 经双层链成为 sink 落盘位置（无第三键）', () async {
+      test('三键 settings.json（version、开关、language）经双层链成为 sink 落盘位置', () async {
         // Arrange — exe/AS 层全部指向真实临时目录（不触真实 exe 与 cwd）。
         final exeRoot = Directory(
           '${root.path}${Platform.pathSeparator}exe-root',
@@ -51,7 +51,7 @@ void main() {
         );
 
         // Act — store 自身写盘（fire-and-forget 链）：真实 settings.json 只
-        // 承载 version 与开关两个键（G-04-1：配置第三键不复存在）。
+        // 承载 version、开关与语言三个键（G-04-1 去掉配置键；2026-09-06 加入语言键）。
         await ErrorFeedbackSettings.I.load();
         ErrorFeedbackSettings.I.setCardEnabled(false);
         await ErrorFeedbackSettings.I.pendingPersist;
@@ -68,7 +68,7 @@ void main() {
         expect(decoded['errorCardEnabled'], isFalse);
 
         // Act — 装载先于位置解析（组合根 unawaited 激活路径的启动顺序），
-        // 两键文件重载干净；随后注入 exe/AS provider 走双层链。
+        // 三键文件重载干净；随后注入 exe/AS provider 走双层链。
         await ErrorFeedbackSettings.I.load();
         final result = await ErrorLogLocation.resolve(
           applicationSupportDirectory: () async => support,
