@@ -32,22 +32,35 @@ void main() {
   tearDown(() => engine.dispose());
 
   group('断点起播位置 (mpv start)', () {
-    test('openPlaylist 的 startPositionMs 让目标条目从断点起播', () async {
+    // 区分性约定: 60s 素材 + 30s 断点, 断言「首个有效位置」≥ 29s。从头播时
+    // 首个有效位置只有几十毫秒 — 旧用例 (8s 素材 / 3s 断点 / ±1s 容差) 从头
+    // 播 2.5s 也满足, 是假绿; 装载后立刻 play() 被重载的缺陷正是这样漏网的.
+    test('openPlaylist 的 startPositionMs 让目标条目从断点起播（装载后 play）', () async {
       final files = [
-        wavFile(tmp, 'r0.wav', ms: 8000).path,
-        wavFile(tmp, 'r1.wav', ms: 8000).path,
+        wavFile(tmp, 'rs0.wav', ms: 60000).path,
+        wavFile(tmp, 'rs1.wav', ms: 60000).path,
       ];
 
       final result = await engine.openPlaylist(
         files,
         startIndex: 1,
-        startPositionMs: 3000,
+        startPositionMs: 30000,
       );
       expect(result, isA<OpenSuccess>());
       engine.play();
 
-      await untilValue(engine.position, (ms) => ms >= 2500);
-      expect(engine.position.value, closeTo(3000, 1000));
+      final first = await untilValue(engine.position, (ms) => ms > 0);
+      expect(first, greaterThanOrEqualTo(29000));
+    });
+
+    test('openPlaylist 单条目队列续播 — 重启后首次续播的最常见形态', () async {
+      final file = wavFile(tmp, 'rs_solo.wav', ms: 60000).path;
+      final result = await engine.openPlaylist([file], startPositionMs: 30000);
+      expect(result, isA<OpenSuccess>());
+      engine.play();
+
+      final first = await untilValue(engine.position, (ms) => ms > 0);
+      expect(first, greaterThanOrEqualTo(29000));
     });
 
     test('jumpTo 的 startPositionMs 只作用于本次跳转，之后从头播放', () async {

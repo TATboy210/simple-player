@@ -50,11 +50,24 @@ mixin _MpvKitPlayback on _MpvKitState {
     _completing = false;
     _state.value = MediaState.playing;
     // 播完 (keep-open=no) 后 mpv 已 idle — 重新播放须重新起播当前条目.
-    if (_player.idle.value && _queuePaths.value.isNotEmpty) {
+    // 判定须同步读 mpv 原生属性, 不能用 [Player.idle] 镜像: 镜像靠属性事件
+    // 回流, 装载刚返回时仍是 stop 留下的 true; 据此再发 playlist-play-index
+    // 会打断正按断点 (`start`) 加载的首次装载, 而该次装载的
+    // playback-restart 已把 start 清掉 — 重载即从头播 (重启后首次续播必败).
+    if (_queuePaths.value.isNotEmpty && _isMpvIdleNow) {
       final index = _queueIndex.value < 0 ? 0 : _queueIndex.value;
       _command(['playlist-play-index', index]);
     }
     _guard('play', _player.play);
+  }
+
+  /// mpv 此刻是否空闲 — 同步读原生 `idle-active`; 读取失败回退镜像.
+  bool get _isMpvIdleNow {
+    try {
+      return _player.mpv.getProperty('idle-active') == true;
+    } on MpvException {
+      return _player.idle.value;
+    }
   }
 
   @override
