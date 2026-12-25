@@ -34,10 +34,6 @@ KeyboardHandler buildPlayerKeyboardActions({
 
   /// PlayerScreen 借用会话；外层 handler 不在 controls scope 下，须显式注入。
   WorkspaceMenuSession? menuSession,
-
-  /// `[`/`]` 字幕延迟调整路由 (v0.0.6) — 非 null 时走持久化通道
-  /// (AppSettingsService), null 时退回 engine 直调 (旧路径).
-  void Function(int deltaMs)? onAdjustSubtitleDelay,
 }) {
   return KeyboardHandler(
     menuSession: menuSession,
@@ -78,25 +74,6 @@ KeyboardHandler buildPlayerKeyboardActions({
     onPlayPrevious: () => actions.onPreviousEntry?.call(),
     onPlayNext: () => actions.onNextEntry?.call(),
     onShowHelp: () => _showShortcutsHelp(context),
-    onSubtitleDelayForward: () {
-      if (onAdjustSubtitleDelay != null) {
-        onAdjustSubtitleDelay(500);
-        return;
-      }
-      final delay = engine.subtitleDelay;
-      engine.setSubtitleDelay(delay + 500);
-      // 录制字幕延迟偏好 — 跨会话恢复
-      controller.trackPreferenceService?.recordSubtitleDelay(delay + 500);
-    },
-    onSubtitleDelayBackward: () {
-      if (onAdjustSubtitleDelay != null) {
-        onAdjustSubtitleDelay(-500);
-        return;
-      }
-      final delay = engine.subtitleDelay;
-      engine.setSubtitleDelay(delay - 500);
-      controller.trackPreferenceService?.recordSubtitleDelay(delay - 500);
-    },
     onMediaPlayPause: actions.onPlayPause,
     // 全屏由窗口模式驱动原生全屏 (WindowService.setMode),
     // F/ESC 只切 WindowMode — 无 route 可 push/pop.

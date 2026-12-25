@@ -17,8 +17,6 @@ class _CallbackTracker {
   int toggleSubtitle = 0;
   int exitFullscreen = 0;
   int showHelp = 0;
-  int subtitleDelayForward = 0;
-  int subtitleDelayBackward = 0;
   int mediaPlayPause = 0;
   int togglePlaylist = 0;
   int playPrevious = 0;
@@ -47,8 +45,6 @@ Widget _buildSubject(
       onToggleSubtitle: () => t.toggleSubtitle++,
       onExitFullscreen: () => t.exitFullscreen++,
       onShowHelp: () => t.showHelp++,
-      onSubtitleDelayForward: () => t.subtitleDelayForward++,
-      onSubtitleDelayBackward: () => t.subtitleDelayBackward++,
       onMediaPlayPause: () => t.mediaPlayPause++,
       onTogglePlaylist: () => t.togglePlaylist++,
       onPlayPrevious: () => t.playPrevious++,
@@ -277,12 +273,22 @@ void main() {
       expect(tracker.playPause, 0);
     });
 
-    testWidgets('bracket keys trigger subtitle delay', (tester) async {
+    testWidgets('bracket keys bind nothing and are not swallowed', (
+      tester,
+    ) async {
       await tester.pumpWidget(_buildSubject(tracker));
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.bracketRight);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.bracketLeft);
-      expect(tracker.subtitleDelayForward, 1);
-      expect(tracker.subtitleDelayBackward, 1);
+      // 延迟功能移除后 [ / ] 无绑定 — 与其它未绑定键一致，不触发任何回调。
+      final rightSwallowed = await tester.sendKeyDownEvent(
+        LogicalKeyboardKey.bracketRight,
+      );
+      final leftSwallowed = await tester.sendKeyDownEvent(
+        LogicalKeyboardKey.bracketLeft,
+      );
+      expect(rightSwallowed, isFalse, reason: '] 不吞键（无匹配路径）');
+      expect(leftSwallowed, isFalse, reason: '[ 不吞键（无匹配路径）');
+      expect(tracker.playPause, 0);
+      expect(tracker.toggleSubtitle, 0);
+      expect(tracker.showHelp, 0);
     });
 
     // ── F1 help key ──

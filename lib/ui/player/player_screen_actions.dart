@@ -79,18 +79,3 @@ PlayerActions buildPlayerScreenActions({
     playMode: current().playlistCoordinator?.playMode,
   );
 }
-
-/// 字幕延迟调整回调 — `[` `]` 键入口。
-///
-/// 设置服务在场时路由到持久化通道 (v0.0.6)，否则返回 null（键位不绑定）。
-void Function(int deltaMs)? subtitleDelayAdjuster(PlayerScreen screen) {
-  final settings = screen.settingsServices?.settings;
-  if (settings == null) return null;
-  return (deltaMs) {
-    settings.setSubtitleDelayMs(settings.subtitleDelayMs + deltaMs);
-    // TrackPreference 与持久化双写同步, 避免 open 后重放冲突.
-    screen.controller.trackPreferenceService?.recordSubtitleDelay(
-      settings.subtitleDelayMs,
-    );
-  };
-}

@@ -427,8 +427,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
       context: context,
       // O 键与空置页按钮共享同一稳定窗口，不能绕过媒体释放延迟。
       onOpenFile: () => widget.onOpenFile?.call(),
-      // [ ] 字幕延迟 — 设置服务在场时路由到持久化通道 (v0.0.6)。
-      onAdjustSubtitleDelay: subtitleDelayAdjuster(widget),
       child: child,
     );
   }

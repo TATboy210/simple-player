@@ -25,7 +25,6 @@ List<(String, String)> shortcutDefinitions(AppLocalizations l10n) => [
   ('L', l10n.shortcutPlaylist),
   ('O', l10n.shortcutOpenFile),
   ('S', l10n.shortcutSubtitle),
-  ('] / [', l10n.shortcutSubtitleDelay),
   ('F', l10n.shortcutFullscreen),
   ('F1 / ?', l10n.shortcutHelp),
   ('媒体键', l10n.shortcutMediaKeys),
@@ -35,7 +34,7 @@ List<(String, String)> shortcutDefinitions(AppLocalizations l10n) => [
 ///
 /// Space → 播放/暂停 | ← → 后退/前进 5s | ↑ ↓ → 音量 ±5%
 /// M → 静音 | O → 打开文件 | S → 字幕开关 | ESC → 退出全屏
-/// ]/[ → 字幕延迟 ± | F1 → 帮助 | MediaPlayPause → 媒体播放键
+/// F1 → 帮助 | MediaPlayPause → 媒体播放键
 ///
 /// 按键分发是**双路径**的（G-03-3，修复 UAT「按 F1 没用」）：
 /// - **焦点路径**（主路径）：[Focus] 包装 child，按键沿焦点链冒泡到达，
@@ -66,8 +65,6 @@ class KeyboardHandler extends StatefulWidget {
     this.onToggleSubtitle,
     this.onExitFullscreen,
     this.onShowHelp,
-    this.onSubtitleDelayForward,
-    this.onSubtitleDelayBackward,
     this.onMediaPlayPause,
     this.onTogglePlaylist,
     this.onPlayPrevious,
@@ -90,8 +87,6 @@ class KeyboardHandler extends StatefulWidget {
   final VoidCallback? onToggleSubtitle;
   final VoidCallback? onExitFullscreen;
   final VoidCallback? onShowHelp;
-  final VoidCallback? onSubtitleDelayForward;
-  final VoidCallback? onSubtitleDelayBackward;
   final VoidCallback? onMediaPlayPause;
   final VoidCallback? onTogglePlaylist;
   final VoidCallback? onPlayPrevious;
@@ -340,24 +335,6 @@ class _KeyboardHandlerState extends State<KeyboardHandler> {
     if (_keyMatches(key, 'help', LogicalKeyboardKey.f1) ||
         (key == LogicalKeyboardKey.slash && event.character == '?')) {
       widget.onShowHelp?.call();
-      return true;
-    }
-
-    // FEAT-04: Subtitle timing
-    if (_keyMatches(
-      key,
-      'subtitleDelayForward',
-      LogicalKeyboardKey.bracketRight,
-    )) {
-      widget.onSubtitleDelayForward?.call();
-      return true;
-    }
-    if (_keyMatches(
-      key,
-      'subtitleDelayBackward',
-      LogicalKeyboardKey.bracketLeft,
-    )) {
-      widget.onSubtitleDelayBackward?.call();
       return true;
     }
 

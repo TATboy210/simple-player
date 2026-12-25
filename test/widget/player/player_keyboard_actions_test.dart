@@ -22,7 +22,6 @@ void main() {
     WidgetTester tester, {
     required FakeEngine engine,
     PlayerActions actions = const PlayerActions(),
-    void Function(int)? adjustSubtitle,
     VoidCallback? openFile,
   }) async {
     final controller = PlaybackController(engine: engine);
@@ -42,7 +41,6 @@ void main() {
             engine: engine,
             controller: controller,
             actions: actions,
-            onAdjustSubtitleDelay: adjustSubtitle,
             onOpenFile: openFile,
             customBindings: const {},
             isFullscreen: false,
@@ -105,24 +103,6 @@ void main() {
       expect(engine.skipForwardCallCount, 0);
     },
   );
-
-  testWidgets('subtitle brackets use persistence callback or engine fallback', (
-    tester,
-  ) async {
-    final fallback = FakeEngine();
-    await pumpHandler(tester, engine: fallback);
-    await tester.sendKeyEvent(LogicalKeyboardKey.bracketRight);
-    expect(fallback.subtitleDelay, 500);
-    await tester.sendKeyEvent(LogicalKeyboardKey.bracketLeft);
-    expect(fallback.subtitleDelay, 0);
-    final persisted = FakeEngine();
-    final deltas = <int>[];
-    await pumpHandler(tester, engine: persisted, adjustSubtitle: deltas.add);
-    await tester.sendKeyEvent(LogicalKeyboardKey.bracketLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.bracketRight);
-    expect(deltas, [-500, 500]);
-    expect(persisted.subtitleDelay, 0);
-  });
 
   testWidgets('playlist open subtitle and help callbacks stay reachable', (
     tester,

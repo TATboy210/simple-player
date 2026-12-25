@@ -481,8 +481,6 @@ class _Harness {
         onPlayNext: _act,
         onToggleFullscreen: _act,
         onShowHelp: _act,
-        onSubtitleDelayForward: _act,
-        onSubtitleDelayBackward: _act,
         onMediaPlayPause: _act,
         onExitFullscreen: _act,
         child: const Text('trigger'),
