@@ -79,10 +79,6 @@
   "@shortcutSubtitle": {
     "description": "Keyboard shortcut description for S key"
   },
-  "shortcutSubtitleDelay": "Subtitle Delay +/- 500ms",
-  "@shortcutSubtitleDelay": {
-    "description": "Keyboard shortcut description for bracket keys"
-  },
   "shortcutHelp": "Show Help",
   "@shortcutHelp": {
     "description": "Keyboard shortcut description for F1 key"
@@ -95,7 +91,6 @@
   "back": "Back",
   "settingsSummaryGeneral": "Language · Error card · Resume playback",
   "settingsSummaryVideo": "Brightness · Contrast · Rotation · Aspect ratio",
-  "settingsSummaryAudio": "Audio delay · Subtitle delay",
   "settingsSummaryAbout": "Components · Thanks · Tech stack",
   "@settings": {
     "description": "Settings dialog title and tooltip"
@@ -313,31 +308,6 @@
   "resumeRememberPosition": "Remember playback position",
   "@resumeRememberPosition": {
     "description": "Toggle label for resume breakpoint setting (v0.0.6)"
-  },
-  "audioDelay": "Audio Delay",
-  "@audioDelay": {
-    "description": "Label for audio delay setting (v0.0.6)"
-  },
-  "subtitleDelay": "Subtitle Delay",
-  "@subtitleDelay": {
-    "description": "Label for subtitle delay setting (v0.0.6)"
-  },
-  "audioDelayReset": "Reset audio delay",
-  "@audioDelayReset": {
-    "description": "Accessible name and tooltip of the button that resets the audio delay to 0 ms (v0.0.14)"
-  },
-  "subtitleDelayReset": "Reset subtitle delay",
-  "@subtitleDelayReset": {
-    "description": "Accessible name and tooltip of the button that resets the subtitle delay to 0 ms (v0.0.14)"
-  },
-  "delayMilliseconds": "{value} milliseconds",
-  "@delayMilliseconds": {
-    "description": "Screen-reader text for an audio or subtitle delay; {value} is the signed number without its unit (v0.0.14)",
-    "placeholders": {
-      "value": {
-        "type": "String"
-      }
-    }
   },
   "sortBy": "Sort",
   "@sortBy": {

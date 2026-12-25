@@ -76,9 +76,6 @@ class AppLocalizationsVi extends AppLocalizations {
   String get shortcutPlaylist => 'Bật/tắt danh sách phát';
 
   @override
-  String get shortcutSubtitleDelay => 'Độ trễ phụ đề +/- 500ms';
-
-  @override
   String get shortcutHelp => 'Hiện trợ giúp';
 
   @override
@@ -96,9 +93,6 @@ class AppLocalizationsVi extends AppLocalizations {
   @override
   String get settingsSummaryVideo =>
       'Độ sáng · Tương phản · Xoay · Tỷ lệ khung hình';
-
-  @override
-  String get settingsSummaryAudio => 'Độ trễ âm thanh · Độ trễ phụ đề';
 
   @override
   String get settingsSummaryAbout => 'Thành phần · Lời cảm ơn · Công nghệ';
@@ -264,23 +258,6 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get resumeRememberPosition => 'Ghi nhớ vị trí phát';
-
-  @override
-  String get audioDelay => 'Độ trễ âm thanh';
-
-  @override
-  String get subtitleDelay => 'Độ trễ phụ đề';
-
-  @override
-  String get audioDelayReset => 'Đặt lại độ trễ âm thanh';
-
-  @override
-  String get subtitleDelayReset => 'Đặt lại độ trễ phụ đề';
-
-  @override
-  String delayMilliseconds(String value) {
-    return '$value mili giây';
-  }
 
   @override
   String get sortBy => 'Sắp xếp';

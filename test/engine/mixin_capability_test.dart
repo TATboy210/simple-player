@@ -239,14 +239,6 @@ void main() {
       engine.dispose();
     });
 
-    test('setSubtitleDelay tracks call and value', () {
-      final engine = FakeEngine();
-      engine.setSubtitleDelay(1500);
-      expect(engine.setSubtitleDelayCallCount, 1);
-      expect(engine.subtitleDelay, 1500);
-      engine.dispose();
-    });
-
     test('activeAudioTracks returns empty list', () {
       final engine = FakeEngine();
       expect(engine.activeAudioTracks, isEmpty);
@@ -370,7 +362,6 @@ void main() {
       engine.setDeinterlace(true);
       engine.setHardwareDecoding(false);
       engine.setExternalSubtitle('test.srt');
-      engine.setSubtitleDelay(500);
     });
   });
 }

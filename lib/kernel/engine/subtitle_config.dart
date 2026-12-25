@@ -2,7 +2,7 @@ import 'package:simple_player_flutter/kernel/engine/models/subtitle_track_info.d
 
 /// 字幕配置接口
 ///
-/// 包含字幕轨道管理、外部字幕加载、字幕与音频延迟调整。
+/// 包含字幕轨道管理与外部字幕加载。
 /// 只包含控制方法；轨道表经 [EngineStateView.mediaInfo] 提供。
 ///
 /// Contract:
@@ -34,32 +34,6 @@ abstract class SubtitleConfig {
   /// - Side effect: loads the subtitle file into the underlying engine.
   /// - No-op when the engine is disposed.
   void setExternalSubtitle(String path);
-
-  /// 设置字幕延迟（毫秒，正值延后，负值提前）
-  ///
-  /// - `delay`: delay in milliseconds; positive = later, negative = earlier.
-  /// - Side effect: updates subtitle timing in the underlying engine.
-  /// - No-op when the engine is disposed.
-  void setSubtitleDelay(int delay);
-
-  /// 设置音频延迟（毫秒，正值延后音频，负值提前）
-  ///
-  /// - `delay`: delay in milliseconds; positive = audio later, negative = earlier.
-  /// - Side effect: updates audio timing in the underlying engine.
-  /// - No-op when the engine is disposed.
-  void setAudioDelay(int delay);
-
-  /// 当前音频延迟（毫秒）
-  ///
-  /// - Returns: current audio delay in ms; 0 when disposed.
-  /// - Pure read: no side effects.
-  int get audioDelay;
-
-  /// 当前字幕延迟（毫秒）
-  ///
-  /// - Returns: current subtitle delay in ms; 0 when disposed.
-  /// - Pure read: no side effects.
-  int get subtitleDelay;
 
   /// 当前活跃字幕轨道索引列表（空 = 字幕关闭）
   ///

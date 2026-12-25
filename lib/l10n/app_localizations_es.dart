@@ -76,9 +76,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get shortcutPlaylist => 'Alternar lista de reproducción';
 
   @override
-  String get shortcutSubtitleDelay => 'Retraso de subtítulos +/- 500 ms';
-
-  @override
   String get shortcutHelp => 'Mostrar ayuda';
 
   @override
@@ -97,9 +94,6 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get settingsSummaryVideo =>
       'Brillo · Contraste · Rotación · Relación de aspecto';
-
-  @override
-  String get settingsSummaryAudio => 'Retraso de audio · Retraso de subtítulos';
 
   @override
   String get settingsSummaryAbout =>
@@ -267,23 +261,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get resumeRememberPosition => 'Recordar posición de reproducción';
-
-  @override
-  String get audioDelay => 'Retraso de audio';
-
-  @override
-  String get subtitleDelay => 'Retraso de subtítulos';
-
-  @override
-  String get audioDelayReset => 'Restablecer el retraso de audio';
-
-  @override
-  String get subtitleDelayReset => 'Restablecer el retraso de subtítulos';
-
-  @override
-  String delayMilliseconds(String value) {
-    return '$value milisegundos';
-  }
 
   @override
   String get sortBy => 'Ordenar';

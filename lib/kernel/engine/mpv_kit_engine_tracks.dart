@@ -2,7 +2,7 @@
 
 part of 'mpv_kit_engine.dart';
 
-/// TrackControl + SubtitleConfig 实现 — 音轨/字幕轨切换、外挂字幕、延迟.
+/// TrackControl + SubtitleConfig 实现 — 音轨/字幕轨切换、外挂字幕.
 ///
 /// Track and subtitle facets of [MpvKitEngine]; 轨道索引是 mpv_kit_tracks.dart
 /// 里的"同类型内序号", 与 mpv 轨道 id 的换算集中在那里.
@@ -66,26 +66,6 @@ mixin _MpvKitTracks on _MpvKitState {
       }),
     );
   }
-
-  @override
-  void setSubtitleDelay(int delay) {
-    if (_disposed) return;
-    _subtitleDelayMs = delay;
-    _applyMpvProperty(MpvPropertyMapper.mapDelay('sub-delay', delay));
-  }
-
-  @override
-  void setAudioDelay(int delay) {
-    if (_disposed) return;
-    _audioDelayMs = delay;
-    _applyMpvProperty(MpvPropertyMapper.mapDelay('audio-delay', delay));
-  }
-
-  @override
-  int get subtitleDelay => _subtitleDelayMs;
-
-  @override
-  int get audioDelay => _audioDelayMs;
 
   @override
   List<int> get activeSubtitleTracks =>

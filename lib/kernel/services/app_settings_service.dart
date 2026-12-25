@@ -44,7 +44,6 @@ class AppSettingsService {
     required this.videoProcessing,
     required this.store,
     this.windowService,
-    this.onSubtitleDelayChanged,
     this.engineWriteDebounce = _defaultEngineWriteDebounce,
     this.videoWriteDebounce = _defaultVideoWriteDebounce,
   });
@@ -52,14 +51,6 @@ class AppSettingsService {
   final MediaEngine engine;
   final VideoProcessingService videoProcessing;
   final AppSettingsStore store;
-
-  /// 字幕延迟的会话内镜像接收方（可选）。
-  ///
-  /// 换片时 [TrackPreferenceService.restoreAfterOpen] 会恢复会话内记录的
-  /// 字幕延迟。本服务是面板、复位与快捷键共用的唯一写通道，每次改值都经
-  /// 此回调同步会话内记录，换片后才不会被更早的值覆盖。null = 无会话内
-  /// 轨道偏好（测试退路），行为与此前一致。
-  final void Function(int ms)? onSubtitleDelayChanged;
 
   /// 窗口桥 — 防录屏 apply 通道 (D4: service dep + 显式时序). 生产组合根
   /// (PlayerServices) 在 WindowService.init() 之后才构造本服务, bridge-dep
@@ -101,25 +92,10 @@ class AppSettingsService {
   final ValueNotifier<ContentProtectionOutcome?> contentProtectionOutcome =
       ValueNotifier(null);
 
-  /// 音频延迟 (毫秒) — 当前生效值 (内存镜像, UI 读取).
-  int _audioDelayMs = 0;
-
-  /// 字幕延迟 (毫秒).
-  int _subtitleDelayMs = 0;
-
-  final ValueNotifier<int> _delayRevision = ValueNotifier(0);
-
-  /// Read-only invalidation of authoritative delay mirrors for every mounted UI.
-  /// Keyboard and panel setters publish the same revision, without duplicate state.
-  ValueListenable<int> get delayRevision => _delayRevision;
-
-  int get audioDelayMs => _audioDelayMs;
-  int get subtitleDelayMs => _subtitleDelayMs;
-
   /// 初始化 — 载入持久值 → 回放到引擎/服务 → 挂变更监听.
   ///
   /// 回放顺序: 引擎标量 (音量/静音/倍速) → 视频状态 (loadFrom + 全量
-  /// 重放, 引擎 file-scoped 缓存随之建立) → 硬解/双延迟.
+  /// 重放, 引擎 file-scoped 缓存随之建立) → 硬解.
   Future<void> initialize() async {
     final data = await store.load();
     if (_disposed) return;
@@ -131,8 +107,6 @@ class AppSettingsService {
       // 防录屏回放读值走 _restoring 回声抑制 — 与 resumeEnabled 回放同形,
       // 绝不绕道 setter (二次落盘/二次应用).
       contentProtection.value = data.contentProtection;
-      _audioDelayMs = data.audioDelayMs;
-      _subtitleDelayMs = data.subtitleDelayMs;
 
       engine.setVolume(data.volume);
       if (data.isMuted) engine.setMute(true);
@@ -142,9 +116,6 @@ class AppSettingsService {
       videoProcessing.reapplyAll();
 
       engine.setHardwareDecoding(data.hardwareDecoding);
-      engine.setSubtitleDelay(_subtitleDelayMs);
-      engine.setAudioDelay(_audioDelayMs);
-      _delayRevision.value++;
     } finally {
       _restoring = false;
     }
@@ -203,25 +174,6 @@ class AppSettingsService {
     // await 期间可能已 dispose — disposed notifier 写入在 debug 模式断言.
     if (_disposed) return;
     contentProtectionOutcome.value = outcome;
-  }
-
-  /// 设置音频延迟 (毫秒) — 引擎生效 + 落盘.
-  void setAudioDelayMs(int ms) {
-    if (_disposed) return;
-    _audioDelayMs = ms;
-    engine.setAudioDelay(ms);
-    _delayRevision.value++;
-    unawaited(store.saveAudioDelayMs(ms));
-  }
-
-  /// 设置字幕延迟 (毫秒) — 引擎生效 + 落盘 + 同步会话内轨道偏好。
-  void setSubtitleDelayMs(int ms) {
-    if (_disposed) return;
-    _subtitleDelayMs = ms;
-    engine.setSubtitleDelay(ms);
-    onSubtitleDelayChanged?.call(ms);
-    _delayRevision.value++;
-    unawaited(store.saveSubtitleDelayMs(ms));
   }
 
   /// 设置硬解开关 — 引擎生效 + 落盘.
@@ -334,6 +286,5 @@ class AppSettingsService {
     hardwareDecoding.dispose();
     contentProtection.dispose();
     contentProtectionOutcome.dispose();
-    _delayRevision.dispose();
   }
 }

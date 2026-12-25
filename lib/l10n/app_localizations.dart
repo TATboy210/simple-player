@@ -239,12 +239,6 @@ abstract class AppLocalizations {
   /// **'Toggle Playlist'**
   String get shortcutPlaylist;
 
-  /// Keyboard shortcut description for bracket keys
-  ///
-  /// In en, this message translates to:
-  /// **'Subtitle Delay +/- 500ms'**
-  String get shortcutSubtitleDelay;
-
   /// Keyboard shortcut description for F1 key
   ///
   /// In en, this message translates to:
@@ -280,12 +274,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Brightness · Contrast · Rotation · Aspect ratio'**
   String get settingsSummaryVideo;
-
-  /// No description provided for @settingsSummaryAudio.
-  ///
-  /// In en, this message translates to:
-  /// **'Audio delay · Subtitle delay'**
-  String get settingsSummaryAudio;
 
   /// No description provided for @settingsSummaryAbout.
   ///
@@ -610,36 +598,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remember playback position'**
   String get resumeRememberPosition;
-
-  /// Label for audio delay setting (v0.0.6)
-  ///
-  /// In en, this message translates to:
-  /// **'Audio Delay'**
-  String get audioDelay;
-
-  /// Label for subtitle delay setting (v0.0.6)
-  ///
-  /// In en, this message translates to:
-  /// **'Subtitle Delay'**
-  String get subtitleDelay;
-
-  /// Accessible name and tooltip of the button that resets the audio delay to 0 ms (v0.0.14)
-  ///
-  /// In en, this message translates to:
-  /// **'Reset audio delay'**
-  String get audioDelayReset;
-
-  /// Accessible name and tooltip of the button that resets the subtitle delay to 0 ms (v0.0.14)
-  ///
-  /// In en, this message translates to:
-  /// **'Reset subtitle delay'**
-  String get subtitleDelayReset;
-
-  /// Screen-reader text for an audio or subtitle delay; {value} is the signed number without its unit (v0.0.14)
-  ///
-  /// In en, this message translates to:
-  /// **'{value} milliseconds'**
-  String delayMilliseconds(String value);
 
   /// Tooltip for the playlist sort button (v0.0.6)
   ///

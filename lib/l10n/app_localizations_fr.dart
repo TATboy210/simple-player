@@ -77,9 +77,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get shortcutPlaylist => 'Afficher/masquer la liste de lecture';
 
   @override
-  String get shortcutSubtitleDelay => 'Décalage des sous-titres +/- 500 ms';
-
-  @override
   String get shortcutHelp => 'Afficher l\'aide';
 
   @override
@@ -98,9 +95,6 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get settingsSummaryVideo =>
       'Luminosité · Contraste · Rotation · Format d\'image';
-
-  @override
-  String get settingsSummaryAudio => 'Retard audio · Retard des sous-titres';
 
   @override
   String get settingsSummaryAbout =>
@@ -267,23 +261,6 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get resumeRememberPosition => 'Mémoriser la position de lecture';
-
-  @override
-  String get audioDelay => 'Retard audio';
-
-  @override
-  String get subtitleDelay => 'Retard des sous-titres';
-
-  @override
-  String get audioDelayReset => 'Réinitialiser le retard audio';
-
-  @override
-  String get subtitleDelayReset => 'Réinitialiser le retard des sous-titres';
-
-  @override
-  String delayMilliseconds(String value) {
-    return '$value millisecondes';
-  }
 
   @override
   String get sortBy => 'Trier';

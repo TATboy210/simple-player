@@ -76,9 +76,6 @@ class AppLocalizationsMs extends AppLocalizations {
   String get shortcutPlaylist => 'Tukar Senarai Main';
 
   @override
-  String get shortcutSubtitleDelay => 'Kelewatan Sari Kata +/- 500ms';
-
-  @override
   String get shortcutHelp => 'Papar Bantuan';
 
   @override
@@ -96,9 +93,6 @@ class AppLocalizationsMs extends AppLocalizations {
   @override
   String get settingsSummaryVideo =>
       'Kecerahan · Kontras · Putaran · Nisbah Aspek';
-
-  @override
-  String get settingsSummaryAudio => 'Kelewatan Audio · Kelewatan Sari Kata';
 
   @override
   String get settingsSummaryAbout =>
@@ -265,23 +259,6 @@ class AppLocalizationsMs extends AppLocalizations {
 
   @override
   String get resumeRememberPosition => 'Ingat kedudukan main';
-
-  @override
-  String get audioDelay => 'Kelewatan Audio';
-
-  @override
-  String get subtitleDelay => 'Kelewatan Sari Kata';
-
-  @override
-  String get audioDelayReset => 'Set Semula Kelewatan Audio';
-
-  @override
-  String get subtitleDelayReset => 'Set Semula Kelewatan Sari Kata';
-
-  @override
-  String delayMilliseconds(String value) {
-    return '$value milidetik';
-  }
 
   @override
   String get sortBy => 'Isih';

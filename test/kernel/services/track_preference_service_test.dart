@@ -71,18 +71,6 @@ void main() {
         },
       );
 
-      test('restores subtitle delay', () {
-        service.recordSubtitleDelay(500);
-        service.restoreAfterOpen(engine.mediaInfo);
-        expect(engine.subtitleDelay, 500);
-      });
-
-      test('does not restore delay when it is 0', () {
-        service.recordSubtitleDelay(0);
-        service.restoreAfterOpen(engine.mediaInfo);
-        expect(engine.subtitleDelay, 0);
-      });
-
       test('ignores subtitle track when index is out of range', () {
         engine.configureMedia(
           subtitleTracks: [
@@ -105,18 +93,11 @@ void main() {
         expect(service.current.subtitleTrackIndex, -1);
       });
 
-      test('recordSubtitleDelay updates current preference', () {
-        service.recordSubtitleDelay(1000);
-        expect(service.current.subtitleDelay, 1000);
-      });
-
       test('multiple records accumulate correctly', () {
         service.recordAudioTrack(1);
         service.recordSubtitleTrack(2);
-        service.recordSubtitleDelay(500);
         expect(service.current.audioTrackIndex, 1);
         expect(service.current.subtitleTrackIndex, 2);
-        expect(service.current.subtitleDelay, 500);
       });
     });
 

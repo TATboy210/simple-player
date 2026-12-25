@@ -106,20 +106,6 @@ class FakeEngine implements MediaEngine, SubtitleConfig {
   @override
   bool get hasMedia => _hasMedia;
 
-  @override
-  int get subtitleDelay => _subtitleDelayMs;
-
-  int _audioDelayMs = 0;
-
-  @override
-  void setAudioDelay(int delay) {
-    if (_disposed) return;
-    _audioDelayMs = delay;
-  }
-
-  @override
-  int get audioDelay => _audioDelayMs;
-
   // ─── Call tracking for test introspection ───
 
   int openCallCount = 0;
@@ -203,10 +189,8 @@ class FakeEngine implements MediaEngine, SubtitleConfig {
   int? lastSeekToMs;
   int setExternalSubtitleCallCount = 0;
   String? lastExternalSubtitlePath;
-  int setSubtitleDelayCallCount = 0;
   int setVolumeCallCount = 0;
   double? lastSetVolumeValue;
-  int _subtitleDelayMs = 0;
 
   // ─── Interface getters (matching MpvKitEngine pattern) ───
 
@@ -715,15 +699,6 @@ class FakeEngine implements MediaEngine, SubtitleConfig {
     if (_disposed) return;
     setExternalSubtitleCallCount++;
     lastExternalSubtitlePath = path;
-  }
-
-  // ─── Subtitle delay ───
-
-  @override
-  void setSubtitleDelay(int milliseconds) {
-    if (_disposed) return;
-    setSubtitleDelayCallCount++;
-    _subtitleDelayMs = milliseconds;
   }
 
   // ─── Video Processing (VideoEffectControl) ───

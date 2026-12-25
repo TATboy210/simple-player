@@ -65,10 +65,6 @@ abstract final class MpvPropertyMapper {
   static MpvProperty mapHardwareDecoding(bool enabled) =>
       (key: 'hwdec', value: enabled ? 'auto' : 'no');
 
-  /// 延迟 (毫秒) → mpv `sub-delay` / `audio-delay` (秒, 3 位小数).
-  static MpvProperty mapDelay(String key, int ms) =>
-      (key: key, value: (ms / 1000).toStringAsFixed(3));
-
   /// 宽高比 → mpv `video-aspect-override`.
   ///
   /// 引擎 facet 传的是 mdk 常量浮点 ([AspectRatioMode.mdkValue]) — 先还原

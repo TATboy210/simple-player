@@ -76,9 +76,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shortcutPlaylist => 'Toggle Playlist';
 
   @override
-  String get shortcutSubtitleDelay => 'Subtitle Delay +/- 500ms';
-
-  @override
   String get shortcutHelp => 'Show Help';
 
   @override
@@ -97,9 +94,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsSummaryVideo =>
       'Brightness · Contrast · Rotation · Aspect ratio';
-
-  @override
-  String get settingsSummaryAudio => 'Audio delay · Subtitle delay';
 
   @override
   String get settingsSummaryAbout => 'Components · Thanks · Tech stack';
@@ -265,23 +259,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get resumeRememberPosition => 'Remember playback position';
-
-  @override
-  String get audioDelay => 'Audio Delay';
-
-  @override
-  String get subtitleDelay => 'Subtitle Delay';
-
-  @override
-  String get audioDelayReset => 'Reset audio delay';
-
-  @override
-  String get subtitleDelayReset => 'Reset subtitle delay';
-
-  @override
-  String delayMilliseconds(String value) {
-    return '$value milliseconds';
-  }
 
   @override
   String get sortBy => 'Sort';

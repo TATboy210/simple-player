@@ -76,9 +76,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get shortcutPlaylist => '开关播放列表';
 
   @override
-  String get shortcutSubtitleDelay => '字幕延迟 +/- 500ms';
-
-  @override
   String get shortcutHelp => '显示帮助';
 
   @override
@@ -95,9 +92,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsSummaryVideo => '亮度 · 对比度 · 旋转 · 宽高比';
-
-  @override
-  String get settingsSummaryAudio => '音频延迟 · 字幕延迟';
 
   @override
   String get settingsSummaryAbout => '开源组件 · 特别鸣谢 · 技术栈';
@@ -263,23 +257,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get resumeRememberPosition => '记住播放位置';
-
-  @override
-  String get audioDelay => '音频延迟';
-
-  @override
-  String get subtitleDelay => '字幕延迟';
-
-  @override
-  String get audioDelayReset => '重置音频延迟';
-
-  @override
-  String get subtitleDelayReset => '重置字幕延迟';
-
-  @override
-  String delayMilliseconds(String value) {
-    return '$value 毫秒';
-  }
 
   @override
   String get sortBy => '排序';

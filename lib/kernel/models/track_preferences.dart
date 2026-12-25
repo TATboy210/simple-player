@@ -1,4 +1,4 @@
-/// 轨道偏好 — 当前播放会话中的音频/字幕轨道和字幕延迟。
+/// 轨道偏好 — 当前播放会话中的音频/字幕轨道选择。
 ///
 /// 仅由 [TrackPreferenceService] 在媒体打开后恢复，不跨会话持久化。
 /// 索引-based（非语言匹配），跨文件可能不精确，但对大多数使用场景足够。
@@ -6,7 +6,6 @@
 /// 设计决策：
 /// - audioTrackIndex/subtitleTrackIndex 为 nullable — null 表示使用 demuxer 默认值
 /// - subtitleTrackIndex 特殊值 -1 表示用户主动关闭字幕
-/// - subtitleDelay 为非 null — 0 表示无延迟（最常见情况）
 ///
 /// Immutable data class. All fields are final; use [copyWith] to produce
 /// modified instances.
@@ -14,17 +13,12 @@
 /// - [audioTrackIndex] / [subtitleTrackIndex]: nullable — `null` defers to
 ///   the demuxer default. A value of `-1` on [subtitleTrackIndex] explicitly
 ///   disables subtitles.
-/// - [subtitleDelay]: non-null milliseconds offset (`0` = no delay).
 class TrackPreferences {
-  const TrackPreferences({
-    this.audioTrackIndex,
-    this.subtitleTrackIndex,
-    this.subtitleDelay = 0,
-  });
+  const TrackPreferences({this.audioTrackIndex, this.subtitleTrackIndex});
 
   /// 空偏好 — 使用所有默认值
   ///
-  /// Default instance: all fields at their default values (`null`, `null`, `0`).
+  /// Default instance: all fields at their default values (`null`, `null`).
   static const empty = TrackPreferences();
 
   /// 用户选择的音频轨道索引。null = 使用 demuxer 默认
@@ -37,12 +31,6 @@ class TrackPreferences {
   /// Zero-based track index, `null` for demuxer default, or `-1` to
   /// explicitly disable subtitles.
   final int? subtitleTrackIndex;
-
-  /// 字幕延迟（毫秒）。正值延后，负值提前。0 = 无延迟
-  ///
-  /// Subtitle timing offset in milliseconds. Positive delays display,
-  /// negative advances. `0` = no offset (most common).
-  final int subtitleDelay;
 
   /// 创建副本，可选覆盖字段
   ///
@@ -57,7 +45,6 @@ class TrackPreferences {
   TrackPreferences copyWith({
     Object? audioTrackIndex = _sentinel,
     Object? subtitleTrackIndex = _sentinel,
-    int? subtitleDelay,
   }) {
     return TrackPreferences(
       audioTrackIndex: audioTrackIndex == _sentinel
@@ -66,7 +53,6 @@ class TrackPreferences {
       subtitleTrackIndex: subtitleTrackIndex == _sentinel
           ? this.subtitleTrackIndex
           : subtitleTrackIndex as int?,
-      subtitleDelay: subtitleDelay ?? this.subtitleDelay,
     );
   }
 
@@ -77,14 +63,12 @@ class TrackPreferences {
       identical(this, other) ||
       other is TrackPreferences &&
           audioTrackIndex == other.audioTrackIndex &&
-          subtitleTrackIndex == other.subtitleTrackIndex &&
-          subtitleDelay == other.subtitleDelay;
+          subtitleTrackIndex == other.subtitleTrackIndex;
 
   @override
-  int get hashCode =>
-      Object.hash(audioTrackIndex, subtitleTrackIndex, subtitleDelay);
+  int get hashCode => Object.hash(audioTrackIndex, subtitleTrackIndex);
 
   @override
   String toString() =>
-      'TrackPreferences(audio: $audioTrackIndex, subtitle: $subtitleTrackIndex, delay: ${subtitleDelay}ms)';
+      'TrackPreferences(audio: $audioTrackIndex, subtitle: $subtitleTrackIndex)';
 }

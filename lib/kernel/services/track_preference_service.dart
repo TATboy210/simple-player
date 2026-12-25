@@ -8,10 +8,10 @@ library;
 import '../engine/engine_state.dart';
 import '../models/track_preferences.dart';
 
-/// 轨道偏好服务 — 加载、保存、恢复用户选择的音频/字幕轨道和字幕延迟.
+/// 轨道偏好服务 — 加载、保存、恢复用户选择的音频/字幕轨道.
 ///
 /// Track preference service — loads, saves, restores audio/subtitle track
-/// selections and subtitle delay.
+/// selections.
 class TrackPreferenceService {
   TrackPreferenceService(this._engine);
 
@@ -43,11 +43,6 @@ class TrackPreferenceService {
         _engine.switchSubtitleTrack(idx);
       }
     }
-
-    // 恢复字幕延迟
-    if (_current.subtitleDelay != 0) {
-      _engine.setSubtitleDelay(_current.subtitleDelay);
-    }
   }
 
   /// 记录用户当前的音频轨道选择.
@@ -62,12 +57,5 @@ class TrackPreferenceService {
   /// Records user's current subtitle track selection (-1 = disabled).
   void recordSubtitleTrack(int index) {
     _current = _current.copyWith(subtitleTrackIndex: index);
-  }
-
-  /// 记录用户当前的字幕延迟.
-  ///
-  /// Records user's current subtitle delay.
-  void recordSubtitleDelay(int delay) {
-    _current = _current.copyWith(subtitleDelay: delay);
   }
 }

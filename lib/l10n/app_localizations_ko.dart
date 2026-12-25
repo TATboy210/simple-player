@@ -76,9 +76,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get shortcutPlaylist => '재생 목록 켜기/끄기';
 
   @override
-  String get shortcutSubtitleDelay => '자막 지연 +/- 500ms';
-
-  @override
   String get shortcutHelp => '도움말 표시';
 
   @override
@@ -95,9 +92,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get settingsSummaryVideo => '밝기 · 대비 · 회전 · 화면 비율';
-
-  @override
-  String get settingsSummaryAudio => '오디오 지연 · 자막 지연';
 
   @override
   String get settingsSummaryAbout => '구성 요소 · 감사 · 기술 스택';
@@ -263,23 +257,6 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get resumeRememberPosition => '재생 위치 기억';
-
-  @override
-  String get audioDelay => '오디오 지연';
-
-  @override
-  String get subtitleDelay => '자막 지연';
-
-  @override
-  String get audioDelayReset => '오디오 지연 재설정';
-
-  @override
-  String get subtitleDelayReset => '자막 지연 재설정';
-
-  @override
-  String delayMilliseconds(String value) {
-    return '$value 밀리초';
-  }
 
   @override
   String get sortBy => '정렬';

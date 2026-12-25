@@ -70,9 +70,6 @@ abstract class _MpvKitState implements MediaEngine {
   /// 忽略, 只有外部来源 (非本引擎下发) 的变化才回写.
   final ListQueue<double> _sentMpvVolumes = ListQueue<double>();
 
-  int _subtitleDelayMs = 0;
-  int _audioDelayMs = 0;
-
   /// 最近写入的 sub-margin-y — 相同值不重复写 (每次写触发 mpv 重画).
   int _subMarginY = MpvKitEngine._baseSubMarginY;
 

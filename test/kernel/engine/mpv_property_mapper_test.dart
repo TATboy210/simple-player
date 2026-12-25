@@ -83,18 +83,6 @@ void main() {
     });
   });
 
-  group('mapDelay', () {
-    test('毫秒 → 秒 3 位小数, 支持负值', () {
-      expect(MpvPropertyMapper.mapDelay('sub-delay', 1500).value, '1.500');
-      expect(MpvPropertyMapper.mapDelay('sub-delay', -250).value, '-0.250');
-      expect(MpvPropertyMapper.mapDelay('audio-delay', 0).value, '0.000');
-      expect(
-        MpvPropertyMapper.mapDelay('audio-delay', 1500).key,
-        'audio-delay',
-      );
-    });
-  });
-
   group('mapAspectRatio', () {
     test('keepOriginal → no', () {
       final p = MpvPropertyMapper.mapAspectRatio(

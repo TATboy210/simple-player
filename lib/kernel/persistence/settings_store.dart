@@ -17,7 +17,7 @@ import '../models/aspect_ratio_mode.dart';
 /// 应用偏好快照 — 一次 load 的不可变结果.
 ///
 /// 各字段缺省即默认值: 音量 1.0 / 非静音 / 倍速 1.0 / 记住断点开 /
-/// 硬解开 / 无延迟 / 视频效果全零 / 防录屏关.
+/// 硬解开 / 视频效果全零 / 防录屏关.
 final class AppSettingsData {
   const AppSettingsData({
     this.volume = 1.0,
@@ -25,8 +25,6 @@ final class AppSettingsData {
     this.playbackRate = 1.0,
     this.resumeEnabled = true,
     this.hardwareDecoding = true,
-    this.audioDelayMs = 0,
-    this.subtitleDelayMs = 0,
     this.video = VideoProcessingState.defaults,
     this.contentProtection = false,
   });
@@ -45,12 +43,6 @@ final class AppSettingsData {
 
   /// 硬件解码 (mpv hwdec auto/no).
   final bool hardwareDecoding;
-
-  /// 音频延迟 (毫秒).
-  final int audioDelayMs;
-
-  /// 字幕延迟 (毫秒).
-  final int subtitleDelayMs;
 
   /// 视频处理状态 (亮度/对比度/饱和度/色调/去隔行/旋转/宽高比).
   final VideoProcessingState video;
@@ -71,8 +63,6 @@ final class AppSettingsStore {
   static const _rateKey = 'settingsPlaybackRate';
   static const _resumeKey = 'settingsResumeEnabled';
   static const _hwdecKey = 'settingsHardwareDecoding';
-  static const _audioDelayKey = 'settingsAudioDelayMs';
-  static const _subtitleDelayKey = 'settingsSubtitleDelayMs';
   static const _videoKey = 'settingsVideoProcessing';
 
   /// 防录屏捕获开关键 — settings* 前缀惯例. 键名
@@ -112,9 +102,6 @@ final class AppSettingsStore {
         playbackRate: bounded(_rateKey, 0.25, 4.0),
         resumeEnabled: read<bool>(_resumeKey) ?? true,
         hardwareDecoding: read<bool>(_hwdecKey) ?? true,
-        // Keyboard adjustments can exceed the panel's range and step.
-        audioDelayMs: read<int>(_audioDelayKey) ?? 0,
-        subtitleDelayMs: read<int>(_subtitleDelayKey) ?? 0,
         video: _parseVideo(read<String>(_videoKey)),
         contentProtection: read<bool>(_contentProtectionKey) ?? false,
       );
@@ -134,10 +121,6 @@ final class AppSettingsStore {
   Future<void> saveResumeEnabled(bool v) => _write(_resumeKey, v);
 
   Future<void> saveHardwareDecoding(bool v) => _write(_hwdecKey, v);
-
-  Future<void> saveAudioDelayMs(int v) => _write(_audioDelayKey, v);
-
-  Future<void> saveSubtitleDelayMs(int v) => _write(_subtitleDelayKey, v);
 
   /// 视频处理状态 — 序列化为单 key JSON blob (原子整体写).
   Future<void> saveVideo(VideoProcessingState v) => _write(

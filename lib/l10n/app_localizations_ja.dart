@@ -76,9 +76,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get shortcutPlaylist => '再生リストの切り替え';
 
   @override
-  String get shortcutSubtitleDelay => '字幕遅延 +/- 500ms';
-
-  @override
   String get shortcutHelp => 'ヘルプを表示';
 
   @override
@@ -95,9 +92,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get settingsSummaryVideo => '明るさ · コントラスト · 回転 · アスペクト比';
-
-  @override
-  String get settingsSummaryAudio => '音声遅延 · 字幕遅延';
 
   @override
   String get settingsSummaryAbout => 'コンポーネント · 謝辞 · 技術スタック';
@@ -263,23 +257,6 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get resumeRememberPosition => '再生位置を記憶する';
-
-  @override
-  String get audioDelay => '音声の遅延';
-
-  @override
-  String get subtitleDelay => '字幕の遅延';
-
-  @override
-  String get audioDelayReset => '音声の遅延をリセット';
-
-  @override
-  String get subtitleDelayReset => '字幕の遅延をリセット';
-
-  @override
-  String delayMilliseconds(String value) {
-    return '$value ミリ秒';
-  }
 
   @override
   String get sortBy => '並べ替え';

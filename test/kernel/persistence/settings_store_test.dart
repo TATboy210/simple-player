@@ -16,11 +16,11 @@ void main() {
     test('写入中保留同一键的末值，关闭等待所有键完成', () async {
       final prefs = _DelayedPreferences();
       final store = AppSettingsStore(preferences: prefs);
-      final first = store.saveAudioDelayMs(50);
+      final first = store.saveResumeEnabled(true);
       await prefs.started.future;
-      final mid = store.saveAudioDelayMs(100);
-      final last = store.saveAudioDelayMs(150);
-      final other = store.saveSubtitleDelayMs(-120);
+      final mid = store.saveResumeEnabled(false);
+      final last = store.saveResumeEnabled(true);
+      final other = store.saveHardwareDecoding(false);
       var finished = false;
       final closing = store.flushForExit().whenComplete(() => finished = true);
       await Future<void>.delayed(Duration.zero);
@@ -30,7 +30,7 @@ void main() {
       prefs.release.complete();
       expect(await closing, isTrue);
       await Future.wait([first, mid, last, other]);
-      expect(prefs.values, [50, 150, -120]);
+      expect(prefs.values, [1, 1, 0]);
       expect(await store.flushForExit(), isTrue);
       expect(prefs.values, hasLength(3));
     });
@@ -39,36 +39,36 @@ void main() {
       final prefs = _DelayedPreferences()..fail = true;
       prefs.release.complete();
       final store = AppSettingsStore(preferences: prefs);
-      await store.saveAudioDelayMs(50);
+      await store.saveResumeEnabled(true);
       expect(await store.flushForExit(), isFalse);
-      expect(prefs.values, [50, 50]);
+      expect(prefs.values, [1, 1]);
       prefs.fail = false;
-      await store.saveAudioDelayMs(100);
+      await store.saveResumeEnabled(false);
       expect(await store.flushForExit(), isTrue);
-      expect(prefs.values, [50, 50, 100]);
+      expect(prefs.values, [1, 1, 0]);
     });
 
     test('并发 flushForExit：失败键重试落定前两路都不得返回成功', () async {
       final prefs = _DelayedPreferences()..fail = true;
       prefs.release.complete();
       final store = AppSettingsStore(preferences: prefs);
-      await store.saveAudioDelayMs(50);
+      await store.saveResumeEnabled(true);
       final results = await Future.wait([
         store.flushForExit(),
         store.flushForExit(),
       ]);
       expect(results, everyElement(isFalse));
-      expect(prefs.values, [50, 50]); // 仍只重试一次
+      expect(prefs.values, [1, 1]); // 仍只重试一次
     });
 
     test('单项持久化抛异常后其他键继续保存，关闭重试失败的项', () async {
       final prefs = _DelayedPreferences()..throwOnce = true;
       prefs.release.complete();
       final store = AppSettingsStore(preferences: prefs);
-      await store.saveAudioDelayMs(50);
-      await store.saveSubtitleDelayMs(-100);
+      await store.saveResumeEnabled(false);
+      await store.saveHardwareDecoding(true);
       expect(await store.flushForExit(), isTrue);
-      expect(prefs.values, [50, -100, 50]);
+      expect(prefs.values, [0, 1, 0]);
     });
 
     test('默认值 — 无存储时返回全默认', () async {
@@ -82,8 +82,6 @@ void main() {
       expect(data.playbackRate, 1.0);
       expect(data.resumeEnabled, isTrue);
       expect(data.hardwareDecoding, isTrue);
-      expect(data.audioDelayMs, 0);
-      expect(data.subtitleDelayMs, 0);
       expect(data.video, VideoProcessingState.defaults);
       expect(data.contentProtection, isFalse); // CAP-01 默认关
     });
@@ -97,8 +95,6 @@ void main() {
       await store.savePlaybackRate(1.5);
       await store.saveResumeEnabled(false);
       await store.saveHardwareDecoding(false);
-      await store.saveAudioDelayMs(200);
-      await store.saveSubtitleDelayMs(-300);
       await store.saveContentProtection(true);
       await store.saveVideo(
         const VideoProcessingState(
@@ -119,8 +115,6 @@ void main() {
       expect(data.playbackRate, 1.5);
       expect(data.resumeEnabled, isFalse);
       expect(data.hardwareDecoding, isFalse);
-      expect(data.audioDelayMs, 200);
-      expect(data.subtitleDelayMs, -300);
       expect(data.video.brightness, 0.2);
       expect(data.video.contrast, -0.1);
       expect(data.video.saturation, 0.3);
@@ -151,15 +145,13 @@ void main() {
       expect(data.video, VideoProcessingState.defaults); // 坏字段回退
     });
 
-    test('损坏的类型只影响当前字段，不丢弃有效的 false 和延迟', () async {
+    test('损坏的类型只影响当前字段，不丢弃有效的 false', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
         'settingsVolume': 'bad',
         'settingsMuted': 1,
         'settingsPlaybackRate': false,
         'settingsResumeEnabled': false,
         'settingsHardwareDecoding': 'false',
-        'settingsAudioDelayMs': 120,
-        'settingsSubtitleDelayMs': 1500,
         'settingsVideoProcessing': true,
         'settingsContentProtection': 'true',
       });
@@ -171,18 +163,14 @@ void main() {
       expect(data.playbackRate, 1);
       expect(data.resumeEnabled, isFalse);
       expect(data.hardwareDecoding, isTrue);
-      expect(data.audioDelayMs, 120);
-      expect(data.subtitleDelayMs, 1500);
       expect(data.video, VideoProcessingState.defaults);
       expect(data.contentProtection, isFalse);
     });
 
-    test('延迟类型错误只回退该项，允许旧的整数音量和倍速', () async {
+    test('错型值只回退该项，允许旧的整数音量和倍速', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
         'settingsVolume': 0,
         'settingsPlaybackRate': 2,
-        'settingsAudioDelayMs': '500',
-        'settingsSubtitleDelayMs': 0.5,
         'settingsResumeEnabled': 0,
         'settingsHardwareDecoding': false,
         'settingsContentProtection': true,
@@ -192,8 +180,6 @@ void main() {
 
       expect(data.volume, 0);
       expect(data.playbackRate, 2);
-      expect(data.audioDelayMs, 0);
-      expect(data.subtitleDelayMs, 0);
       expect(data.resumeEnabled, isTrue);
       expect(data.hardwareDecoding, isFalse);
       expect(data.contentProtection, isTrue);
@@ -281,6 +267,9 @@ class _DelayedPreferences extends Fake implements SharedPreferences {
   final values = <int>[];
   bool fail = false;
   bool throwOnce = false;
+
+  @override
+  Future<bool> setBool(String key, bool value) => setInt(key, value ? 1 : 0);
 
   @override
   Future<bool> setInt(String key, int value) async {

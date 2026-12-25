@@ -30,26 +30,5 @@ void main() {
       testEngine.setExternalSubtitle('/path/to/sub.srt');
       expect(testEngine.setExternalSubtitleCallCount, 0);
     });
-
-    test('setSubtitleDelay tracks call and stores delay', () {
-      engine.setSubtitleDelay(500);
-      expect(engine.setSubtitleDelayCallCount, 1);
-      expect(engine.subtitleDelay, 500);
-
-      engine.setSubtitleDelay(-200);
-      expect(engine.setSubtitleDelayCallCount, 2);
-      expect(engine.subtitleDelay, -200);
-    });
-
-    test('setSubtitleDelay is no-op when disposed', () {
-      final testEngine = FakeEngine();
-      testEngine.dispose();
-      testEngine.setSubtitleDelay(500);
-      expect(testEngine.setSubtitleDelayCallCount, 0);
-    });
-
-    test('subtitleDelay defaults to 0', () {
-      expect(engine.subtitleDelay, 0);
-    });
   });
 }

@@ -92,14 +92,12 @@ void main() {
       expect(engine.lastVideoEffectType, VideoEffectType.hue); // 重放序列末位
     });
 
-    test('持久值回放 — 音量/倍速/视频效果/延迟全部生效', () async {
+    test('持久值回放 — 音量/倍速/视频效果全部生效', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
         'settingsVolume': 0.3,
         'settingsPlaybackRate': 2.0,
         'settingsResumeEnabled': false,
         'settingsHardwareDecoding': false,
-        'settingsAudioDelayMs': 150,
-        'settingsSubtitleDelayMs': -80,
         'settingsVideoProcessing':
             '{"brightness":0.25,"contrast":0.0,"saturation":0.0,'
             '"hue":0.0,"deinterlaceEnabled":false,"rotation":90,'
@@ -112,8 +110,6 @@ void main() {
       expect(engine.playbackSpeed.value, 2.0);
       expect(service.resumeEnabled.value, isFalse);
       expect(engine.lastHardwareDecodingEnabled, isFalse);
-      expect(service.audioDelayMs, 150);
-      expect(service.subtitleDelayMs, -80);
       // 视频状态已入服务且引擎收到全量重放 (4 效果 + 旋转/宽高比/去隔行).
       expect(videoProcessing.state.value.brightness, 0.25);
       expect(videoProcessing.state.value.rotation, 90);
@@ -161,43 +157,6 @@ void main() {
       expect(service.contentProtection.value, isTrue);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getBool('settingsContentProtection'), isTrue);
-    });
-
-    test('setAudioDelayMs / setSubtitleDelayMs — 引擎生效 + 落盘', () async {
-      await service.initialize();
-
-      service.setAudioDelayMs(120);
-      service.setSubtitleDelayMs(-40);
-      await Future<void>.delayed(Duration.zero);
-
-      expect(engine.audioDelay, 120);
-      expect(engine.subtitleDelay, -40);
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getInt('settingsAudioDelayMs'), 120);
-      expect(prefs.getInt('settingsSubtitleDelayMs'), -40);
-    });
-
-    test('setSubtitleDelayMs 同步会话内镜像接收方 — 音频延迟与启动回放不触发', () async {
-      final mirrored = <int>[];
-      final hooked = AppSettingsService(
-        engine: engine,
-        videoProcessing: videoProcessing,
-        store: AppSettingsStore(),
-        onSubtitleDelayChanged: mirrored.add,
-        engineWriteDebounce: Duration.zero,
-        videoWriteDebounce: Duration.zero,
-      );
-      addTearDown(hooked.dispose);
-      // 先写入非零持久值：启动回放它时不镜像，会话内偏好保持 0，
-      // 换片恢复才会跳过并交给引擎自身的 file-scoped 重放。
-      service.setSubtitleDelayMs(650);
-      await Future<void>.delayed(Duration.zero);
-      await hooked.initialize();
-      expect(mirrored, isEmpty, reason: '启动回放不镜像');
-
-      hooked.setAudioDelayMs(120);
-      hooked.setSubtitleDelayMs(450);
-      expect(mirrored, [450], reason: '只有字幕延迟写通道镜像新值');
     });
 
     test('setHardwareDecoding — 引擎生效 + 落盘', () async {
@@ -401,12 +360,10 @@ void main() {
   });
 
   group('dispose', () {
-    test('关窗保存音量、静音、延迟和视频，重复调用与释放后均安全', () async {
+    test('关窗保存音量、静音和视频，重复调用与释放后均安全', () async {
       await service.initialize();
       engine.setVolume(0.65);
       engine.setMute(true);
-      service.setAudioDelayMs(120);
-      service.setSubtitleDelayMs(-80);
       videoProcessing.updateContrast(0.75);
 
       await Future.wait([service.flushForExit(), service.flushForExit()]);
@@ -414,8 +371,6 @@ void main() {
       final data = await service.store.load();
       expect(data.volume, 0.65);
       expect(data.isMuted, isTrue);
-      expect(data.audioDelayMs, 120);
-      expect(data.subtitleDelayMs, -80);
       expect(data.video.contrast, 0.75);
       expect(service.pendingVolume, isNull);
       expect(service.pendingVideo, isNull);
@@ -439,10 +394,8 @@ void main() {
       service.dispose();
 
       service.setResumeEnabled(false);
-      service.setAudioDelayMs(50);
       service.setContentProtection(false);
 
-      expect(service.audioDelayMs, 0); // 未生效
       expect(service.contentProtection.value, isFalse); // notifier 未动
       await Future<void>.delayed(Duration.zero);
       final prefs = await SharedPreferences.getInstance();
