@@ -59,7 +59,8 @@ class _ReparentHostState extends State<_ReparentHost> {
 }
 
 /// 控制栏状态桥测试 — [PlayerControlsState] 订阅 [PlayerPort] stream 转写为
-/// ValueNotifier；seek/倍速保留直达 port，音量/静音写走 engine。
+/// ValueNotifier；seek 写走 engine（断点采样器同步获知意图）、倍速直达 port，
+/// 音量/静音写走 engine。
 ///
 /// 基础播放命令已统一由 PlayerActions → PlaybackController 负责，因此此处只锁定
 /// media_kit Player stream 仍是播放图标和进度显示的数据源。
@@ -91,11 +92,17 @@ void main() {
     expect(state.volume01, same(engine.volume), reason: 'identity 保持契约');
   });
 
-  // 2. seek 乐观更新 positionMs 再调 port.seek — 让 seek-hold 立即到达容差
-  test('seek 乐观更新 positionMs 再调 port.seek', () {
+  // 2. seek 乐观更新 positionMs 并经引擎下发 — seek-hold 立即到达容差,
+  //    且断点采样器（订阅 engine.position）同步获知拖动意图:
+  //    拖动 seek 直达 mpv 绕过引擎镜像曾使「拖到中段立刻关窗」把拖动前
+  //    的旧位置落成断点 (UAT ② 实锤 4125ms), 故命令路径必须走引擎。
+  test('seek 乐观更新 positionMs 并经引擎下发', () {
+    engine.duration.value = 60000;
     state.durationMs.value = 60000;
     state.seek(5000);
-    expect(port.lastSeekPosition, const Duration(milliseconds: 5000));
+    expect(engine.seekToCallCount, 1);
+    expect(engine.lastSeekToMs, 5000);
+    expect(engine.position.value, 5000); // 引擎镜像同步获知 (断点采样依据)
     expect(state.positionMs.value, 5000); // 乐观更新立即生效,不等 stream
   });
 

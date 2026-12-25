@@ -949,6 +949,27 @@ void main() {
 
       await expectLater(coordinator.flushForExit(), completes);
     });
+
+    test('拖动 seek 后立即关窗 — 未确认的 seek 意图取代滞后的引擎镜像'
+        ' (UAT ② 回归锁: 拖动 seek 直达 mpv 曾把拖动前位置落成断点)', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'playlist_flush_test',
+      );
+      addTearDown(() => _deleteTempDir(tempDir));
+      final store = PlaylistStore(resolveDirectory: () async => tempDir);
+      final withStore = PlaylistCoordinator(engine: engine, store: store);
+      addTearDown(withStore.dispose);
+
+      await engine.openPlaylist(['sintel.mkv'], startIndex: 0);
+      // 真实时序: 播放到 ~4.1s (镜像已上报); 用户拖到中段, 引擎记录 seek
+      // 意图但 mpv 未及回读; 滞后的 time-pos 回流把镜像打回旧值。
+      engine.position.value = 4125;
+      engine.lastSeekTargetMs = 440000;
+      await withStore.flushForExit();
+
+      final loaded = await store.load();
+      expect(loaded!.items.single.positionMs, 440000);
+    });
   });
 
   group('PlaylistStore', () {

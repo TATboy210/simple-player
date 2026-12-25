@@ -20,7 +20,16 @@ extension _MpvKitBridge on _MpvKitState {
 
   void _subscribe() {
     final p = _player;
-    _listen(p.position.stream, (d) => _position.value = d.inMilliseconds);
+    _listen(p.position.stream, (d) {
+      final ms = d.inMilliseconds;
+      _position.value = ms;
+      // 回流确认 seek 意图: 报告值 ≈ 目标 → 镜像已是真相, 意图清除。
+      // (误差 1.5s 容许起播推进; 之后的自然播放超出容差也不会误判。)
+      final target = _lastSeekTargetMs;
+      if (target != null && (ms - target).abs() <= 1500) {
+        _lastSeekTargetMs = null;
+      }
+    });
     _listen(p.duration.stream, (d) {
       _duration.value = d.inMilliseconds;
       _rebuildMediaInfo();
@@ -66,6 +75,7 @@ extension _MpvKitBridge on _MpvKitState {
     switch (e) {
       case StartFileEvent():
         _resumeStart.onStartFile();
+        _lastSeekTargetMs = null; // 上一文件的 seek 意图随换片作废
         _onPlaying(!_player.paused.value);
       case FileLoadedEvent():
         _openFailureBreaker.reset();

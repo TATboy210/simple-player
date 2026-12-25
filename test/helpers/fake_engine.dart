@@ -18,8 +18,14 @@ import 'package:simple_player_flutter/kernel/models/play_mode.dart';
 ///
 /// State/generation management is inlined (matching MpvKitEngine after
 /// EngineStateMachine removal): self-owned notifiers + operation counter.
-class FakeEngine implements MediaEngine, SubtitleConfig {
+class FakeEngine implements MediaEngine, SubtitleConfig, SeekIntent {
   bool _disposed = false;
+
+  /// 未确认 seek 意图 ([SeekIntent]) — **不由 [seekTo] 自动置位**:
+  /// 真引擎里意图由 seekTo 写入、由位置回流确认清除; fake 无桥接回流,
+  /// 测试按场景显式赋值（null = 无意图, 多数既有用例保持默认）。
+  @override
+  int? lastSeekTargetMs;
 
   // ─── ValueNotifier fields ───
 

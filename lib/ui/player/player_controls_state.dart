@@ -84,14 +84,19 @@ class PlayerControlsState {
     _rateSub = null;
   }
 
-  /// seek(int ms)— 乐观更新 positionMs 再 player.seek.
+  /// seek(int ms)— 乐观更新 positionMs 再经 [MediaEngine.seekTo] 下发.
   ///
   /// 关键:乐观更新让 ProgressBar seek-hold 立即到达容差触发 _finishSeekHold,
   /// 否则卡 2000ms 超时兜底(见计划"最大障碍")。
+  ///
+  /// **命令路径必须走引擎** (UAT ② 回归): 拖动 seek 曾直达 player 绕过
+  /// 引擎镜像, 断点采样器只能等 mpv time-pos 回流 —「拖到中段立刻关窗」
+  /// 回流未到, 断点落成拖动前的旧位置 (实锤: Sintel 888s 只记 4125ms)。
+  /// 引擎 seekTo 同步写镜像 + 记录未确认意图, 关窗落盘即刻可得意图。
   void seek(int milliseconds) {
     final clamped = milliseconds.clamp(0, durationMs.value);
     positionMs.value = clamped;
-    _port.seek(fromMs(clamped));
+    unawaited(_engine.seekTo(clamped));
   }
 
   /// 倍速 — 直写 player

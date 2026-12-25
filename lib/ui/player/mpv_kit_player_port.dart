@@ -34,8 +34,8 @@ abstract interface class PlayerPort {
   double get volumeNow; // 0-100
   double get rateNow;
 
-  /// 进度条与倍速的精细交互仍直达 player。
-  void seek(Duration position);
+  /// 倍速的精细交互仍直达 player。seek 已收口到引擎 (断点采样器需同步
+  /// 获知拖动意图, 见 PlayerControlsState.seek)。
   void setRate(double rate);
 }
 
@@ -158,22 +158,6 @@ class MpvKitPlayerPort implements PlayerPort {
   double get volumeNow => _player.volume.value;
   @override
   double get rateNow => _player.speed.value;
-
-  // 进度条 seek 走 mpv 默认精确绝对 seek (与引擎 seekTo 一致).
-  @override
-  void seek(Duration position) => unawaited(_seekNow(position));
-
-  Future<void> _seekNow(Duration position) async {
-    try {
-      await _player.mpv.commandAsync([
-        'seek',
-        '${position.inMicroseconds / 1e6}',
-        'absolute',
-      ]).result;
-    } on Object catch (e) {
-      debugPrint('seek 失败: $e');
-    }
-  }
 
   @override
   void setRate(double rate) => _player.setSpeed(rate);

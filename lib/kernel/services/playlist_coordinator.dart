@@ -421,10 +421,19 @@ class PlaylistCoordinator {
   ///
   /// 正常切曲/节流已覆盖大部分场景, 本方法消除"最后一次切曲后的节流窗口
   /// 内强杀进程"的断点缝隙. 已 dispose 或未在播放时仅落盘当前快照, 不抛.
+  ///
+  /// **未确认 seek 意图优先** (UAT ② 回归): 拖动后立刻关窗时, mpv 的
+  /// time-pos 回流尚未确认目标, 镜像仍是拖动前旧值 — 引擎 [SeekIntent]
+  /// 能力提供的目标是用户最新意图, 直接覆盖采样值 (能力未实现时行为不变).
   Future<void> flushForExit() async {
     if (_disposed) return;
     final current = _observer.playingPath;
     if (current != null) {
+      final target = switch (_engine) {
+        SeekIntent p => p.lastSeekTargetMs,
+        _ => null,
+      };
+      if (target != null) _sampler.samplePosition(target);
       _updateBreakpoint(current); // 内部自守 _isBreakpointAllowed
     }
     await _save();

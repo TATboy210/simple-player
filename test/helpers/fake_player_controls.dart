@@ -107,16 +107,9 @@ class FakePlayerControls implements PlayerPort {
   double rateNow;
 
   // ─── 精细交互调用计数 ───
-  int seekCallCount = 0;
+  // (seek 已收口到引擎, 不再是 port 面; 断点采样链的断言走 FakeEngine.)
   int setRateCallCount = 0;
-  Duration? lastSeekPosition;
   double? lastRate;
-
-  @override
-  void seek(Duration position) {
-    seekCallCount++;
-    lastSeekPosition = position;
-  }
 
   @override
   void setRate(double rate) {

@@ -55,7 +55,10 @@ void main() {
     testWidgets('retained bar preview obeys $hide hide after outside drag', (
       tester,
     ) async {
-      final engine = FakeEngine()..state.value = MediaState.playing;
+      final engine = FakeEngine()
+        ..state.value = MediaState.playing
+        // 引擎侧时长 — seek 经引擎下发后 seekTo 钳制基准 (UAT ② 回归锁).
+        ..duration.value = 120000;
       final video = FakeVideoControlsPort();
       video.player.durationNow = const Duration(minutes: 2);
       final title = ValueNotifier('preview.mkv');
@@ -100,9 +103,11 @@ void main() {
       // Leave the bar physically while retaining the existing drag/hover source.
       await mouse.moveTo(Offset(rect.right + 20, rect.top - 70));
       await mouse.up();
-      final target = video.player.lastSeekPosition;
+      final target = engine.lastSeekToMs;
       expect(target, isNotNull);
-      if (target != null) video.player.emitPosition(target);
+      if (target != null) {
+        video.player.emitPosition(Duration(milliseconds: target));
+      }
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byType(SecondarySurface), findsOneWidget);

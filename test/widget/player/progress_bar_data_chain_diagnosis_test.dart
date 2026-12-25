@@ -199,6 +199,7 @@ void main() {
 
         await tester.pumpWidget(_timelineTree(state: state, engine: engine));
         player.emitDuration(const Duration(milliseconds: 60000));
+        engine.duration.value = 60000; // 引擎侧时长 — seekTo 钳制基准
         await tester.pump();
         await tester.pump();
         final bar = find.byType(ProgressBar);
@@ -206,7 +207,8 @@ void main() {
 
         await tester.tapAt(rect.center);
         await tester.pump();
-        expect(player.lastSeekPosition?.inMilliseconds, closeTo(30000, 1500));
+        // seek 经引擎下发 (UAT ② 回归锁: 断点采样器订阅 engine.position)
+        expect(engine.lastSeekToMs, closeTo(30000, 1500));
 
         final drag = await tester.startGesture(
           rect.centerLeft + const Offset(40, 0),
@@ -215,10 +217,10 @@ void main() {
         await tester.pump();
         await drag.up();
         await tester.pump();
-        // The state bridge performs the end seek; the fake records the port
+        // The state bridge performs the end seek; the fake records the engine
         // command after its optimistic state update. The midpoint tap covers
         // the separate instantaneous seek path.
-        expect(player.seekCallCount, greaterThanOrEqualTo(1));
+        expect(engine.seekToCallCount, greaterThanOrEqualTo(1));
 
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         await mouse.addPointer(location: rect.centerLeft + const Offset(80, 0));

@@ -7,6 +7,21 @@ import 'video_effect_control.dart';
 import 'renderer_control.dart';
 import 'volume_control.dart';
 
+/// 未确认 seek 意图查询能力 — 断点续播取「用户最新意图」用 (可选能力).
+///
+/// mpv 的 time-pos 回流天然滞后于用户拖动（精确 seek 需解码到目标帧）,
+/// 「拖到中段 → 立刻关窗」时镜像仍是拖动前的旧值。[MpvKitEngine] 实现
+/// 本能力：[seekTo](PlaybackControl) 记录意图, 位置回流确认（≈目标）或
+/// 换片后清除; 意图非 null 期间即「镜像尚未确认」。
+///
+/// Capability interface — [PlaylistCoordinator] 退出落盘经 switch 模式匹配
+/// 取用, 未实现的 fake 引擎不受影响。
+abstract interface class SeekIntent {
+  /// 最后一次 seek 的目标位置（ms）; null = 无未确认意图
+  /// （已回流确认 / seek 失败 / 已换片）。
+  int? get lastSeekTargetMs;
+}
+
 /// 播放引擎组合接口 — 服务层统一依赖类型.
 ///
 /// Composite engine interface — unified dependency type for service layer.

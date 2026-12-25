@@ -5,6 +5,7 @@
 @Tags(['native'])
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -63,6 +64,47 @@ void main() {
       // 无断点的普通跳转：起播位置必须已被清除，不能残留 3s
       expect(await engine.jumpTo(0), isTrue);
       await untilValue(engine.position, (ms) => ms >= 0 && ms < 1500);
+    });
+  });
+
+  group('lastSeekTargetMs — 未确认 seek 意图生命周期 (断点续播取材)', () {
+    test('seekTo 同步记录意图（未确认窗口可见），回流确认后清除', () async {
+      final files = [wavFile(tmp, 's0.wav', ms: 8000).path];
+      await engine.openPlaylist(files);
+      engine.play();
+      await untilValue(engine.position, (ms) => ms > 500);
+      expect(engine.lastSeekTargetMs, isNull);
+
+      // mpv 的 seek 命令阻塞到落定 — await 返回时回流多半已确认。
+      // 未确认窗口 = 意图写入 → 回流确认之间; 同步断言捕获它 (拖动后
+      // 立刻关窗的断点落盘正是读这段窗口)。
+      final seekDone = engine.seekTo(6000);
+      expect(engine.lastSeekTargetMs, 6000);
+      await seekDone;
+
+      // 确认后清除 (此后镜像即真相, 断点照常取镜像)。
+      await untilValue(engine.position, (ms) => ms >= 5500);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(engine.lastSeekTargetMs, isNull);
+    });
+
+    test('换片（start-file）清除残留意图', () async {
+      final files = [
+        wavFile(tmp, 'f0.wav', ms: 8000).path,
+        wavFile(tmp, 'f1.wav', ms: 8000).path,
+      ];
+      await engine.openPlaylist(files);
+      engine.play();
+      await untilValue(engine.position, (ms) => ms > 500);
+
+      // seek 在途时立即换片 — start-file 必须作废上一文件的意图。
+      final seekDone = engine.seekTo(6000);
+      expect(engine.lastSeekTargetMs, 6000);
+      expect(await engine.jumpTo(1), isTrue);
+      // seek 可能被换片打断 — seekTo 内部自捕异常, 完成态不影响断言。
+      unawaited(seekDone);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(engine.lastSeekTargetMs, isNull);
     });
   });
 }

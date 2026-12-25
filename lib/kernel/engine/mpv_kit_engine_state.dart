@@ -12,7 +12,7 @@ part of 'mpv_kit_engine.dart';
 /// 身份保持转发 (Blocking Constraint #6): UI 的 ValueListenableBuilder 监听
 /// 引擎自建 notifier 实例, getter 恒返回同一实例; 它们由 [Player] 的
 /// MpvState 流与 mpv 事件写入, 绝不包装.
-abstract class _MpvKitState implements MediaEngine {
+abstract class _MpvKitState implements MediaEngine, SeekIntent {
   _MpvKitState(this._player, this._fileExists);
 
   /// 失败条目存在性探测 — 生产走异步 `File.exists`; 测试可注入可控延迟的
@@ -61,6 +61,17 @@ abstract class _MpvKitState implements MediaEngine {
 
   /// 断点续播起播位置门闩 — 管理 mpv `start` 属性的设置与清除时机 (见 [ResumeStartGate]).
   final ResumeStartGate _resumeStart = ResumeStartGate();
+
+  /// 未确认 seek 意图 ([SeekIntent]) — 最后一次 [seekTo] 的目标 (ms)。
+  ///
+  /// mpv 的 time-pos 回流滞后于拖动 (精确 seek 需解码到目标帧),「拖到中段
+  /// → 立刻关窗」时镜像仍是拖动前旧值 (UAT ② 实锤: Sintel 888s 只记了
+  /// 4125ms)。seekTo 写入; 位置回流确认 (≈目标) 或换片 (start-file) 清除;
+  /// seek 失败清除。非 null 期间 = 镜像尚未确认, 断点落盘以意图为准。
+  int? _lastSeekTargetMs;
+
+  @override
+  int? get lastSeekTargetMs => _lastSeekTargetMs;
 
   /// 最近下发给 mpv 的 volume 值 (0~100) — 用于识别 mpv 属性回流的"回声".
   ///
