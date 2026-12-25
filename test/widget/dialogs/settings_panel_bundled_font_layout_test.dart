@@ -103,10 +103,6 @@ Future<void> _pumpPanel(WidgetTester tester, Locale locale) async {
     videoProcessing: video,
     store: AppSettingsStore(),
   );
-  // 最坏的数值宽度：五位字符带符号（-1000 ms / 1500 ms）。
-  prefs
-    ..setAudioDelayMs(1500)
-    ..setSubtitleDelayMs(-1000);
   addTearDown(prefs.dispose);
   addTearDown(video.dispose);
   addTearDown(engine.dispose);

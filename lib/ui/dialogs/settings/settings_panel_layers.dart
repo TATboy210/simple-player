@@ -287,7 +287,6 @@ class _TabContent extends StatelessWidget {
         scrollController: scrollFor('video'),
       ),
       _SettingsTab.audio when settings != null => AudioSettingsContent(
-        settings: settings,
         rowsFocusNode: audioRowsFocusNode,
         scrollController: scrollFor('audio'),
       ),

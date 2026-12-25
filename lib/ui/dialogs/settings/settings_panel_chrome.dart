@@ -105,6 +105,7 @@ class _SettingsTabChipState extends State<_SettingsTabChip> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final selected = widget.selected;
+    final summary = _tabSummary(l10n);
     return Opacity(
       opacity: widget.enabled ? 1 : Tokens.settingsTabDisabledOpacity,
       child: IgnorePointer(
@@ -158,16 +159,19 @@ class _SettingsTabChipState extends State<_SettingsTabChip> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: Tokens.spXs),
                   // 摘要跑马灯 — 空间足够静止全显, 不足从右向左循环滚动;
-                  // 滚动空间随 chip 宽（面板宽）响应联动.
-                  LoopMarqueeText(
-                    text: _tabSummary(l10n),
-                    style: const TextStyle(
-                      color: Tokens.textSecondary,
-                      fontSize: Tokens.fontCaption,
+                  // 滚动空间随 chip 宽（面板宽）响应联动. 无摘要的分区
+                  // （audio：延迟功能移除后页内暂无内容项）不渲染摘要行.
+                  if (summary != null) ...[
+                    const SizedBox(height: Tokens.spXs),
+                    LoopMarqueeText(
+                      text: summary,
+                      style: const TextStyle(
+                        color: Tokens.textSecondary,
+                        fontSize: Tokens.fontCaption,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -191,10 +195,11 @@ class _SettingsTabChipState extends State<_SettingsTabChip> {
     _SettingsTab.about => l10n.aboutTab,
   };
 
-  String _tabSummary(AppLocalizations l10n) => switch (widget.tab) {
+  String? _tabSummary(AppLocalizations l10n) => switch (widget.tab) {
     _SettingsTab.general => l10n.settingsSummaryGeneral,
     _SettingsTab.video => l10n.settingsSummaryVideo,
-    _SettingsTab.audio => l10n.settingsSummaryAudio,
+    // 延迟功能移除后音频页暂无内容项 — 不渲染假摘要（01-04）.
+    _SettingsTab.audio => null,
     _SettingsTab.about => l10n.settingsSummaryAbout,
   };
 }

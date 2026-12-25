@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:simple_player_flutter/ui/shared/control_bar_decoration.dart';
 import 'package:simple_player_flutter/ui/shared/edge_glow.dart';
 import 'package:simple_player_flutter/ui/shared/plain_slider.dart';
+import 'package:simple_player_flutter/ui/shared/spin_control.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:simple_player_flutter/kernel/diagnostics/kernel_logger.dart';
 import 'package:simple_player_flutter/kernel/persistence/settings_store.dart';
@@ -521,57 +522,16 @@ void main() {
       expect(videoOpacity.opacity, 0.38);
     });
 
-    testWidgets('audio 分区可进入 — SpinControl 写入 AppSettingsService', (
-      tester,
-    ) async {
+    testWidgets('audio 分区可进入 — 页面为空壳：无内容行', (tester) async {
       await tester.pumpWidget(buildInjectedSubject());
       await tester.pumpAndSettle();
 
-      // 解灰后音频分区可点进（v0.0.8.1），AudioSettingsContent 两行
-      // 延迟 SpinControl 渲染。
+      // 音频分区保持可达（延迟功能移除后页内暂无内容项）。
       await tester.tap(find.text('音频'));
       await tester.pumpAndSettle();
       expect(find.byType(AudioSettingsContent), findsOneWidget);
-      expect(settings.audioDelayMs, 0);
-
-      // 点第一个 SpinControl 的右箭头（音频延迟行）— 0ms + 50ms 步进。
-      final increaseButtons = find.byIcon(Icons.chevron_right);
-      await tester.tap(increaseButtons.first);
-      await tester.pumpAndSettle();
-
-      expect(settings.audioDelayMs, 50, reason: 'SpinControl 写入服务并落盘通道');
-      expect(settings.subtitleDelayMs, 0, reason: '字幕延迟行不受影响');
-    });
-
-    testWidgets('音频面板保留旧值和快捷键的真实毫秒数，按当前值步进', (tester) async {
-      settings.setAudioDelayMs(120);
-      settings.setSubtitleDelayMs(1500);
-      await tester.pumpWidget(buildInjectedSubject());
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('音频'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('120 ms'), findsOneWidget);
-      expect(find.text('1500 ms'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.chevron_right).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.chevron_left).last);
-      await tester.pumpAndSettle();
-      expect(settings.audioDelayMs, 170);
-      expect(settings.subtitleDelayMs, 1450);
-      expect(find.text('1450 ms'), findsOneWidget);
-
-      settings.setAudioDelayMs(-990);
-      settings.setSubtitleDelayMs(-1500);
-      await tester.pumpAndSettle();
-      expect(find.text('-990 ms'), findsOneWidget);
-      expect(find.text('-1500 ms'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.chevron_left).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.chevron_right).last);
-      await tester.pumpAndSettle();
-      expect(settings.audioDelayMs, -1000);
-      expect(settings.subtitleDelayMs, -1450);
+      expect(find.byType(SpinControl), findsNothing, reason: '内容区无行');
+      expect(find.textContaining('ms'), findsNothing, reason: '无毫秒延迟读数');
     });
 
     testWidgets('通用分区出现断点续播开关并可翻转', (tester) async {
@@ -725,7 +685,8 @@ void main() {
   /// （rowsFocusNode 注入 + 进入即聚焦 + ↑↓ 回绕 + Enter 激活）。
   ///
   /// 「行响应」断言取焦点拓扑: primaryFocus 是否下沉进分区内容子树 —
-  /// 修复形状无关（rowsFocusNode 注入或 SpinControl 聚焦均满足）。
+  /// 修复形状无关（rowsFocusNode 注入即满足；01-04 后页内无行，无
+  /// SpinControl 可聚焦）。
   group('audio 分区键盘行响应证伪 (261009-rp5)', () {
     late FakeEngine engine;
     late VideoProcessingService videoProcessing;
@@ -806,18 +767,18 @@ void main() {
     /// 契约翻转（261009-upn，2026-10-09 用户裁决本轮修复）——原缺陷锁
     /// （0895153f）的 isFalse 断言按内嵌指引翻转为 isTrue：audio 分区
     /// 行级键盘与 General 同模式（rowsFocusNode 注入 + 进入即聚焦 +
-    /// ↑↓ 回绕 + Enter 激活行）。
+    /// ↑↓/Enter 消费；01-04 移除延迟功能后页内无行，按键为空页 no-op）。
     ///
     /// 缺陷史（勿删，0895153f 证实）：`_handleContentLevelKey` 曾对非
     /// General 分区吞键、AudioSettingsContent 本体无 Focus——键盘用户
     /// 进 audio L1 后零行响应。
-    testWidgets('audio L1 发 ↑↓/Enter — 焦点下沉行级（契约翻转 · 261009-upn）', (
+    testWidgets('audio L1 发 ↑↓/Enter — 焦点下沉内容层（契约翻转 · 261009-upn）', (
       tester,
     ) async {
       await tester.pumpWidget(buildSubject());
       await tester.pumpAndSettle();
 
-      // 默认选中关于 → ↑ 到音频 → → 进 L1（进入即聚焦首行，General 同款）。
+      // 默认选中关于 → ↑ 到音频 → → 进 L1（进入即聚焦页级，General 同款）。
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
@@ -826,79 +787,27 @@ void main() {
       expect(
         isPrimaryFocusInside(AudioSettingsContent),
         isTrue,
-        reason: '翻转: 进入 audio L1 即聚焦行级（General 对照组已证 harness 可探测）',
+        reason: '翻转: 进入 audio L1 即聚焦页级（General 对照组已证 harness 可探测）',
       );
 
-      // ↓ handled 且有行响应 — 焦点保持在行级。
+      // ↓ handled — 焦点保持在内容层（空页 no-op，无行可动）。
       final downHandled = await tester.sendKeyEvent(
         LogicalKeyboardKey.arrowDown,
       );
       await tester.pumpAndSettle();
-      expect(downHandled, isTrue, reason: '↓ 由行导航消费（handled 返回）');
+      expect(downHandled, isTrue, reason: '↓ 由页级 Focus 消费（handled 返回）');
       expect(isPrimaryFocusInside(AudioSettingsContent), isTrue);
 
-      // ↑ 同样保持行级。
+      // ↑ 同样保持内容层。
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pumpAndSettle();
       expect(isPrimaryFocusInside(AudioSettingsContent), isTrue);
 
-      // Enter handled — 行 0 激活 = 交焦行值控件（延迟行无菜单/开关，
-      // 值步进专属 ←→），延迟值不动。
+      // Enter handled — 空页 no-op（无行可激活）。
       final enterHandled = await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      expect(enterHandled, isTrue, reason: 'Enter 由行导航消费（handled 返回）');
+      expect(enterHandled, isTrue, reason: 'Enter 由页级 Focus 消费（handled 返回）');
       expect(isPrimaryFocusInside(AudioSettingsContent), isTrue);
-      expect(settings.audioDelayMs, 0, reason: '行 0 激活=交焦，值步进专属 ←→');
-      expect(settings.subtitleDelayMs, 0, reason: '字幕延迟行不受影响');
-    });
-
-    /// ↑↓ 行移动首尾回绕 + Enter 交焦行值控件后 ←→ 步进（对照 General
-    /// 既有行导航用例语法；↑↓ 随时把焦点收回行级 = General「语言按钮
-    /// 权限移交」同款）。
-    ///
-    /// 行落点断言取服务写入路径（behavioral probe）：两行分别写
-    /// audioDelayMs / subtitleDelayMs — 步进落在哪行即导航在哪行。
-    testWidgets('audio 行导航 — ↑↓ 首尾回绕，Enter 交焦行值控件 ←→ 步进', (tester) async {
-      await tester.pumpWidget(buildSubject());
-      await tester.pumpAndSettle();
-
-      // 进入 audio L1（默认选中关于 → ↑ 到音频 → → 进内容层）。
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pumpAndSettle();
-      expect(isPrimaryFocusInside(AudioSettingsContent), isTrue);
-
-      // 行 0（音频延迟）Enter 交焦 → → 步进 +50ms。
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pumpAndSettle();
-      expect(settings.audioDelayMs, 50, reason: '→ 在行 0 值控件步进音频延迟');
-      expect(settings.subtitleDelayMs, 0, reason: '字幕延迟行不受影响');
-
-      // ↑ 自行 0 回绕到行 1（两行首尾回绕；焦点收回行级）。
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-      await tester.pumpAndSettle();
-      expect(isPrimaryFocusInside(AudioSettingsContent), isTrue);
-
-      // 行 1（字幕延迟）Enter 交焦 → → 步进 — 证明回绕落点确为行 1。
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-      await tester.pumpAndSettle();
-      expect(settings.subtitleDelayMs, 50, reason: '↑ 回绕后激活行 1 字幕延迟');
-      expect(settings.audioDelayMs, 50, reason: '音频延迟不受行 1 步进影响');
-
-      // ↓ 自行 1 回绕到行 0 → Enter 交焦 → ← 反向步进 50→0ms。
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pumpAndSettle();
-      expect(settings.audioDelayMs, 0, reason: '↓ 回绕后 ← 在行 0 反向步进');
-      expect(settings.subtitleDelayMs, 50, reason: '字幕延迟不受行 0 步进影响');
     });
 
     testWidgets('D-02 chrome 接入：EdgeGlow + 顶部渐变光线 + 全场景实时模糊', (tester) async {
