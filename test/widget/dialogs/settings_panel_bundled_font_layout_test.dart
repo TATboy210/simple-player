@@ -1,7 +1,7 @@
 // 设置面板布局锁 — 应用随包字体（Noto Sans SC）× 生产最小面板 280×330。
 //
 // 测试字体下量不了窄宽布局：flutter_test 默认用 Ahem，每个字形（连空格）都
-// 占 1 em，同一段文字比真实字体宽一倍以上（样本文本 356.3 px 对 164.6 px）。
+// 占 1 em，同一段文字比真实字体宽一倍以上（A 组实测 350 px 对 158 px）。
 // 测试字体下的溢出是 Ahem 的假象，不是用户看到的面板；窄宽布局溢不溢出，
 // 只有拿随包字体量才算数。
 //
@@ -148,7 +148,7 @@ void main() {
   });
 
   group('A: bundled font self-check', () {
-    test('should lay out narrower with the bundled font than without', () {
+    test('lays out narrower with the bundled font than without', () {
       final testFont = _measureSample(null);
       final bundled = _measureSample(Tokens.fontFamily);
       expect(
@@ -164,7 +164,7 @@ void main() {
   group('B: SettingsPanel at 280×330 with the bundled font', () {
     for (final locale in AppLocalizations.supportedLocales) {
       final language = locale.toLanguageTag();
-      testWidgets('should not overflow in $language', (tester) async {
+      testWidgets('does not overflow in $language', (tester) async {
         final mounted = await _collectDuring(() => _pumpPanel(tester, locale));
         expect(mounted, isEmpty, reason: '$language at mount: $mounted');
 
@@ -203,7 +203,7 @@ void main() {
 
   group('C: SpinControl at 100% text scale with the bundled font', () {
     for (final value in ['-1000 ms', '1500 ms', '0 ms']) {
-      testWidgets('should keep "$value" on one line', (tester) async {
+      testWidgets('keeps "$value" on one line', (tester) async {
         final spin = SpinControl(
           options: [value],
           currentIndex: 0,
