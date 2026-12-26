@@ -62,23 +62,15 @@ void main() {
   Object? read(String name) => engine.player.mpv.tryGetProperty(name);
 
   /// 装载 [file]，等解码器就绪并暂停，保持属性可读。
-  Future<void> openPaused(File file, {bool Function()? videoReady}) async {
+  Future<void> openPaused(File file) async {
     expect(await engine.open(file.path), isA<OpenSuccess>());
     engine.play();
     await untilValue(engine.state, (s) => s == MediaState.playing);
-    for (var i = 0; i < 100; i++) {
-      final ready = videoReady != null
-          ? videoReady()
-          : engine.player.videoParams.value != null;
-      if (ready) break;
+    bool ready() => engine.player.videoParams.value != null;
+    for (var i = 0; i < 100 && !ready(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
-    expect(
-      videoReady != null
-          ? videoReady()
-          : engine.player.videoParams.value != null,
-      isTrue,
-    );
+    expect(ready(), isTrue);
     engine.pause();
     await untilValue(engine.state, (s) => s == MediaState.paused);
   }
@@ -86,24 +78,17 @@ void main() {
   setUpAll(() {
     loadBundledLibmpvForTests();
     tmp = Directory.systemTemp.createTempSync('mpvkit_video_props');
-    landscape = y4mSample(
+    File sample(String name, int w, int h, int frames) => y4mSample(
       tmp,
-      'landscape_64x48.y4m',
-      width: 64,
-      height: 48,
-      frames: 24,
+      '${name}_${w}x$h.y4m',
+      width: w,
+      height: h,
+      frames: frames,
       edgeMarkers: true,
       centerCross: true,
     );
-    portrait = y4mSample(
-      tmp,
-      'portrait_48x64.y4m',
-      width: 48,
-      height: 64,
-      frames: 36,
-      edgeMarkers: true,
-      centerCross: true,
-    );
+    landscape = sample('landscape', 64, 48, 24);
+    portrait = sample('portrait', 48, 64, 36);
   });
   tearDownAll(() => tmp.deleteSync(recursive: true));
   setUp(
@@ -114,6 +99,36 @@ void main() {
   tearDown(() => engine.dispose());
 
   group('y4mSample 夹具', () {
+    test('带边条、十字、黑边和字幕的样本解码为 64×48', () async {
+      final file = y4mSample(
+        tmp,
+        'marked.y4m',
+        width: 64,
+        height: 48,
+        frames: 24,
+        fps: 2,
+        edgeMarkers: true,
+        centerCross: true,
+        letterbox: true,
+        subtitleBand: true,
+      );
+      await openPaused(file);
+      expect(read('video-params/w'), 64);
+      expect(read('video-params/h'), 48);
+      final bytes = file.readAsBytesSync();
+      final end = bytes.indexOf(0x0a);
+      final start = end + '\nFRAME\n'.length;
+      int y(int x, int row) => bytes[start + row * 64 + x];
+      expect([y(32, 0), y(63, 24), y(32, 47), y(0, 24)], [235, 210, 180, 100]);
+      expect([y(7, 24), y(8, 24), y(55, 24), y(56, 24)], [16, 40, 40, 16]);
+      expect([y(32, 24), y(32, 44)], [220, 235]);
+      expect(String.fromCharCodes(bytes.take(end)), contains(' F2:1 '));
+      expect(
+        File.fromUri(file.uri.resolve('marked.srt')).readAsStringSync(),
+        '1\n00:00:00,000 --> 00:00:12,000\n底部 BOTTOM\n\n',
+      );
+    });
+
     test('生成合法 YUV4MPEG2 4:2:0 灰阶帧并支持边条与中心十字', () {
       final file = y4mSample(
         tmp,
@@ -250,10 +265,7 @@ void main() {
       expect(read('keepaspect'), isTrue);
       expect(read('panscan'), 0.0);
 
-      await openPaused(
-        portrait,
-        videoReady: () => engine.player.videoParams.value != null,
-      );
+      await openPaused(portrait);
       expect(read('video-aspect-override'), closeTo(4.0 / 3.0, 1e-6));
       expect(read('keepaspect'), isTrue);
       expect(read('panscan'), 0.0);
