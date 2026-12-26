@@ -80,17 +80,20 @@ class _PanelHeader extends StatelessWidget {
 ///
 /// hover/pressed 色阶沿用旧 _NavEntry 语言（hover 渐现 bgHover、pressed
 /// 按下沉降色）；选中态 = bgHover 常驻底 + accent 图标/文字，**无竖条
-/// 指示**（v0.0.8 裁决）。灰显分区 38% 不透明 + IgnorePointer。
+/// 指示**（v0.0.8 裁决）。dimmed 只改外观（38% 不透明），不拦截指针：
+/// 不可用分区仍可进入，内容区给出说明。
 class _SettingsTabChip extends StatefulWidget {
   final _SettingsTab tab;
   final bool selected;
   final bool enabled;
+  final bool dimmed;
   final VoidCallback onTap;
 
   const _SettingsTabChip({
     required this.tab,
     required this.selected,
     required this.enabled,
+    this.dimmed = false,
     required this.onTap,
   });
 
@@ -107,7 +110,9 @@ class _SettingsTabChipState extends State<_SettingsTabChip> {
     final selected = widget.selected;
     final summary = _tabSummary(l10n);
     return Opacity(
-      opacity: widget.enabled ? 1 : Tokens.settingsTabDisabledOpacity,
+      opacity: widget.enabled && !widget.dimmed
+          ? 1
+          : Tokens.settingsTabDisabledOpacity,
       child: IgnorePointer(
         ignoring: !widget.enabled,
         child: MouseRegion(

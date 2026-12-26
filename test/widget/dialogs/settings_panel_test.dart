@@ -256,18 +256,11 @@ void main() {
     expect(find.byType(GeneralSettingsContent), findsNothing);
   });
 
-  testWidgets('video 分区保持灰显，audio 已解灰 (v0.0.8.1)', (tester) async {
+  testWidgets('无服务时 video 芯片灰显但仍可进入，内容区显示说明', (tester) async {
     await openDialog(tester);
 
-    // video 灰显占位项不可交互（Avoid captive UI）：点击无伪反馈、内容层
-    // 不进入。IgnorePointer 拦截命中是灰显行为的直接证据 ——
-    // warnIfMissed: false 显式声明「点击落空即预期」。
-    await tester.tap(find.text('视频'), warnIfMissed: false);
-    await tester.pumpAndSettle();
-    expect(find.byType(GeneralSettingsContent), findsNothing);
-    expect(find.text('mpv_kit'), findsNothing);
-
-    // 灰显语义结构锁：38% 不透明度 + IgnorePointer 保持原状。
+    // 灰显语义结构锁（无 videoProcessing 注入）：38% 不透明度保留为
+    // 「不可用」的可见状态，但 IgnorePointer 不再拦截命中 ——
     // .first 取最内层（chip 自身的 Opacity/IgnorePointer）。
     final videoOpacity = tester.widget<Opacity>(
       find.ancestor(of: find.text('视频'), matching: find.byType(Opacity)).first,
@@ -278,9 +271,15 @@ void main() {
           .ancestor(of: find.text('视频'), matching: find.byType(IgnorePointer))
           .first,
     );
-    expect(videoPointer.ignoring, isTrue);
+    expect(videoPointer.ignoring, isFalse, reason: '灰显只改外观，不拦截指针');
 
-    // audio 已解灰（v0.0.8.1）：不透明度恢复 1.0（无灰显 Opacity 修饰）。
+    // 点击一步直达内容层：缺服务时内容区给出说明而不是空白。
+    await tester.tap(find.text('视频'));
+    await tester.pumpAndSettle();
+    expect(find.byType(VideoSettingsContent), findsNothing);
+    expect(find.text('画面处理不可用'), findsOneWidget);
+
+    // audio 恒可用（可用性判定）：不透明度 1.0（无灰显 Opacity 修饰）。
     final audioOpacity = tester.widget<Opacity>(
       find.ancestor(of: find.text('音频'), matching: find.byType(Opacity)).first,
     );
@@ -343,9 +342,9 @@ void main() {
   });
 
   group('键盘交叉导航 (v0.0.8 XMB 化)', () {
-    testWidgets('L0 上下键切换分区高亮且灰显分区不可达', (tester) async {
+    testWidgets('L0 上下键按 sections 顺序移动，灰显分区键盘也可达', (tester) async {
       await openDialog(tester);
-      // 默认选中「关于」（enabled 序列 [通用, 音频, 关于] 的末位）。
+      // 默认选中「关于」（sections 顺序 general、video、audio、about 的末位）。
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
       // 到头即停：仍在「关于」。
@@ -354,8 +353,8 @@ void main() {
       );
       expect((about.decoration! as BoxDecoration).color, Tokens.bgHover);
 
-      // ↑ 回到「音频」（enabled 序列中位，v0.0.8.1 解灰后可达）。注意：
-      // ArrowUp 后须重取 widget — 旧实例的 decoration 是陈旧快照。
+      // ↑ 回到「音频」（sections 次末位）。注意：ArrowUp 后须重取 widget —
+      // 旧实例的 decoration 是陈旧快照。
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pumpAndSettle();
       final audio = tester.widget<AnimatedContainer>(
@@ -371,7 +370,15 @@ void main() {
         reason: '↑↓ 移动后旧分区失去选中底色',
       );
 
-      // 再 ↑ 回到「通用」（enabled 首位）。
+      // 再 ↑ 到「视频」：无服务时芯片灰显，但键盘不按可用性过滤。
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      final video = tester.widget<AnimatedContainer>(
+        find.byKey(const ValueKey('settings-tab-video')),
+      );
+      expect((video.decoration! as BoxDecoration).color, Tokens.bgHover);
+
+      // 再 ↑ 回到「通用」（sections 首位）。
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pumpAndSettle();
       final general = tester.widget<AnimatedContainer>(
@@ -384,7 +391,9 @@ void main() {
       var closeCount = 0;
       await openDialog(tester, onClose: () => closeCount++);
 
-      // → 直接进入「通用」内容层（默认选中关于 → ↑↑ 切到通用）。
+      // → 直接进入「通用」内容层（默认选中关于 → ↑↑↑ 切到通用）。
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
@@ -408,7 +417,9 @@ void main() {
 
     testWidgets('L1 内 → 无反应（2026-10-09 裁决）；← 返回 tag 层', (tester) async {
       await openDialog(tester);
-      // 进入「通用」内容层（默认选中关于 → ↑↑ 到通用 → →）。
+      // 进入「通用」内容层（默认选中关于 → ↑↑↑ 到通用 → →）。
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
@@ -432,8 +443,10 @@ void main() {
 
     testWidgets('General 行导航 — ↓ 高亮首行、Enter 翻转错误卡片开关', (tester) async {
       await openDialog(tester);
-      // 进入「通用」内容层（默认选中关于 → ↑↑ 到通用；进入即聚焦第 0 行
+      // 进入「通用」内容层（默认选中关于 → ↑↑↑ 到通用；进入即聚焦第 0 行
       // — 细节终裁）。
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
@@ -505,21 +518,21 @@ void main() {
       ),
     );
 
-    testWidgets('video 分区保持关闭 (bundle 注入也不例外)', (tester) async {
+    testWidgets('注入服务时视频分区可达（芯片不灰显、可点进视频页）', (tester) async {
       await tester.pumpWidget(buildInjectedSubject());
       await tester.pumpAndSettle();
 
-      // 入口灰显: 点击不切换内容层.
-      await tester.tap(find.text('视频'), warnIfMissed: false);
-      await tester.pumpAndSettle();
-      expect(find.byType(VideoSettingsContent), findsNothing);
-
+      // 有 videoProcessing 注入：芯片不灰显，点击一步直达视频内容层。
       final videoOpacity = tester.widget<Opacity>(
         find
             .ancestor(of: find.text('视频'), matching: find.byType(Opacity))
             .first,
       );
-      expect(videoOpacity.opacity, 0.38);
+      expect(videoOpacity.opacity, 1.0);
+
+      await tester.tap(find.text('视频'));
+      await tester.pumpAndSettle();
+      expect(find.byType(VideoSettingsContent), findsOneWidget);
     });
 
     testWidgets('audio 分区可进入 — 页面为空壳：无内容行', (tester) async {
@@ -650,7 +663,8 @@ void main() {
     testWidgets('VideoSettingsContent 组件级 — 滑条变化写入 VideoProcessingService', (
       tester,
     ) async {
-      // 分区入口已按用户裁决关闭, 组件本身的服务写入契约独立验证.
+      // 分区入口的可达性由 settings_panel_video_entry_test.dart 锁住；组件
+      // 本身的服务写入契约独立验证.
       await tester.pumpWidget(
         MaterialApp(
           locale: const Locale('zh'),
@@ -748,7 +762,9 @@ void main() {
       await tester.pumpWidget(buildSubject());
       await tester.pumpAndSettle();
 
-      // 默认选中关于 → ↑↑ 到通用 → → 进 L1（General 进入即聚焦首行）。
+      // 默认选中关于 → ↑↑↑ 到通用 → → 进 L1（General 进入即聚焦首行）。
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);

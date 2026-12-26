@@ -7,11 +7,5 @@ enum _SettingsTab { general, video, audio, about }
 /// L0 tag 层（竖排分区入口）→ L1 内容层（从右滑入覆盖，tag 层虚化后退）。
 enum _PanelLevel { tags, content }
 
-/// 键盘可达分区 — audio 页保留但延迟功能已移除（01-04：页可达、页内
-/// 暂无内容项；261009-upn 起行级键盘亦可达，与 General 同模式），video
-/// 仍灰显（视频处理走控制层，无面板内容需求）.
-const List<_SettingsTab> _enabledTabs = [
-  _SettingsTab.general,
-  _SettingsTab.audio,
-  _SettingsTab.about,
-];
+// 可用性不再有静态分区表：唯一出处是 SettingsTabAvailability（02-04），
+// 键盘按它的 `sections` 顺序移动且不按可用性过滤；此处不得再放第二张表。

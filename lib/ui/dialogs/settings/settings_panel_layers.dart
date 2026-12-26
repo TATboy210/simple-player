@@ -135,11 +135,16 @@ class _ContentLayerSlot extends StatelessWidget {
 /// L0 tag 层 — 竖排分区入口，撑满内容区（水平对称居中），
 /// 宽度随面板/窗口响应；摘要跑马灯的滚动空间随之联动.
 class _TagLayer extends StatelessWidget {
-  const _TagLayer({required this.selected, required this.onTapTab});
+  const _TagLayer({
+    required this.selected,
+    required this.services,
+    required this.onTapTab,
+  });
 
   final _SettingsTab selected;
+  final SettingsServicesBundle? services;
 
-  /// 点击任意 enabled tag — 宿主一步直达选中并进入内容层.
+  /// 点击任意 tag — 宿主一步直达选中并进入内容层.
   final ValueChanged<_SettingsTab> onTapTab;
 
   @override
@@ -153,7 +158,9 @@ class _TagLayer extends StatelessWidget {
             _SettingsTabChip(
               tab: tab,
               selected: selected == tab,
-              enabled: _enabledTabs.contains(tab),
+              // 芯片恒可进入：灰显只是不可用的可见状态，鼠标与键盘都不拦。
+              enabled: true,
+              dimmed: !SettingsTabAvailability.isAvailable(tab.name, services),
               onTap: () => onTapTab(tab),
             ),
         ],

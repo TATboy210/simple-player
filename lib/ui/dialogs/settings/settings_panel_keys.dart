@@ -17,6 +17,9 @@ mixin _PanelKeyHandling on State<SettingsPanel> {
   /// Audio 分区行导航焦点.
   FocusNode get _audioRowsFocusNode;
 
+  /// Video 分区行导航焦点.
+  FocusNode get _videoRowsFocusNode;
+
   /// 切换分区（同时失效缓存、发布导航）.
   void _changeSelected(_SettingsTab tab);
 
@@ -26,11 +29,11 @@ mixin _PanelKeyHandling on State<SettingsPanel> {
   /// L1 → L0.
   void _backToTags();
 
-  /// 分区 → 行导航焦点节点；video/about 无行导航返回 null.
+  /// 分区 → 行导航焦点节点；about 无行导航返回 null.
   FocusNode? _rowsNodeFor(_SettingsTab tab) => switch (tab) {
     _SettingsTab.general => _rowsFocusNode,
     _SettingsTab.audio => _audioRowsFocusNode,
-    _SettingsTab.video => null,
+    _SettingsTab.video => _videoRowsFocusNode,
     _SettingsTab.about => null,
   };
 
@@ -55,14 +58,23 @@ mixin _PanelKeyHandling on State<SettingsPanel> {
         : _handleContentLevelKey(key);
   }
 
-  /// L0 — ↑↓ 在 tag 列间移动（enabled 集合内到头即停），→ 或 Enter/Space
-  /// 进入内容层；← handled 空操作（ignored 会冒泡成 seek）；Esc 冒泡退出全屏.
+  /// L0 — ↑↓ 按 [SettingsTabAvailability.sections] 的顺序在四个分区之间移动
+  /// （不按可用性过滤；不可用分区仍可进入，由内容区说明），到头即停；
+  /// → 或 Enter/Space 进入内容层；← handled 空操作（ignored 会冒泡成 seek）；
+  /// Esc 冒泡退出全屏.
   KeyEventResult _handleTagsLevelKey(LogicalKeyboardKey key) {
     if (_isVerticalArrow(key)) {
       final dir = key == LogicalKeyboardKey.arrowDown ? 1 : -1;
-      final index = _enabledTabs.indexOf(_selected);
-      final next = (index + dir).clamp(0, _enabledTabs.length - 1);
-      if (next != index) _changeSelected(_enabledTabs[next]);
+      final sections = SettingsTabAvailability.sections;
+      final current = sections.indexOf(_selected.name);
+      // 索引小于 0（未知分区名）按 0 处理.
+      final index = current < 0 ? 0 : current;
+      final next = (index + dir).clamp(0, sections.length - 1);
+      if (next != index) {
+        _changeSelected(
+          _SettingsTab.values.firstWhere((tab) => tab.name == sections[next]),
+        );
+      }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowRight || _isActivateKey(key)) {
@@ -77,8 +89,8 @@ mixin _PanelKeyHandling on State<SettingsPanel> {
 
   /// L1 — → handled 空操作（用户裁决 2026-10-09：详情页内 → 不再切分区，
   /// 进出详情只经 →/Enter 进、← 退）；← 返回 tag 层；↑↓/Enter/Space 交给
-  /// rows 节点（General/audio 后代先消费，未聚焦则聚焦下沉行级）；
-  /// video/about 分区同键 handled 空操作（防泄漏）；Esc 冒泡宿主退出全屏
+  /// rows 节点（General/audio/video 后代先消费，未聚焦则聚焦下沉行级）；
+  /// about 分区同键 handled 空操作（防泄漏）；Esc 冒泡宿主退出全屏
   /// （返回专属 ← 键）.
   KeyEventResult _handleContentLevelKey(LogicalKeyboardKey key) {
     if (key == LogicalKeyboardKey.arrowRight) {
@@ -90,8 +102,8 @@ mixin _PanelKeyHandling on State<SettingsPanel> {
       return KeyEventResult.handled;
     }
     if (_isVerticalArrow(key) || _isActivateKey(key)) {
-      // 行导航分区（General/audio）焦点滞留面板级时下沉行级；
-      // video/about 维持 handled 空操作（键盘不可达分区防泄漏）.
+      // 行导航分区（General/audio/video）焦点滞留面板级时下沉行级；
+      // about 维持 handled 空操作（无行可导航，防泄漏）.
       final rowsNode = _rowsNodeFor(_selected);
       if (rowsNode != null && !rowsNode.hasFocus) rowsNode.requestFocus();
       return KeyEventResult.handled;

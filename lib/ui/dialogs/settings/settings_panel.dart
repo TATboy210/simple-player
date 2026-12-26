@@ -54,13 +54,10 @@ class SettingsServicesBundle {
 ///   hover/pressed 色阶语言，无选中竖条
 /// - L1 内容层：从右滑入覆盖标题行以下区域，
 ///   L0 后退（左移+微缩）淡出至完全消失（纯渲染层动画，零新增 GPU）
-/// - 键盘：→ 进入 L1 / 切下一分区；L1 ← 返回 L0；↑↓ 选条目（General
-///   分区经 [GeneralSettingsContent.rowsFocusNode] 下沉消费）、Enter/Space
-///   激活；Esc 任何层级冒泡宿主，仅退出全屏；面板聚焦期间 Space 不再
-///   透传播放/暂停
-/// - 灰显分区（video）键盘不可达：←→/↑↓ 只在 enabled 集合内移动
-///   （键盘绕过 IgnorePointer，必须显式过滤）；audio 行级键盘可达
-///   （261009-upn：rowsFocusNode 注入，General 同模式）
+/// - 键盘：→ 进入 L1；L1 ← 返回 L0；↑↓ 在四个分区间按 sections 顺序移动
+///   （不按可用性过滤）并在 L1 内下沉行级、Enter/Space 激活；Esc 任何层级
+///   冒泡宿主，仅退出全屏；面板聚焦期间 Space 不再透传播放/暂停
+/// - 不可用分区（无视频服务）仍可进入：芯片只灰显外观，内容区给说明
 ///
 /// 焦点纪律：面板从不调用 unfocus——隐藏时由宿主
 /// （PlayerVideoControls 监听 settingsVisible）显式 requestFocus 归还，
@@ -128,6 +125,10 @@ class _SettingsPanelState extends State<SettingsPanel>
   @override
   final FocusNode _audioRowsFocusNode = FocusNode(
     debugLabel: 'SettingsPanelAudioRows',
+  );
+  @override
+  final FocusNode _videoRowsFocusNode = FocusNode(
+    debugLabel: 'SettingsPanelVideoRows', // 独立节点：过渡期两分区内容并存
   );
 
   /// 面板装饰 — 控制栏同款 playing 装饰, 静态缓存 (同 PlaylistPanel).
@@ -270,9 +271,9 @@ class _SettingsPanelState extends State<SettingsPanel>
       // 重开面板：焦点回面板级（宿主在关闭时已归还外层；此处为打开侧接力）.
       if (widget.visible) _requestPanelFocusWhenReady();
     }
-    // services 替换 → 内容层缓存失效（分区内容依赖 services 注入）。
-    // 注意：visible 翻转/宿主重建**不**失效——这正是打开帧零重建的关键。
-    if (oldWidget.services != widget.services) _contentLayerCache = null;
+    // services 替换 → 两层缓存都失效（芯片灰显与内容层都依赖 services）。
+    // visible 翻转/宿主重建**不**失效——这正是打开帧零重建的关键。
+    if (oldWidget.services != widget.services) _invalidateLayerCaches();
   }
 
   @override
@@ -289,6 +290,7 @@ class _SettingsPanelState extends State<SettingsPanel>
     _focusNode.dispose();
     _rowsFocusNode.dispose();
     _audioRowsFocusNode.dispose();
+    _videoRowsFocusNode.dispose();
     _motion.dispose();
     super.dispose();
   }
@@ -307,8 +309,8 @@ class _SettingsPanelState extends State<SettingsPanel>
     _recordNavigation();
   }
 
-  /// L0 → L1（点 tag / Enter）— 进入即聚焦 General/audio 首行
-  /// （键盘 ↑↓ 立即可用；video/about 无行导航不聚焦）.
+  /// L0 → L1（点 tag / Enter）— 进入即聚焦行导航分区首行
+  /// （键盘 ↑↓ 立即可用；about 无行导航不聚焦）.
   @override
   void _enterContent() {
     setState(() => _level = _PanelLevel.content);
@@ -431,7 +433,11 @@ class _SettingsPanelState extends State<SettingsPanel>
   /// Key 供测试断言缓存命中（实例 identity）。
   Widget _cachedTagLayer() => _tagLayerCache ??= RepaintBoundary(
     key: ValueKey('settings-l0-boundary-${_selected.name}'),
-    child: _TagLayer(selected: _selected, onTapTab: _onTagTapped),
+    child: _TagLayer(
+      selected: _selected,
+      services: widget.services,
+      onTapTab: _onTagTapped,
+    ),
   );
 
   /// L1 内容层缓存取用 — 同上；AnimatedSwitcher + 当前分区内容子树。
