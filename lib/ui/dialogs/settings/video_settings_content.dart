@@ -326,6 +326,7 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                         _buildAspectRatioRow(l10n, mode),
                   ),
                 ),
+                VideoSettingNote(text: l10n.aspectFillUnverified),
                 _row(
                   6,
                   ValueListenableBuilder<bool>(
@@ -341,18 +342,7 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                 if (widget.settings case final settings?) ...[
                   _row(7, _buildHardwareDecodingRow(l10n, settings)),
                   // 硬解单列 — 开关行下方明示「重置画面不会更改硬件解码」。
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: Tokens.spSm,
-                    ),
-                    child: Text(
-                      l10n.resetVideoNote,
-                      style: const TextStyle(
-                        color: Tokens.textSecondary,
-                        fontSize: Tokens.fontCaption,
-                      ),
-                    ),
-                  ),
+                  VideoSettingNote(text: l10n.resetVideoNote),
                 ],
                 const SizedBox(height: Tokens.spSm),
                 Align(
@@ -402,17 +392,34 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
     );
   }
 
-  /// 宽高比行 — 六模式 SpinControl (stretch/cropFill 引擎侧诚实降级).
+  /// 拉伸与裁剪填充须先在实机上确认画面几何，暂不开放选择。
+  static const _selectableAspects = [
+    AspectRatioMode.keepOriginal,
+    AspectRatioMode.ratio4_3,
+    AspectRatioMode.ratio16_9,
+    AspectRatioMode.ratio21_9,
+  ];
+
+  /// 旧值仅作为当前值放在左边界，向右切到原始后即从列表消失。
   Widget _buildAspectRatioRow(AppLocalizations l10n, AspectRatioMode mode) {
-    final modes = AspectRatioMode.values;
-    final index = modes.indexOf(mode).clamp(0, modes.length - 1);
+    final modes = _selectableAspects.contains(mode)
+        ? _selectableAspects
+        : [mode, ..._selectableAspects];
+    String label(String raw) => _aspectLabel(l10n, raw);
+
     return VideoSettingNavRow(
       label: l10n.aspectRatio,
       child: SpinControl(
         options: [for (final m in modes) m.name],
-        currentIndex: index,
-        formatValue: (raw) => _aspectLabel(l10n, raw),
-        onChanged: (i) => widget.videoProcessing.updateAspectRatio(modes[i]),
+        currentIndex: modes.indexOf(mode),
+        formatValue: label,
+        semanticFormatterCallback: label,
+        onChanged: (i) {
+          final next = modes[i];
+          if (_selectableAspects.contains(next)) {
+            widget.videoProcessing.updateAspectRatio(next);
+          }
+        },
       ),
     );
   }
@@ -421,8 +428,12 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
   static String _aspectLabel(AppLocalizations l10n, String raw) =>
       switch (AspectRatioMode.values.firstWhere((m) => m.name == raw)) {
         AspectRatioMode.keepOriginal => l10n.aspectRatioOriginal,
-        AspectRatioMode.stretch => l10n.aspectRatioStretch,
-        AspectRatioMode.cropFill => l10n.aspectRatioCropFill,
+        AspectRatioMode.stretch => l10n.aspectModeUnverified(
+          l10n.aspectRatioStretch,
+        ),
+        AspectRatioMode.cropFill => l10n.aspectModeUnverified(
+          l10n.aspectRatioCropFill,
+        ),
         AspectRatioMode.ratio4_3 => '4:3',
         AspectRatioMode.ratio16_9 => '16:9',
         AspectRatioMode.ratio21_9 => '21:9',
