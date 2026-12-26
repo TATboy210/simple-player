@@ -13,7 +13,7 @@ part of 'mpv_kit_engine.dart';
 /// 引擎自建 notifier 实例, getter 恒返回同一实例; 它们由 [Player] 的
 /// MpvState 流与 mpv 事件写入, 绝不包装.
 abstract class _MpvKitState implements MediaEngine, SeekIntent {
-  _MpvKitState(this._player, this._fileExists);
+  _MpvKitState(this._player, this._fileExists, this._seekIntentClock);
 
   /// 失败条目存在性探测 — 生产走异步 `File.exists`; 测试可注入可控延迟的
   /// 假探测以确定性复现"探测晚于熔断完成"的竞态.
@@ -62,16 +62,54 @@ abstract class _MpvKitState implements MediaEngine, SeekIntent {
   /// 断点续播起播位置门闩 — 管理 mpv `start` 属性的设置与清除时机 (见 [ResumeStartGate]).
   final ResumeStartGate _resumeStart = ResumeStartGate();
 
-  /// 未确认 seek 意图 ([SeekIntent]) — 最后一次 [seekTo] 的目标 (ms)。
+  /// 未确认 seek 意图 ([SeekIntent]) — 最后一次 [seekTo] 的目标 (ms) 与记录时刻。
   ///
   /// mpv 的 time-pos 回流滞后于拖动 (精确 seek 需解码到目标帧),「拖到中段
   /// → 立刻关窗」时镜像仍是拖动前旧值 (UAT ② 实锤: Sintel 888s 只记了
-  /// 4125ms)。seekTo 写入; 位置回流确认 (≈目标) 或换片 (start-file) 清除;
-  /// seek 失败清除。非 null 期间 = 镜像尚未确认, 断点落盘以意图为准。
+  /// 4125ms)。seekTo 写入; 清除条件: 位置回流落入目标 ±[_seekConfirmToleranceMs]
+  /// (确认)、换片 (start-file)、seek 失败。非 null 期间 = 镜像尚未确认,
+  /// 断点落盘以意图为准。
+  ///
+  /// 超龄兜底: 回流始终落不进容差时 (拖到片尾触发 EOF、seek 未被执行、
+  /// 落点偏差超过容差), 意图会一直挂着 — 超过 [_seekIntentMaxAge] 即视为
+  /// 作废, 之后断点照常取镜像, 旧 seek 目标不会被当成最新位置落盘。
   int? _lastSeekTargetMs;
+  DateTime? _lastSeekAt;
 
+  /// 意图时钟 — 测试注入以确定性复现超龄 (生产恒为真实时钟)。
+  final DateTime Function() _seekIntentClock;
+
+  /// 未确认意图的信任窗口 — 覆盖本地媒体精确 seek 的回流耗时 (通常 1s 内)。
+  static const Duration _seekIntentMaxAge = Duration(seconds: 10);
+
+  /// 回流确认容差 (ms) — 报告值落入目标 ±本值即视为确认, 不区分新旧位置:
+  /// 拖动前的旧位置恰好落在窗口内时断点误差不超过本值。
+  static const int _seekConfirmToleranceMs = 1500;
+
+  /// 未确认且未超龄的 seek 目标; null = 无可用意图 (断点取镜像)。
   @override
-  int? get lastSeekTargetMs => _lastSeekTargetMs;
+  int? get lastSeekTargetMs {
+    final target = _lastSeekTargetMs;
+    if (target == null) return null;
+    final recordedAt = _lastSeekAt;
+    if (recordedAt != null &&
+        _seekIntentClock().difference(recordedAt) > _seekIntentMaxAge) {
+      return null;
+    }
+    return target;
+  }
+
+  /// 记录未确认 seek 意图 (见 [_lastSeekTargetMs]).
+  void _recordSeekIntent(int targetMs) {
+    _lastSeekTargetMs = targetMs;
+    _lastSeekAt = _seekIntentClock();
+  }
+
+  /// 清除未确认 seek 意图 — 确认 / 换片 / 夶败三处出口共用.
+  void _clearSeekIntent() {
+    _lastSeekTargetMs = null;
+    _lastSeekAt = null;
+  }
 
   /// 最近下发给 mpv 的 volume 值 (0~100) — 用于识别 mpv 属性回流的"回声".
   ///

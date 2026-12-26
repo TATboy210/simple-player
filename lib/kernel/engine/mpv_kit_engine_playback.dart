@@ -131,13 +131,18 @@ mixin _MpvKitPlayback on _MpvKitState {
   Future<void> seekTo(int ms) async {
     if (_disposed) return;
     final dur = _duration.value;
-    if (_state.value == MediaState.idle || dur <= 0) return;
+    final state = _state.value;
+    // completed = 换曲间隙 (keep-open=no 下 mpv 已卸载文件, 时长镜像还是旧值):
+    // 此刻的拖动若放行, 会改写镜像、留下意图并向空闲的 mpv 发 seek。
+    if (state == MediaState.idle || state == MediaState.completed || dur <= 0) {
+      return;
+    }
     final clamped = ms.clamp(0, dur);
     // 乐观定位: 立即反馈 UI; time-pos 回流纠正.
     _position.value = clamped;
     // 记录未确认 seek 意图 — 回流滞后窗口内断点落盘以意图为准 (见
-    // [_lastSeekTargetMs]); 回流确认或失败后清除。
-    _lastSeekTargetMs = clamped;
+    // [_lastSeekTargetMs]); 回流确认、失败或超龄后不再采用。
+    _recordSeekIntent(clamped);
     try {
       // `absolute` 不带 +keyframes: mpv 默认对绝对 seek 走精确 (hr-seek).
       await _player.mpv.commandAsync([
@@ -146,7 +151,7 @@ mixin _MpvKitPlayback on _MpvKitState {
         'absolute',
       ]).result;
     } on MpvException catch (error) {
-      _lastSeekTargetMs = null; // seek 没发生 — 意图不得残留
+      _clearSeekIntent(); // seek 没发生 — 意图不得残留
       _lastError.value = PlaybackError(
         PlaybackErrorCode.seekFailed,
         '跳转失败: $error',

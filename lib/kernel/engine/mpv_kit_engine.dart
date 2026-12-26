@@ -60,9 +60,11 @@ class MpvKitEngine extends _MpvKitState
   /// 视频输出须另行 `await attachVideo()` — 渲染上下文创建是异步的.
   ///
   /// [fileExists] 仅供测试注入失败条目存在性探测 (默认异步 `File.exists`).
+  /// [seekIntentClock] 仅供测试注入未确认 seek 意图的时钟 (默认真实时钟).
   MpvKitEngine({
     Map<String, String> playerOptions = const {},
     @visibleForTesting Future<bool> Function(String path)? fileExists,
+    @visibleForTesting DateTime Function()? seekIntentClock,
   }) : super(
          // 关闭 libmpv 原生位置记忆：断点由 app 的 PlaylistCoordinator 统一管理
          // (列表内切换 mpv 不保存位置, 双源会冲突); 起播位置经 `start` 属性下发。
@@ -71,6 +73,7 @@ class MpvKitEngine extends _MpvKitState
            resume: const MpvResumeOptions(enabled: false, saveOnQuit: false),
          ),
          fileExists ?? ((path) => File(path).exists()),
+         seekIntentClock ?? DateTime.now,
        ) {
     _subscribe();
   }

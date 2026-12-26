@@ -9,6 +9,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:simple_player_flutter/kernel/engine/media_state.dart';
 import 'package:simple_player_flutter/kernel/engine/mpv_kit_engine.dart';
 import 'package:simple_player_flutter/kernel/engine/open_result.dart';
 
@@ -118,6 +119,66 @@ void main() {
       unawaited(seekDone);
       await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(engine.lastSeekTargetMs, isNull);
+    });
+  });
+
+  group('seekTo 在完成态是空操作', () {
+    test('播完换曲间隙的 seekTo 不写镜像、不留意图、不下发命令', () async {
+      final files = [wavFile(tmp, 'eof0.wav', ms: 600).path];
+      // completed 只是 end-file 到下一次 start-file 之间的瞬态 (loopAll 下
+      // mpv 随即重播同一文件) — 同步段内挂监听, 在通知回调里当场尝试
+      // seek 才能确定性地命中它。
+      final hit = Completer<void>();
+      var positionBeforeSeek = -1;
+      var positionAfterSeek = -1;
+      var intentAfterSeek = -1;
+      void attempt() {
+        if (engine.state.value != MediaState.completed) return;
+        engine.state.removeListener(attempt);
+        positionBeforeSeek = engine.position.value;
+        unawaited(engine.seekTo(300));
+        // 乐观写镜像与记意图都在 seekTo 的首个 await 之前 — 同步可读。
+        positionAfterSeek = engine.position.value;
+        intentAfterSeek = engine.lastSeekTargetMs ?? -1;
+        hit.complete();
+      }
+
+      engine.state.addListener(attempt);
+      expect(await engine.openPlaylist(files), isA<OpenSuccess>());
+      engine.play();
+      await hit.future.timeout(const Duration(seconds: 10));
+      // 命令若已下发, 给它一个落定或报错的窗口再读 lastError。
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+
+      expect(positionAfterSeek, positionBeforeSeek);
+      expect(intentAfterSeek, -1);
+      expect(engine.lastError.value, isNull);
+    });
+  });
+
+  group('未确认 seek 意图的超龄作废', () {
+    test('意图超过窗口后不再报告 — 残留意图不得覆盖真实位置', () async {
+      var now = DateTime(2026, 12, 26, 12);
+      // setUp 建的引擎走真实时钟 — 换成可控时钟的实例 (tearDown 释放后者)。
+      engine.dispose();
+      engine = MpvKitEngine(
+        playerOptions: const {'vo': 'null', 'ao': 'null'},
+        seekIntentClock: () => now,
+      );
+      final files = [wavFile(tmp, 'age0.wav', ms: 8000).path];
+      expect(await engine.openPlaylist(files), isA<OpenSuccess>());
+      engine.play();
+      await untilValue(engine.position, (ms) => ms > 500);
+
+      // 同步段内推进时钟 (回流尚未到达): 窗口 (10s) 内的意图照常可读, 越过
+      // 窗口即作废 — 之后即使从未被回流确认, 也不会被当成最新位置落盘。
+      final seekDone = engine.seekTo(6000);
+      expect(engine.lastSeekTargetMs, 6000);
+      now = now.add(const Duration(seconds: 9));
+      expect(engine.lastSeekTargetMs, 6000);
+      now = now.add(const Duration(seconds: 2));
+      expect(engine.lastSeekTargetMs, isNull);
+      await seekDone;
     });
   });
 }

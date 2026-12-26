@@ -23,11 +23,13 @@ extension _MpvKitBridge on _MpvKitState {
     _listen(p.position.stream, (d) {
       final ms = d.inMilliseconds;
       _position.value = ms;
-      // 回流确认 seek 意图: 报告值 ≈ 目标 → 镜像已是真相, 意图清除。
-      // (误差 1.5s 容许起播推进; 之后的自然播放超出容差也不会误判。)
+      // 回流确认 seek 意图: 报告值落入目标 ±容差即清除, 不区分新旧位置 —
+      // 拖动前的旧位置恰好落在窗口内时也算确认 (断点误差不超过容差);
+      // 落不进窗口的回流不清除, 意图靠超龄作废。
       final target = _lastSeekTargetMs;
-      if (target != null && (ms - target).abs() <= 1500) {
-        _lastSeekTargetMs = null;
+      if (target != null &&
+          (ms - target).abs() <= _MpvKitState._seekConfirmToleranceMs) {
+        _clearSeekIntent();
       }
     });
     _listen(p.duration.stream, (d) {
@@ -75,7 +77,7 @@ extension _MpvKitBridge on _MpvKitState {
     switch (e) {
       case StartFileEvent():
         _resumeStart.onStartFile();
-        _lastSeekTargetMs = null; // 上一文件的 seek 意图随换片作废
+        _clearSeekIntent(); // 上一文件的 seek 意图随换片作废
         _onPlaying(!_player.paused.value);
       case FileLoadedEvent():
         _openFailureBreaker.reset();
