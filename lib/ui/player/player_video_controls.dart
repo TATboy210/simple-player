@@ -30,7 +30,9 @@ import 'workspace_menu_session.dart';
 /// 控制层由 Stack 组合空状态、控制栏、错误提示和鼠标唤起区域:
 /// - 播放/位置/时长/倍速(读): [PlayerControlsState] 订阅 `player.stream`
 /// - 播放/暂停、快退、快进(写): 经 [PlayerActions] 进入 PlaybackController 门面
-/// - 进度条 seek/倍速(写): 经端口直写 `player`，保留低延迟精细交互
+/// - 进度条 seek(写): 走引擎 ([PlayerControlsState.seek] — 拖动意图须被
+///   断点采样器同步获知), 不直写 `player`
+/// - 倍速(写): 经端口直写 `player`，保留低延迟精细交互
 /// - 音量/静音(读写): 走 [MediaEngine] 单一数据源(感知曲线 + 原生静音,
 ///   v0.0.8.1 — 双源线性换算会使滑条漂移到 mpv 立方空间)
 /// - isFullscreen: 由 [WindowMode] 单一数据源驱动(图标/auto-hide/cursor/

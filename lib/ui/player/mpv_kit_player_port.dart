@@ -12,7 +12,7 @@ import '../../kernel/window_bridge/window_bridge.dart';
 ///
 /// 控制栏展示状态直连 Player 的 MpvState 流，避免引擎镜像状态带来的帧间延迟；基础
 /// 播放命令则经 [PlayerActions] 统一进入项目播放控制门面。本端口只保留
-/// 进度条 seek-hold 与倍速所需的直接 Player 操作。
+/// 倍速所需的直接 Player 操作 (seek 已收口到引擎)。
 abstract interface class PlayerPort {
   /// 播放状态流
   Stream<bool> get playing;
@@ -115,7 +115,7 @@ final class MpvKitVideoControlsPort implements VideoControlsPort {
 ///
 /// 流来自 [MpvState.stream] (不回放当前值), 快照来自 [MpvState.value];
 /// `playing` 取 `!paused && !idle`. 基础播放命令由 PlaybackController 门面负责, 本端口
-/// 只保留进度条 seek-hold 与倍速所需的直接操作.
+/// 只保留倍速所需的直接操作 (seek 已收口到引擎).
 class MpvKitPlayerPort implements PlayerPort {
   MpvKitPlayerPort(this._player);
 
