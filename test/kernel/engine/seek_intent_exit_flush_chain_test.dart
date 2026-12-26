@@ -137,12 +137,14 @@ void main() {
 }
 
 Future<void> _delete(Directory dir) async {
-  // 续播起播后协调器的节流落盘可能在途, Windows 上文件句柄晚几毫秒才释放.
+  // 续播起播后协调器的落盘可能在途 (dispose 拦不住已入队的保存): 保存走
+  // `.part` → flush → rename, 句柄未释放时删除报 sharing violation, 在途
+  // 保存新建 `.part` 时删除报「目录不是空的」(errno 145) — 两种都要等.
   for (var attempt = 0; attempt < 40; attempt++) {
     try {
       if (await dir.exists()) await dir.delete(recursive: true);
       return;
-    } on PathAccessException {
+    } on FileSystemException {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
   }
