@@ -40,19 +40,19 @@ class VideoProcessingService {
   // ── 更新方法 — copyWith 生成新状态 ──
   // 每个方法创建新的 VideoProcessingState 实例，不修改原对象（不可变模式）
 
-  /// 更新亮度值（-1.0 ~ 1.0）
+  /// 更新亮度值（−1..1，0 为中性）
   void updateBrightness(double v) =>
       state.value = state.value.copyWith(brightness: v);
 
-  /// 更新对比度值（0.0 ~ 2.0）
+  /// 更新对比度值（−1..1，0 为中性）
   void updateContrast(double v) =>
       state.value = state.value.copyWith(contrast: v);
 
-  /// 更新饱和度值（0.0 ~ 3.0）
+  /// 更新饱和度值（−1..1，0 为中性）
   void updateSaturation(double v) =>
       state.value = state.value.copyWith(saturation: v);
 
-  /// 更新色调值（-180.0 ~ 180.0）
+  /// 更新色调值（−1..1，0 为中性）
   void updateHue(double v) => state.value = state.value.copyWith(hue: v);
 
   /// 更新去隔行开关
@@ -91,7 +91,7 @@ class VideoProcessingService {
     _engine.setAspectRatio(v.aspectRatioMode.mdkValue);
   }
 
-  /// 释放资源 — 取消防抖定时器，注销监听器，释放 ValueNotifier
+  /// 释放资源 — 注销监听器，释放 ValueNotifier
   void dispose() {
     if (_disposed) return;
     _disposed = true;

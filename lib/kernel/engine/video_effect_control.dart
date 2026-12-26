@@ -28,7 +28,7 @@ abstract class VideoEffectControl {
   ///
   /// - `ratio`: aspect ratio value (e.g. 16/9, 4/3).
   /// - Side effect: applies ratio to the underlying player renderer.
-  /// - Note: 只写 mpv `video-aspect-override`, 不影响 mediaInfo 里的源分辨率.
+  /// - Note: 写 mpv `video-aspect-override`、`keepaspect`、`panscan` 三条属性，不影响 mediaInfo 里的源分辨率.
   /// - No-op when the engine is disposed.
   void setAspectRatio(double ratio);
 
