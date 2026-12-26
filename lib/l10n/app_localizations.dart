@@ -1468,6 +1468,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Entries are no longer in the playlist'**
   String get playlistEntriesGone;
+
+  /// Accessible name and tooltip of the per-row reset button on a video color row
+  ///
+  /// In en, this message translates to:
+  /// **'Reset {label}'**
+  String resetVideoField(String label);
+
+  /// Accessible name of the reset-all button on the video settings page
+  ///
+  /// In en, this message translates to:
+  /// **'Reset brightness, contrast, saturation, hue, rotation, aspect ratio and deinterlacing'**
+  String get resetAllVideoSemantics;
+
+  /// Note under the hardware decoding switch stating that resetting the picture does not change hardware decoding
+  ///
+  /// In en, this message translates to:
+  /// **'Resetting the picture does not change hardware decoding.'**
+  String get resetVideoNote;
+
+  /// Screen reader state word for a color value at the neutral point
+  ///
+  /// In en, this message translates to:
+  /// **'neutral'**
+  String get videoValueNeutral;
+
+  /// Screen reader state word for a color value above the neutral point
+  ///
+  /// In en, this message translates to:
+  /// **'above neutral'**
+  String get videoValueAbove;
+
+  /// Screen reader state word for a color value below the neutral point
+  ///
+  /// In en, this message translates to:
+  /// **'below neutral'**
+  String get videoValueBelow;
+
+  /// Screen reader value combining the signed numeric value with its state word
+  ///
+  /// In en, this message translates to:
+  /// **'{value}, {state}'**
+  String videoValueSemantic(String value, String state);
 }
 
 class _AppLocalizationsDelegate

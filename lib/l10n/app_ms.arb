@@ -242,5 +242,12 @@
     }
   },
   "batchDeleteConfirmAction": "Sahkan pemadaman",
-  "playlistEntriesGone": "Entri sudah tiada dalam senarai main"
+  "playlistEntriesGone": "Entri sudah tiada dalam senarai main",
+  "resetVideoField": "Set semula {label}",
+  "resetAllVideoSemantics": "Set semula kecerahan, kontras, ketepuan, rona, putaran, nisbah aspek dan deinterlace",
+  "resetVideoNote": "Menetapkan semula gambar tidak mengubah dekod perkakasan.",
+  "videoValueNeutral": "neutral",
+  "videoValueAbove": "di atas neutral",
+  "videoValueBelow": "di bawah neutral",
+  "videoValueSemantic": "{value}, {state}"
 }

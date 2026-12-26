@@ -242,5 +242,12 @@
     }
   },
   "batchDeleteConfirmAction": "Confirmar eliminación",
-  "playlistEntriesGone": "Las entradas ya no están en la lista de reproducción"
+  "playlistEntriesGone": "Las entradas ya no están en la lista de reproducción",
+  "resetVideoField": "Restablecer {label}",
+  "resetAllVideoSemantics": "Restablecer brillo, contraste, saturación, tono, rotación, relación de aspecto y desentrelazado",
+  "resetVideoNote": "Restablecer la imagen no cambia la decodificación por hardware.",
+  "videoValueNeutral": "neutro",
+  "videoValueAbove": "por encima de neutro",
+  "videoValueBelow": "por debajo de neutro",
+  "videoValueSemantic": "{value}, {state}"
 }

@@ -729,4 +729,31 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get playlistEntriesGone => 'Các mục không còn trong danh sách phát';
+
+  @override
+  String resetVideoField(String label) {
+    return 'Đặt lại $label';
+  }
+
+  @override
+  String get resetAllVideoSemantics =>
+      'Đặt lại độ sáng, tương phản, độ bão hòa, sắc độ, xoay, tỷ lệ khung hình và khử xen kẽ';
+
+  @override
+  String get resetVideoNote =>
+      'Đặt lại hình ảnh không thay đổi giải mã bằng phần cứng.';
+
+  @override
+  String get videoValueNeutral => 'trung tính';
+
+  @override
+  String get videoValueAbove => 'trên trung tính';
+
+  @override
+  String get videoValueBelow => 'dưới trung tính';
+
+  @override
+  String videoValueSemantic(String value, String state) {
+    return '$value, $state';
+  }
 }

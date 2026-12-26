@@ -242,5 +242,12 @@
     }
   },
   "batchDeleteConfirmAction": "삭제 확인",
-  "playlistEntriesGone": "항목이 더 이상 목록에 없습니다"
+  "playlistEntriesGone": "항목이 더 이상 목록에 없습니다",
+  "resetVideoField": "{label} 재설정",
+  "resetAllVideoSemantics": "밝기, 대비, 채도, 색조, 회전, 화면 비율 및 디인터레이스 재설정",
+  "resetVideoNote": "화면을 재설정해도 하드웨어 디코딩은 변경되지 않습니다.",
+  "videoValueNeutral": "중립",
+  "videoValueAbove": "중립보다 높음",
+  "videoValueBelow": "중립보다 낮음",
+  "videoValueSemantic": "{value}, {state}"
 }

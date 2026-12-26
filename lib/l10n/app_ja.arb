@@ -242,5 +242,12 @@
     }
   },
   "batchDeleteConfirmAction": "削除を確定",
-  "playlistEntriesGone": "項目はすでにリストにありません"
+  "playlistEntriesGone": "項目はすでにリストにありません",
+  "resetVideoField": "{label}をリセット",
+  "resetAllVideoSemantics": "明るさ、コントラスト、彩度、色合い、回転、アスペクト比、インターレース解除をリセット",
+  "resetVideoNote": "画像をリセットしてもハードウェアデコードは変更されません。",
+  "videoValueNeutral": "中立",
+  "videoValueAbove": "中立より上",
+  "videoValueBelow": "中立より下",
+  "videoValueSemantic": "{value}、{state}"
 }

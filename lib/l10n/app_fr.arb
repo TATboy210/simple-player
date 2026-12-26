@@ -242,5 +242,12 @@
     }
   },
   "batchDeleteConfirmAction": "Confirmer la suppression",
-  "playlistEntriesGone": "Les entrées ne sont plus dans la liste de lecture"
+  "playlistEntriesGone": "Les entrées ne sont plus dans la liste de lecture",
+  "resetVideoField": "Réinitialiser {label}",
+  "resetAllVideoSemantics": "Réinitialiser la luminosité, le contraste, la saturation, la teinte, la rotation, le format d'image et le désentrelacement",
+  "resetVideoNote": "La réinitialisation de l'image ne modifie pas le décodage matériel.",
+  "videoValueNeutral": "neutre",
+  "videoValueAbove": "au-dessus du neutre",
+  "videoValueBelow": "en dessous du neutre",
+  "videoValueSemantic": "{value}, {state}"
 }

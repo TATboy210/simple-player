@@ -951,5 +951,46 @@
   "playlistEntriesGone": "Entries are no longer in the playlist",
   "@playlistEntriesGone": {
     "description": "Neutral OSD hint shown when every confirmed deletion target has already vanished from the queue before the user confirmed"
+  },
+  "resetVideoField": "Reset {label}",
+  "@resetVideoField": {
+    "description": "Accessible name and tooltip of the per-row reset button on a video color row",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "resetAllVideoSemantics": "Reset brightness, contrast, saturation, hue, rotation, aspect ratio and deinterlacing",
+  "@resetAllVideoSemantics": {
+    "description": "Accessible name of the reset-all button on the video settings page"
+  },
+  "resetVideoNote": "Resetting the picture does not change hardware decoding.",
+  "@resetVideoNote": {
+    "description": "Note under the hardware decoding switch stating that resetting the picture does not change hardware decoding"
+  },
+  "videoValueNeutral": "neutral",
+  "@videoValueNeutral": {
+    "description": "Screen reader state word for a color value at the neutral point"
+  },
+  "videoValueAbove": "above neutral",
+  "@videoValueAbove": {
+    "description": "Screen reader state word for a color value above the neutral point"
+  },
+  "videoValueBelow": "below neutral",
+  "@videoValueBelow": {
+    "description": "Screen reader state word for a color value below the neutral point"
+  },
+  "videoValueSemantic": "{value}, {state}",
+  "@videoValueSemantic": {
+    "description": "Screen reader value combining the signed numeric value with its state word",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      },
+      "state": {
+        "type": "String"
+      }
+    }
   }
 }

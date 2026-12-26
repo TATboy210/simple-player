@@ -722,4 +722,29 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get playlistEntriesGone => '条目已不在列表中';
+
+  @override
+  String resetVideoField(String label) {
+    return '重置$label';
+  }
+
+  @override
+  String get resetAllVideoSemantics => '重置亮度、对比度、饱和度、色相、旋转、比例与去隔行';
+
+  @override
+  String get resetVideoNote => '重置画面不会更改硬件解码。';
+
+  @override
+  String get videoValueNeutral => '中性';
+
+  @override
+  String get videoValueAbove => '高于中性';
+
+  @override
+  String get videoValueBelow => '低于中性';
+
+  @override
+  String videoValueSemantic(String value, String state) {
+    return '$value，$state';
+  }
 }

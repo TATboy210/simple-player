@@ -723,4 +723,29 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get playlistEntriesGone => '항목이 더 이상 목록에 없습니다';
+
+  @override
+  String resetVideoField(String label) {
+    return '$label 재설정';
+  }
+
+  @override
+  String get resetAllVideoSemantics => '밝기, 대비, 채도, 색조, 회전, 화면 비율 및 디인터레이스 재설정';
+
+  @override
+  String get resetVideoNote => '화면을 재설정해도 하드웨어 디코딩은 변경되지 않습니다.';
+
+  @override
+  String get videoValueNeutral => '중립';
+
+  @override
+  String get videoValueAbove => '중립보다 높음';
+
+  @override
+  String get videoValueBelow => '중립보다 낮음';
+
+  @override
+  String videoValueSemantic(String value, String state) {
+    return '$value, $state';
+  }
 }

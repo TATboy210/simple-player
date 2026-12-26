@@ -730,4 +730,31 @@ class AppLocalizationsMs extends AppLocalizations {
 
   @override
   String get playlistEntriesGone => 'Entri sudah tiada dalam senarai main';
+
+  @override
+  String resetVideoField(String label) {
+    return 'Set semula $label';
+  }
+
+  @override
+  String get resetAllVideoSemantics =>
+      'Set semula kecerahan, kontras, ketepuan, rona, putaran, nisbah aspek dan deinterlace';
+
+  @override
+  String get resetVideoNote =>
+      'Menetapkan semula gambar tidak mengubah dekod perkakasan.';
+
+  @override
+  String get videoValueNeutral => 'neutral';
+
+  @override
+  String get videoValueAbove => 'di atas neutral';
+
+  @override
+  String get videoValueBelow => 'di bawah neutral';
+
+  @override
+  String videoValueSemantic(String value, String state) {
+    return '$value, $state';
+  }
 }

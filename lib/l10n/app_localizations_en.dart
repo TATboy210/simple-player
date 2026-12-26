@@ -729,4 +729,31 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get playlistEntriesGone => 'Entries are no longer in the playlist';
+
+  @override
+  String resetVideoField(String label) {
+    return 'Reset $label';
+  }
+
+  @override
+  String get resetAllVideoSemantics =>
+      'Reset brightness, contrast, saturation, hue, rotation, aspect ratio and deinterlacing';
+
+  @override
+  String get resetVideoNote =>
+      'Resetting the picture does not change hardware decoding.';
+
+  @override
+  String get videoValueNeutral => 'neutral';
+
+  @override
+  String get videoValueAbove => 'above neutral';
+
+  @override
+  String get videoValueBelow => 'below neutral';
+
+  @override
+  String videoValueSemantic(String value, String state) {
+    return '$value, $state';
+  }
 }

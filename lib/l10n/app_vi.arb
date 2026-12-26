@@ -242,5 +242,12 @@
     }
   },
   "batchDeleteConfirmAction": "Xác nhận xóa",
-  "playlistEntriesGone": "Các mục không còn trong danh sách phát"
+  "playlistEntriesGone": "Các mục không còn trong danh sách phát",
+  "resetVideoField": "Đặt lại {label}",
+  "resetAllVideoSemantics": "Đặt lại độ sáng, tương phản, độ bão hòa, sắc độ, xoay, tỷ lệ khung hình và khử xen kẽ",
+  "resetVideoNote": "Đặt lại hình ảnh không thay đổi giải mã bằng phần cứng.",
+  "videoValueNeutral": "trung tính",
+  "videoValueAbove": "trên trung tính",
+  "videoValueBelow": "dưới trung tính",
+  "videoValueSemantic": "{value}, {state}"
 }
