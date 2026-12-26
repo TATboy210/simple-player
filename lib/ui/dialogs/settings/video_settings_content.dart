@@ -24,6 +24,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../shared/spin_control.dart';
 import '../../theme/tokens.dart';
 import 'video_bound_slider.dart';
+import 'video_decode_status.dart';
 import 'video_field_view.dart';
 import 'video_setting_nav_row.dart';
 
@@ -347,8 +348,19 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                     ),
                   ),
                 ),
+                if (widget.deinterlaceActive case final active?)
+                  DeinterlaceActualStatus(
+                    preferred: _deinterlaceEnabled,
+                    active: active,
+                  ),
                 if (widget.settings case final settings?) ...[
                   _row(7, _buildHardwareDecodingRow(l10n, settings)),
+                  VideoSettingNote(text: l10n.hardwareDecodingDesc),
+                  if (widget.hwdecCurrent case final current?)
+                    HwdecActualStatus(
+                      preferred: settings.hardwareDecoding,
+                      current: current,
+                    ),
                   // 硬解单列 — 开关行下方明示「重置画面不会更改硬件解码」。
                   VideoSettingNote(text: l10n.resetVideoNote),
                 ],
