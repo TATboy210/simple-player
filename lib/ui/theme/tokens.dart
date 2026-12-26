@@ -215,6 +215,12 @@ class Tokens {
   /// 并居中，面板矩形本身不变（MD3 max-measure 建议）。
   static const settingsContentMaxWidth = 640.0;
 
+  /// 设置滑条行改两行的断点（逻辑像素，量的是行自己的可用宽度）。
+  ///
+  /// 280 宽的面板里行宽 246：单行时滑条只剩 130；行宽低于本值时改成上行
+  /// 名称与读数、下行整条滑条。400 宽的面板里行宽 366，保持单行。
+  static const sliderRowTwoLineBreakpoint = 320.0;
+
   /// 设置面板灰显 tag 不透明度 (video 分区暂不可达).
   static const settingsTabDisabledOpacity = 0.38;
 

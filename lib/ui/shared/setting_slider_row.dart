@@ -10,6 +10,9 @@ import 'slider_commit_scheduler.dart';
 /// 首值立即、窗口内至多送一次最新值、松手补齐末值。拖动期间引擎就能
 /// 收到限频的预览写入，而不是等松手才写第一笔。
 ///
+/// 行的可用宽度小于 [Tokens.sliderRowTwoLineBreakpoint] 时改成两行：上行
+/// 是名称与读数，下行是整条滑条；够宽时保持名称、滑条、读数同一行。
+///
 /// ```dart
 /// SettingSliderRow(
 ///   label: '亮度',
@@ -40,6 +43,10 @@ class SettingSliderRow extends StatefulWidget {
   final String Function(double value)? semanticValueBuilder;
   final String? semanticLabel;
 
+  /// 读数右侧的可选槽位（视频页的单项复位按钮挂在这里）；单行时紧跟读数，
+  /// 两行时跟随读数留在上行。不传时不占位，行的高宽与引入本槽位之前一致。
+  final Widget? trailing;
+
   const SettingSliderRow({
     super.key,
     required this.label,
@@ -52,6 +59,7 @@ class SettingSliderRow extends StatefulWidget {
     this.keyboardStepper,
     this.semanticValueBuilder,
     this.semanticLabel,
+    this.trailing,
   });
 
   @override
@@ -156,66 +164,104 @@ class _SettingSliderRowState extends State<SettingSliderRow> {
 
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: Tokens.durationFast),
-        height: 42,
-        padding: const EdgeInsets.symmetric(horizontal: Tokens.spSm),
-        decoration: BoxDecoration(
-          color: _hovered ? Tokens.bgHover : Colors.transparent,
-          borderRadius: BorderRadius.circular(Tokens.radiusSm),
-        ),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 64,
-              child: Text(
-                widget.label,
-                style: const TextStyle(
-                  color: Tokens.textSecondary,
-                  fontSize: Tokens.fontOverline,
-                ),
-              ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 断点量的是行自己的可用宽度（含左右内边距），与 Tokens 的取值依据
+        // 同口径。
+        final twoLine =
+            constraints.maxWidth < Tokens.sliderRowTwoLineBreakpoint;
+        return MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: Tokens.durationFast),
+            // 两行时行高由内容决定：上行是文本行高，下行是滑条自身高度，
+            // 中间留 Tokens.spXs；单行沿用固定的 42。
+            height: twoLine ? null : 42,
+            padding: const EdgeInsets.symmetric(horizontal: Tokens.spSm),
+            decoration: BoxDecoration(
+              color: _hovered ? Tokens.bgHover : Colors.transparent,
+              borderRadius: BorderRadius.circular(Tokens.radiusSm),
             ),
-            Expanded(
-              child: PlainSlider(
-                key: ObjectKey(widget.notifier),
-                trackHeight: 4,
-                thumbRadius: 7,
-                overlayRadius: 14,
-                value: widget.notifier.value,
-                valueListenable: _display,
-                min: widget.min,
-                max: widget.max,
-                keyboardStepper: widget.keyboardStepper,
-                semanticValueBuilder: widget.semanticValueBuilder,
-                semanticLabel: widget.semanticLabel,
-                onChangeStart: (_) => _dragging = true,
-                onChanged: _change,
-                onChangeEnd: _finish,
-              ),
-            ),
-            SizedBox(
-              width: 36,
-              child: ValueListenableBuilder<double>(
-                valueListenable: _display,
-                builder: (_, value, _) => Text(
-                  '${(value * widget.displayMultiplier).round()}'
-                  '${widget.displaySuffix ?? ''}',
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    color: Tokens.textTertiary,
-                    fontSize: Tokens.fontOverline,
-                    fontFeatures: [Tokens.tabularFigures],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+            child: twoLine ? _buildTwoLine() : _buildSingleLine(),
+          ),
+        );
+      },
     );
   }
+
+  Widget _buildSingleLine() => Row(
+    children: [
+      SizedBox(width: 64, child: _label),
+      Expanded(child: _slider),
+      _readout,
+      ..._trailing,
+    ],
+  );
+
+  Widget _buildTwoLine() => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Row(
+        children: [
+          Expanded(child: _label),
+          _readout,
+          ..._trailing,
+        ],
+      ),
+      const SizedBox(height: Tokens.spXs),
+      _slider,
+    ],
+  );
+
+  Widget get _label => Text(
+    widget.label,
+    style: const TextStyle(
+      color: Tokens.textSecondary,
+      fontSize: Tokens.fontOverline,
+    ),
+  );
+
+  Widget get _slider => PlainSlider(
+    key: ObjectKey(widget.notifier),
+    trackHeight: 4,
+    thumbRadius: 7,
+    overlayRadius: 14,
+    value: widget.notifier.value,
+    valueListenable: _display,
+    min: widget.min,
+    max: widget.max,
+    keyboardStepper: widget.keyboardStepper,
+    semanticValueBuilder: widget.semanticValueBuilder,
+    semanticLabel: widget.semanticLabel,
+    onChangeStart: (_) => _dragging = true,
+    onChanged: _change,
+    onChangeEnd: _finish,
+  );
+
+  Widget get _readout => SizedBox(
+    width: 36,
+    child: ValueListenableBuilder<double>(
+      valueListenable: _display,
+      builder: (_, value, _) => Text(
+        '${(value * widget.displayMultiplier).round()}'
+        '${widget.displaySuffix ?? ''}',
+        textAlign: TextAlign.right,
+        style: const TextStyle(
+          color: Tokens.textTertiary,
+          fontSize: Tokens.fontOverline,
+          fontFeatures: [Tokens.tabularFigures],
+        ),
+      ),
+    ),
+  );
+
+  /// trailing 槽位及其与读数的间距；不传时为空，不占任何宽度。
+  List<Widget> get _trailing => [
+    if (widget.trailing case final trailing?) ...[
+      const SizedBox(width: Tokens.spXs),
+      trailing,
+    ],
+  ];
 }
