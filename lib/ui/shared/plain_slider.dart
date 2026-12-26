@@ -17,7 +17,8 @@ import '../theme/tokens.dart';
 /// (方向键) + 水平拖动手势 + [CustomPaint]. 回调序列与 Material 对齐:
 /// - 指针: 按下 onChangeStart(旧值) → onChanged(落点值)…→ onChangeEnd;
 ///   手势被取消 (含竞技场落败的轻点) 同样以 onChangeEnd 收尾.
-/// - 键盘 / 无障碍增减: 只发 onChanged (不发 start/end), 步长为区间 5%.
+/// - 键盘 / 无障碍增减: 只发 onChanged (不发 start/end); 步长默认为区间 5%,
+///   传 [keyboardStepper] 时由它决定 (Shift 为粗调).
 class PlainSlider extends StatefulWidget {
   const PlainSlider({
     super.key,
@@ -34,6 +35,9 @@ class PlainSlider extends StatefulWidget {
     this.trackHeight = 3,
     this.thumbRadius = 5,
     this.overlayRadius = 10,
+    this.keyboardStepper,
+    this.semanticValueBuilder,
+    this.semanticLabel,
   });
 
   final double _value;
@@ -57,6 +61,20 @@ class PlainSlider extends StatefulWidget {
   /// 交互光晕半径 — 同时决定控件高度 (2×) 与轨道左右内缩, 与 Material
   /// overlayShape 的布局语义一致, 替换后控件尺寸不变.
   final double overlayRadius;
+
+  /// 键盘 / 语义增减的步进闭包；null 时保持区间 5% 的既有步长。
+  ///
+  /// 返回步进后的值，由本控件钳制到 [min, max]。[direction] 为 +1 / -1；
+  /// [coarse] 表示按着 Shift。闭包归调用方所有 — 视频页用它把步进落在
+  /// 整数格上，音量条不传即逐位保持现状（Shift 也不改变步长）。
+  final double Function(double value, int direction, bool coarse)?
+  keyboardStepper;
+
+  /// 语义值的格式化闭包；null 时保持既有的百分比字符串与树结构。
+  final String Function(double value)? semanticValueBuilder;
+
+  /// 语义标签；仅在传了 [semanticValueBuilder] 时随语义节点一起输出。
+  final String? semanticLabel;
 
   /// 键盘 / 语义增减步长 (占区间比例) — 对齐 Material 无 divisions 时的 0.05.
   static const double keyboardStep = 0.05;
@@ -86,6 +104,13 @@ class _PlainSliderState extends State<PlainSlider> {
 
   final _repaint = _SliderRepaint();
   late final _percent = ValueNotifier<int>((_fraction * 100).round());
+
+  /// 语义文本 — 只在传入 [PlainSlider.semanticValueBuilder] 的路径上驱动
+  /// Semantics。`_percent` 按整数百分比通知，同一格内的变化 (0.371 → 0.374)
+  /// 不会刷新；读屏值必须跟得上每一次数值变化。
+  late final _semanticText = ValueNotifier<String>(
+    widget.semanticValueBuilder?.call(widget.value) ?? '',
+  );
   late final _painter = _PlainSliderPainter(
     repaint: _repaint,
     configuration: () => widget,
@@ -100,6 +125,9 @@ class _PlainSliderState extends State<PlainSlider> {
   void _refreshValue() {
     _repaint.tick();
     _percent.value = (_fraction * 100).round();
+    // ValueNotifier 对相等的值不通知：格式化串没变就不重建语义节点。
+    final builder = widget.semanticValueBuilder;
+    if (builder != null) _semanticText.value = builder(widget.value);
   }
 
   @override
@@ -123,6 +151,7 @@ class _PlainSliderState extends State<PlainSlider> {
   void dispose() {
     widget.valueListenable?.removeListener(_refreshValue);
     _percent.dispose();
+    _semanticText.dispose();
     _repaint.dispose();
     _ownFocusNode?.dispose();
     super.dispose();
@@ -157,28 +186,43 @@ class _PlainSliderState extends State<PlainSlider> {
     if (mounted) _repaint.tick();
   }
 
+  /// 从当前值走一步后的值 (已钳制) — 键盘、语义动作与语义增减值共用.
+  ///
+  /// 传了 [PlainSlider.keyboardStepper] 就由它决定步长 (落在调用方的格上),
+  /// 否则保持区间 5% 的既有累加步长.
+  double _stepped(int direction, bool coarse) {
+    final stepper = widget.keyboardStepper;
+    final next = stepper == null
+        ? widget.value + direction * PlainSlider.keyboardStep * _span
+        : stepper(widget.value, direction, coarse);
+    return next.clamp(widget.min, widget.max);
+  }
+
   /// 键盘 / 语义动作单步 — 只发 onChanged (Material 同语义).
-  void _step(int direction) {
+  void _step(int direction, {bool coarse = false}) {
     final onChanged = widget.onChanged;
     if (onChanged == null) return;
-    final next = (widget.value + direction * PlainSlider.keyboardStep * _span)
-        .clamp(widget.min, widget.max);
-    onChanged(next);
+    onChanged(_stepped(direction, coarse));
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (!_enabled || (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
       return KeyEventResult.ignored;
     }
+    // Shift 状态取自 HardwareKeyboard 全局按压集 (KeyEvent 无此 getter);
+    // 没传 stepper 时步长与它无关, 音量语义不变.
+    final coarse =
+        widget.keyboardStepper != null &&
+        HardwareKeyboard.instance.isShiftPressed;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.arrowRight ||
         key == LogicalKeyboardKey.arrowUp) {
-      _step(1);
+      _step(1, coarse: coarse);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.arrowLeft ||
         key == LogicalKeyboardKey.arrowDown) {
-      _step(-1);
+      _step(-1, coarse: coarse);
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -186,66 +230,87 @@ class _PlainSliderState extends State<PlainSlider> {
 
   @override
   Widget build(BuildContext context) {
-    // Only the accessibility label depends on rounded percentage changes.
-    return ValueListenableBuilder<int>(
-      valueListenable: _percent,
-      builder: (_, percent, child) {
-        const step = PlainSlider.keyboardStep * 100;
-        return Semantics(
-          slider: true,
-          enabled: _enabled,
-          focusable: _enabled,
-          value: '$percent%',
-          increasedValue: '${(percent + step).clamp(0, 100).round()}%',
-          decreasedValue: '${(percent - step).clamp(0, 100).round()}%',
-          onIncrease: _enabled ? () => _step(1) : null,
-          onDecrease: _enabled ? () => _step(-1) : null,
-          child: child,
-        );
+    // 两条语义路径共用同一棵 Focus 子树.
+    final slider = Focus(
+      focusNode: _focusNode,
+      canRequestFocus: _enabled,
+      onKeyEvent: _onKey,
+      onFocusChange: (f) {
+        _focused = f;
+        _repaint.tick();
       },
-      child: Focus(
-        focusNode: _focusNode,
-        canRequestFocus: _enabled,
-        onKeyEvent: _onKey,
-        onFocusChange: (f) {
-          _focused = f;
+      child: MouseRegion(
+        cursor: _enabled ? SystemMouseCursors.click : MouseCursor.defer,
+        onEnter: (_) {
+          _hovered = true;
           _repaint.tick();
         },
-        child: MouseRegion(
-          cursor: _enabled ? SystemMouseCursors.click : MouseCursor.defer,
-          onEnter: (_) {
-            _hovered = true;
-            _repaint.tick();
-          },
-          onExit: (_) {
-            _hovered = false;
-            _repaint.tick();
-          },
-          child: SizedBox(
-            height: widget.overlayRadius * 2,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth;
-                return GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  dragStartBehavior: DragStartBehavior.down,
-                  onHorizontalDragDown: (d) => _start(d.localPosition, width),
-                  onHorizontalDragUpdate: (d) =>
-                      _update(d.localPosition, width),
-                  onHorizontalDragEnd: (_) => _end(),
-                  onHorizontalDragCancel: _end,
-                  child: RepaintBoundary(
-                    child: CustomPaint(
-                      size: Size(width, widget.overlayRadius * 2),
-                      painter: _painter,
-                    ),
+        onExit: (_) {
+          _hovered = false;
+          _repaint.tick();
+        },
+        child: SizedBox(
+          height: widget.overlayRadius * 2,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                dragStartBehavior: DragStartBehavior.down,
+                onHorizontalDragDown: (d) => _start(d.localPosition, width),
+                onHorizontalDragUpdate: (d) => _update(d.localPosition, width),
+                onHorizontalDragEnd: (_) => _end(),
+                onHorizontalDragCancel: _end,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    size: Size(width, widget.overlayRadius * 2),
+                    painter: _painter,
                   ),
-                );
-              },
-            ),
+                ),
+              );
+            },
           ),
         ),
       ),
+    );
+    final builder = widget.semanticValueBuilder;
+    if (builder == null) {
+      // Only the accessibility label depends on rounded percentage changes.
+      return ValueListenableBuilder<int>(
+        valueListenable: _percent,
+        builder: (_, percent, child) {
+          const step = PlainSlider.keyboardStep * 100;
+          return Semantics(
+            slider: true,
+            enabled: _enabled,
+            focusable: _enabled,
+            value: '$percent%',
+            increasedValue: '${(percent + step).clamp(0, 100).round()}%',
+            decreasedValue: '${(percent - step).clamp(0, 100).round()}%',
+            onIncrease: _enabled ? () => _step(1) : null,
+            onDecrease: _enabled ? () => _step(-1) : null,
+            child: child,
+          );
+        },
+        child: slider,
+      );
+    }
+    // 调用方的格式化: 读屏值、增减值 (各走一步细调) 与标签都由它给出.
+    return ValueListenableBuilder<String>(
+      valueListenable: _semanticText,
+      builder: (_, text, child) => Semantics(
+        slider: true,
+        enabled: _enabled,
+        focusable: _enabled,
+        label: widget.semanticLabel,
+        value: text,
+        increasedValue: builder(_stepped(1, false)),
+        decreasedValue: builder(_stepped(-1, false)),
+        onIncrease: _enabled ? () => _step(1) : null,
+        onDecrease: _enabled ? () => _step(-1) : null,
+        child: child,
+      ),
+      child: slider,
     );
   }
 }
