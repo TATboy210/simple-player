@@ -65,6 +65,16 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
     for (var i = 0; i < 8; i++) FocusNode(debugLabel: 'video-row-$i'),
   ];
 
+  /// 复位纪元 — 单项与整组复位先加一，四行的待发值一起过期。
+  ///
+  /// 复位必须主动让旧回调过期：服务状态值相等时 ValueNotifier 不通知，
+  /// 只靠监听状态变化挡不住旧定时器回写（探针 B4）。
+  final ValueNotifier<int> _resetEpoch = ValueNotifier<int>(0);
+
+  /// 整组复位按钮的焦点节点 — 按钮恒在焦点序列里（Tab 可达、可点），但
+  /// 不进视频页 ↓ 的行导航停靠序列。
+  final FocusNode _resetAllFocusNode = FocusNode(debugLabel: 'video-reset-all');
+
   /// 可导航的行索引 — 四个滑条、旋转、比例、去隔行，加随 settings 显隐的硬解
   /// 行；复位按钮不在行导航内（方向键走不到，Tab 遍历仍可达）.
   List<int> get _activeRows => [
@@ -122,8 +132,18 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
     for (final node in _rowScopes) {
       node.dispose();
     }
+    _resetAllFocusNode.dispose();
+    _resetEpoch.dispose();
     _disposeFieldViews();
     super.dispose();
+  }
+
+  /// 整组复位 — 先让四行的待发值过期（复位纪元加一），再调服务层
+  /// `resetAll()`。范围不变：仍是 `resetAll()` 的 7 个字段（四项调色、旋转、
+  /// 比例、去隔行）；硬解走 [AppSettingsService] 的独立通道，复位不碰它。
+  void _resetAll() {
+    _resetEpoch.value++;
+    widget.videoProcessing.resetAll();
   }
 
   /// 早绑定按键 — 焦点在本页内时 ↓↑ 只在行间移动（不交给控件，也不调用
@@ -238,6 +258,8 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                     service: widget.videoProcessing,
                     read: (s) => s.brightness,
                     write: (v) => widget.videoProcessing.updateBrightness(v),
+                    resetEpoch: _resetEpoch,
+                    invalidateSignals: [_resetEpoch],
                   ),
                 ),
                 _row(
@@ -247,6 +269,8 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                     service: widget.videoProcessing,
                     read: (s) => s.contrast,
                     write: (v) => widget.videoProcessing.updateContrast(v),
+                    resetEpoch: _resetEpoch,
+                    invalidateSignals: [_resetEpoch],
                   ),
                 ),
                 _row(
@@ -256,6 +280,8 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                     service: widget.videoProcessing,
                     read: (s) => s.saturation,
                     write: (v) => widget.videoProcessing.updateSaturation(v),
+                    resetEpoch: _resetEpoch,
+                    invalidateSignals: [_resetEpoch],
                   ),
                 ),
                 _row(
@@ -265,6 +291,8 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                     service: widget.videoProcessing,
                     read: (s) => s.hue,
                     write: (v) => widget.videoProcessing.updateHue(v),
+                    resetEpoch: _resetEpoch,
+                    invalidateSignals: [_resetEpoch],
                   ),
                 ),
                 const SizedBox(height: Tokens.spSm),
@@ -296,18 +324,44 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                     ),
                   ),
                 ),
-                if (widget.settings case final settings?)
+                if (widget.settings case final settings?) ...[
                   _row(7, _buildHardwareDecodingRow(l10n, settings)),
-                const SizedBox(height: Tokens.spSm),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () => widget.videoProcessing.resetAll(),
+                  // 硬解单列 — 开关行下方明示「重置画面不会更改硬件解码」。
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: Tokens.spSm,
+                    ),
                     child: Text(
-                      l10n.resetAll,
+                      l10n.resetVideoNote,
                       style: const TextStyle(
                         color: Tokens.textSecondary,
                         fontSize: Tokens.fontCaption,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: Tokens.spSm),
+                Align(
+                  alignment: Alignment.centerRight,
+                  // 整组复位按钮：可见文字仍是「重置全部」，读屏名称换成带
+                  // 项目名的完整清单；excludeSemantics 去掉内层按钮自己的
+                  // 语义节点，避免读屏重复播报。
+                  child: Semantics(
+                    container: true,
+                    excludeSemantics: true,
+                    label: l10n.resetAllVideoSemantics,
+                    button: true,
+                    focusable: true,
+                    onTap: _resetAll,
+                    child: TextButton(
+                      focusNode: _resetAllFocusNode,
+                      onPressed: _resetAll,
+                      child: Text(
+                        l10n.resetAll,
+                        style: const TextStyle(
+                          color: Tokens.textSecondary,
+                          fontSize: Tokens.fontCaption,
+                        ),
                       ),
                     ),
                   ),

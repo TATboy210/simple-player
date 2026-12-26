@@ -270,28 +270,28 @@ void main() {
         await tester.pump();
         data = tester.getSemantics(slider).getSemanticsData();
         expect(data.label, '亮度');
-        expect(data.value, startsWith('+37'));
-        expect(data.increasedValue, startsWith('+38'));
-        expect(data.decreasedValue, startsWith('+36'));
+        expect(data.value, '+37，高于中性');
+        expect(data.increasedValue, '+38，高于中性');
+        expect(data.decreasedValue, '+36，高于中性');
         expect(readoutOf(tester, rows.first), '37');
 
-        // 同一百分比格内的变化：读屏值仍是该格的带符号数值，视觉读数不变。
+        // 同一百分比格内的变化：读屏值仍是该格的带符号数值与状态词，视觉读数不变。
         videoProcessing.updateBrightness(0.374);
         await tester.pump();
         data = tester.getSemantics(slider).getSemanticsData();
-        expect(data.value, startsWith('+37'));
+        expect(data.value, '+37，高于中性');
         expect(readoutOf(tester, rows.first), '37');
 
         videoProcessing.updateBrightness(0);
         await tester.pump();
         data = tester.getSemantics(slider).getSemanticsData();
-        expect(data.value, startsWith('0'));
+        expect(data.value, '0，中性');
         expect(readoutOf(tester, rows.first), '0');
 
         videoProcessing.updateBrightness(-0.5);
         await tester.pump();
         data = tester.getSemantics(slider).getSemanticsData();
-        expect(data.value, startsWith('-50'));
+        expect(data.value, '-50，低于中性');
         expect(readoutOf(tester, rows.first), '-50');
         handle.dispose();
         await drainVideoWrites(tester);
