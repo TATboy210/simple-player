@@ -60,17 +60,44 @@ extension _MpvKitBridge on _MpvKitState {
       _scheduleQueueFlush();
     });
     // 实际硬解路径 (d3d11va/videotoolbox/vaapi/no) — "no" = CPU 软解, 是
-    // 其他机器卡顿的首要嫌疑; 每次变化落盘 environment.txt.
+    // 其他机器卡顿的首要嫌疑; 每次变化落盘 environment.txt. 回流同时写
+    // notifier 供界面展示.
     _listen(p.mpv.observeProperty('hwdec-current'), (v) {
-      if (v is String && v.isNotEmpty) {
-        RuntimeEnvironmentReport.I.record('decode.hwdec', v);
+      // 推送不可用时同步复读一次: 写 hwdec 会让 mpv 重建解码器, 期间观察流
+      // 只推送一次「不可用」且此后直到换片都不再推送, 而属性此时实际可读
+      // (02-04 实测); 复读也不可用才算真正不可用.
+      final actual = v is String && v.isNotEmpty ? v : _readHwdecCurrent(p);
+      if (actual == null) {
+        _hwdecCurrent.value = null;
+        return;
       }
+      RuntimeEnvironmentReport.I.record('decode.hwdec', actual);
+      _hwdecCurrent.value = actual;
+    });
+    // 去隔行是否实际生效 — 只做展示; 属性不可用 (推送 null / 非预期类型)
+    // 一律写 null.
+    _listen(p.mpv.observeProperty('deinterlace-active'), (v) {
+      _deinterlaceActive.value = v is bool ? v : null;
     });
     _listen(p.mpv.events, _onEvent);
     _listen(p.errors, _onPlaybackError);
     // 4K 排障: info 级才有 "Using hardware decoding" 等解码路径实锤.
     p.setLogLevel('info');
     _listen(p.logs, _onLog);
+  }
+
+  /// 同步复读 mpv `hwdec-current` — 只接受非空 String, 其余 (不可用 / 读取
+  /// 失败) 一律 null.
+  ///
+  /// side effect: 无 (只读 mpv 属性; 不写属性、不拼命令).
+  String? _readHwdecCurrent(Player p) {
+    try {
+      final value = p.mpv.tryGetProperty('hwdec-current');
+      return value is String && value.isNotEmpty ? value : null;
+    } on MpvException {
+      // 读取失败按「不可用」处理 — 回流只做展示, 不得因此打断订阅.
+      return null;
+    }
   }
 
   void _onEvent(MpvEventData e) {

@@ -5,8 +5,9 @@
 abstract class RendererControl {
   /// 启用/禁用硬件解码
   ///
-  /// requires: 无（当前媒体是否重新解码取决于底层引擎，通常需重新 open() 生效）
+  /// requires: 无（mpv 运行时写 hwdec 会按需重建解码器并 seek，不需要重新打开媒体）
   /// ensures: 底层解码器配置更新为 enabled（写 mpv `hwdec` 全局属性）
-  /// modifies: 无 ValueNotifier（仅委托 mpv 属性，不反映到状态视图）
+  /// modifies: 无 ValueNotifier（仅委托 mpv 属性；实际结果经
+  ///   EngineStateView.hwdecCurrent 回流，本接口不改 notifier）
   void setHardwareDecoding(bool enabled);
 }

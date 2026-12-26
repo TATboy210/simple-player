@@ -371,4 +371,95 @@ void main() {
       expect(read('hwdec-current'), isNull);
     });
   });
+
+  group('回流 notifier（hwdec-current / deinterlace-active）', () {
+    test('装载 Y4M 暂停后 hwdecCurrent 为 no、deinterlaceActive 为 false', () async {
+      await openPaused(landscape);
+      expect(await untilValue(engine.hwdecCurrent, (v) => v == 'no'), 'no');
+      expect(
+        await untilValue(engine.deinterlaceActive, (v) => v == false),
+        isFalse,
+      );
+    });
+
+    test('暂停中切换硬解 6 次：hwdecCurrent 恒为 no、lastError 为空、保持 paused', () async {
+      await openPaused(landscape);
+      await untilValue(engine.hwdecCurrent, (v) => v == 'no');
+      for (var i = 0; i < 6; i++) {
+        engine.setHardwareDecoding(i.isEven);
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        expect(engine.hwdecCurrent.value, 'no', reason: '第 $i 次切换');
+        expect(engine.lastError.value, isNull, reason: '第 $i 次切换');
+        expect(engine.state.value, MediaState.paused, reason: '第 $i 次切换');
+      }
+    });
+
+    test('切换去隔行 6 次：deinterlaceActive 每次跟随', () async {
+      await openPaused(landscape);
+      await untilValue(engine.deinterlaceActive, (v) => v == false);
+      for (var i = 0; i < 6; i++) {
+        final enable = i.isEven;
+        engine.setDeinterlace(enable);
+        expect(
+          await untilValue(engine.deinterlaceActive, (v) => v == enable),
+          enable,
+          reason: '第 $i 次切换',
+        );
+      }
+      expect(engine.lastError.value, isNull);
+    });
+
+    test('换片后两个回流值与偏好一致', () async {
+      await openPaused(landscape);
+      await untilValue(engine.hwdecCurrent, (v) => v == 'no');
+      engine
+        ..setHardwareDecoding(true)
+        ..setDeinterlace(true);
+      await untilValue(engine.deinterlaceActive, (v) => v == true);
+
+      await openPaused(portrait);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(await untilValue(engine.hwdecCurrent, (v) => v == 'no'), 'no');
+      expect(
+        await untilValue(engine.deinterlaceActive, (v) => v == true),
+        isTrue,
+      );
+      expect(engine.lastError.value, isNull);
+    });
+
+    test('无媒体与 stop 之后两个 notifier 仍为 null', () async {
+      // 无媒体：观察流首包不可用、同步复读也不可用 → 两个 notifier 保持 null。
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(engine.hwdecCurrent.value, isNull);
+      expect(engine.deinterlaceActive.value, isNull);
+
+      await openPaused(landscape);
+      expect(await untilValue(engine.hwdecCurrent, (v) => v == 'no'), 'no');
+      expect(
+        await untilValue(engine.deinterlaceActive, (v) => v == false),
+        isFalse,
+      );
+
+      // stop 回到无媒体：属性真正不可用，回流写回 null（守住 02-03 钉值）。
+      await engine.stop();
+      expect(await untilValue(engine.hwdecCurrent, (v) => v == null), isNull);
+      expect(
+        await untilValue(engine.deinterlaceActive, (v) => v == null),
+        isNull,
+      );
+    });
+
+    test('dispose 后已释放：两个回流 notifier 的 addListener 抛 StateError', () async {
+      await openPaused(landscape);
+      engine.dispose();
+      expect(
+        () => engine.hwdecCurrent.addListener(() {}),
+        throwsA(isA<StateError>()),
+      );
+      expect(
+        () => engine.deinterlaceActive.addListener(() {}),
+        throwsA(isA<StateError>()),
+      );
+    });
+  });
 }

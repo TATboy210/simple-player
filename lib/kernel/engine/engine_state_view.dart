@@ -44,6 +44,12 @@ abstract class EngineStateView {
   /// 播放速度倍率
   ValueNotifier<double> get playbackSpeed;
 
+  /// 实际解码方式 — mpv `hwdec-current`：no 表示软解，null 表示属性不可用
+  ValueListenable<String?> get hwdecCurrent;
+
+  /// 去隔行是否实际生效 — mpv `deinterlace-active`：null 表示属性不可用
+  ValueListenable<bool?> get deinterlaceActive;
+
   /// 媒体元信息（编解码、分辨率、轨道列表）
   MediaInfo get mediaInfo;
 

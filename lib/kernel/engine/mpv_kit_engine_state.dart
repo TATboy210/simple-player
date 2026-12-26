@@ -34,6 +34,10 @@ abstract class _MpvKitState implements MediaEngine, SeekIntent {
   );
   final ValueNotifier<double> _playbackSpeed = ValueNotifier<double>(1.0);
 
+  // ---- 实际结果回流 (只做展示, 不参与属性写入或命令拼接) ----
+  final ValueNotifier<String?> _hwdecCurrent = ValueNotifier<String?>(null);
+  final ValueNotifier<bool?> _deinterlaceActive = ValueNotifier<bool?>(null);
+
   // ---- 队列镜像 (权威在 mpv 原生 playlist) ----
   final ValueNotifier<List<String>> _queuePaths = ValueNotifier<List<String>>(
     const <String>[],
@@ -175,6 +179,10 @@ abstract class _MpvKitState implements MediaEngine, SeekIntent {
   ValueNotifier<PlayerError?> get lastError => _lastError;
   @override
   ValueNotifier<double> get playbackSpeed => _playbackSpeed;
+  @override
+  ValueListenable<String?> get hwdecCurrent => _hwdecCurrent;
+  @override
+  ValueListenable<bool?> get deinterlaceActive => _deinterlaceActive;
   @override
   MediaInfo get mediaInfo => _mediaInfo;
   @override

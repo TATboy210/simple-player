@@ -160,6 +160,8 @@ class MpvKitEngine extends _MpvKitState
       _isMuted,
       _lastError,
       _playbackSpeed,
+      _hwdecCurrent,
+      _deinterlaceActive,
       _queuePaths,
       _queueIndex,
       _queueRevision,
