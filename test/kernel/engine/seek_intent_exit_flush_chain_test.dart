@@ -75,6 +75,9 @@ void main() {
 
     // 拖动入口 = 生产 ProgressBar → vm.onSeek → state.seek (修复后走引擎).
     state.seek(20000);
+    // 滞后的 time-pos 回流把镜像打回旧值 (mpv 未及确认目标) — 关窗时
+    // 镜像与意图不一致, 落盘须以意图为准。
+    engine.position.value = 600;
 
     // 「立刻关窗」— 不等 mpv 落定, 马上走关窗链落盘。
     await coordinator.flushForExit();
@@ -112,6 +115,7 @@ void main() {
     port.emitDuration(const Duration(milliseconds: 60000));
     await Future<void>.delayed(Duration.zero);
     state.seek(30000);
+    engine.position.value = 600; // 同上: 镜像滞后于意图
     await coordinator.flushForExit();
     final saved = (await store.load())!.items.single.positionMs!;
     expect(saved, 30000);
