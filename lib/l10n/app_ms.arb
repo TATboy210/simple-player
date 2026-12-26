@@ -249,5 +249,15 @@
   "videoValueNeutral": "neutral",
   "videoValueAbove": "di atas neutral",
   "videoValueBelow": "di bawah neutral",
-  "videoValueSemantic": "{value}, {state}"
+  "videoValueSemantic": "{value}, {state}",
+  "aspectFillUnverified": "Regang dan Pangkas Isi belum diuji pada peranti ini dan belum boleh digunakan.",
+  "aspectModeUnverified": "{mode} (belum disahkan)",
+  "hwdecActual": "Penyahkodan sebenar: {value}",
+  "hwdecSoftware": "penyahkodan perisian",
+  "decodeStatusNone": "tiada video",
+  "hwdecFallbackHint": "Penyahkodan perkakasan dihidupkan, tetapi video ini menggunakan penyahkodan perisian.",
+  "deinterlaceStatus": "Deinterlace: {value}",
+  "deinterlaceActiveWord": "aktif",
+  "deinterlaceInactiveWord": "tidak aktif",
+  "deinterlaceMismatchHint": "Deinterlace dihidupkan tetapi tidak aktif buat masa ini."
 }

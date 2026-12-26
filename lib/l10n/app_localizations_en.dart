@@ -756,4 +756,43 @@ class AppLocalizationsEn extends AppLocalizations {
   String videoValueSemantic(String value, String state) {
     return '$value, $state';
   }
+
+  @override
+  String get aspectFillUnverified =>
+      'Stretch and crop fill are not yet verified on this device and are unavailable.';
+
+  @override
+  String aspectModeUnverified(String mode) {
+    return '$mode (unverified)';
+  }
+
+  @override
+  String hwdecActual(String value) {
+    return 'Actual decoding: $value';
+  }
+
+  @override
+  String get hwdecSoftware => 'software decoding';
+
+  @override
+  String get decodeStatusNone => 'no video';
+
+  @override
+  String get hwdecFallbackHint =>
+      'Hardware decoding is on, but this video is using software decoding.';
+
+  @override
+  String deinterlaceStatus(String value) {
+    return 'Deinterlacing: $value';
+  }
+
+  @override
+  String get deinterlaceActiveWord => 'active';
+
+  @override
+  String get deinterlaceInactiveWord => 'not active';
+
+  @override
+  String get deinterlaceMismatchHint =>
+      'Deinterlacing is on, but not currently active.';
 }

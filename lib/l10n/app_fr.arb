@@ -249,5 +249,15 @@
   "videoValueNeutral": "neutre",
   "videoValueAbove": "au-dessus du neutre",
   "videoValueBelow": "en dessous du neutre",
-  "videoValueSemantic": "{value}, {state}"
+  "videoValueSemantic": "{value}, {state}",
+  "aspectFillUnverified": "Les modes Étirer et Rogner pour remplir restent indisponibles en attendant leur vérification sur cet appareil.",
+  "aspectModeUnverified": "{mode} (non vérifié)",
+  "hwdecActual": "Décodage utilisé : {value}",
+  "hwdecSoftware": "décodage logiciel",
+  "decodeStatusNone": "aucune vidéo",
+  "hwdecFallbackHint": "Le décodage matériel est activé, mais cette vidéo utilise le décodage logiciel.",
+  "deinterlaceStatus": "Désentrelacement : {value}",
+  "deinterlaceActiveWord": "actif",
+  "deinterlaceInactiveWord": "inactif",
+  "deinterlaceMismatchHint": "Le désentrelacement est activé, mais il ne s’applique pas actuellement."
 }

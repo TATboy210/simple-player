@@ -992,5 +992,60 @@
         "type": "String"
       }
     }
+  },
+  "aspectFillUnverified": "Stretch and crop fill are not yet verified on this device and are unavailable.",
+  "@aspectFillUnverified": {
+    "description": "Why stretch and crop fill are currently unavailable"
+  },
+  "aspectModeUnverified": "{mode} (unverified)",
+  "@aspectModeUnverified": {
+    "description": "Label for an unverified aspect ratio saved by an earlier version",
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
+  "hwdecActual": "Actual decoding: {value}",
+  "@hwdecActual": {
+    "description": "Decoder actually used for the current video",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "hwdecSoftware": "software decoding",
+  "@hwdecSoftware": {
+    "description": "Software decoding value in the decoder status"
+  },
+  "decodeStatusNone": "no video",
+  "@decodeStatusNone": {
+    "description": "Status when there is no video"
+  },
+  "hwdecFallbackHint": "Hardware decoding is on, but this video is using software decoding.",
+  "@hwdecFallbackHint": {
+    "description": "Hardware decoding was requested but is not in use"
+  },
+  "deinterlaceStatus": "Deinterlacing: {value}",
+  "@deinterlaceStatus": {
+    "description": "Actual deinterlacing status for the current video",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "deinterlaceActiveWord": "active",
+  "@deinterlaceActiveWord": {
+    "description": "Deinterlacing is being applied"
+  },
+  "deinterlaceInactiveWord": "not active",
+  "@deinterlaceInactiveWord": {
+    "description": "Deinterlacing is not being applied"
+  },
+  "deinterlaceMismatchHint": "Deinterlacing is on, but not currently active.",
+  "@deinterlaceMismatchHint": {
+    "description": "Deinterlacing was requested but is not in use"
   }
 }

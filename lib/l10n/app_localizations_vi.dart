@@ -756,4 +756,43 @@ class AppLocalizationsVi extends AppLocalizations {
   String videoValueSemantic(String value, String state) {
     return '$value, $state';
   }
+
+  @override
+  String get aspectFillUnverified =>
+      'Kéo giãn và Cắt để lấp đầy chưa được kiểm chứng trên thiết bị thực nên tạm thời không dùng được.';
+
+  @override
+  String aspectModeUnverified(String mode) {
+    return '$mode (chưa kiểm chứng)';
+  }
+
+  @override
+  String hwdecActual(String value) {
+    return 'Giải mã thực tế: $value';
+  }
+
+  @override
+  String get hwdecSoftware => 'giải mã bằng phần mềm';
+
+  @override
+  String get decodeStatusNone => 'không có video';
+
+  @override
+  String get hwdecFallbackHint =>
+      'Giải mã bằng phần cứng đã bật nhưng video này đang được giải mã bằng phần mềm.';
+
+  @override
+  String deinterlaceStatus(String value) {
+    return 'Khử xen kẽ: $value';
+  }
+
+  @override
+  String get deinterlaceActiveWord => 'đang hoạt động';
+
+  @override
+  String get deinterlaceInactiveWord => 'không hoạt động';
+
+  @override
+  String get deinterlaceMismatchHint =>
+      'Đã bật khử xen kẽ nhưng tính năng này hiện không hoạt động.';
 }

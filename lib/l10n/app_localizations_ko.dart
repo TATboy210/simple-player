@@ -748,4 +748,41 @@ class AppLocalizationsKo extends AppLocalizations {
   String videoValueSemantic(String value, String state) {
     return '$value, $state';
   }
+
+  @override
+  String get aspectFillUnverified =>
+      '늘리기와 가득 채우기는 아직 실제 기기에서 검증되지 않아 사용할 수 없습니다.';
+
+  @override
+  String aspectModeUnverified(String mode) {
+    return '$mode (미검증)';
+  }
+
+  @override
+  String hwdecActual(String value) {
+    return '실제 디코딩: $value';
+  }
+
+  @override
+  String get hwdecSoftware => '소프트웨어 디코딩';
+
+  @override
+  String get decodeStatusNone => '동영상 없음';
+
+  @override
+  String get hwdecFallbackHint => '하드웨어 디코딩이 켜져 있지만 이 동영상은 소프트웨어 디코딩을 사용합니다.';
+
+  @override
+  String deinterlaceStatus(String value) {
+    return '디인터레이스: $value';
+  }
+
+  @override
+  String get deinterlaceActiveWord => '적용 중';
+
+  @override
+  String get deinterlaceInactiveWord => '미적용';
+
+  @override
+  String get deinterlaceMismatchHint => '디인터레이스가 켜져 있지만 현재 적용되지 않습니다.';
 }

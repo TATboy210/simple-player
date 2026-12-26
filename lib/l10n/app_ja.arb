@@ -249,5 +249,15 @@
   "videoValueNeutral": "中立",
   "videoValueAbove": "中立より上",
   "videoValueBelow": "中立より下",
-  "videoValueSemantic": "{value}、{state}"
+  "videoValueSemantic": "{value}、{state}",
+  "aspectFillUnverified": "引き伸ばしと切り抜き填充は実機で未検証のため、現在は利用できません。",
+  "aspectModeUnverified": "{mode}（未検証）",
+  "hwdecActual": "実際のデコード：{value}",
+  "hwdecSoftware": "ソフトウェアデコード",
+  "decodeStatusNone": "動画なし",
+  "hwdecFallbackHint": "ハードウェアデコードは有効ですが、この動画ではソフトウェアデコードを使用しています。",
+  "deinterlaceStatus": "インターレース解除：{value}",
+  "deinterlaceActiveWord": "適用中",
+  "deinterlaceInactiveWord": "未適用",
+  "deinterlaceMismatchHint": "インターレース解除は有効ですが、現在は適用されていません。"
 }

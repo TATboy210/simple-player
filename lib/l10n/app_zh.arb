@@ -249,5 +249,15 @@
   "videoValueNeutral": "中性",
   "videoValueAbove": "高于中性",
   "videoValueBelow": "低于中性",
-  "videoValueSemantic": "{value}，{state}"
+  "videoValueSemantic": "{value}，{state}",
+  "aspectFillUnverified": "拉伸与裁剪填充尚未在实机验证，暂不可用。",
+  "aspectModeUnverified": "{mode}（未验证）",
+  "hwdecActual": "实际解码：{value}",
+  "hwdecSoftware": "软件解码",
+  "decodeStatusNone": "暂无视频",
+  "hwdecFallbackHint": "已开启硬件解码，但当前视频使用软件解码。",
+  "deinterlaceStatus": "去隔行：{value}",
+  "deinterlaceActiveWord": "生效中",
+  "deinterlaceInactiveWord": "未生效",
+  "deinterlaceMismatchHint": "去隔行已开启，但当前未生效。"
 }

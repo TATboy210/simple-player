@@ -249,5 +249,15 @@
   "videoValueNeutral": "중립",
   "videoValueAbove": "중립보다 높음",
   "videoValueBelow": "중립보다 낮음",
-  "videoValueSemantic": "{value}, {state}"
+  "videoValueSemantic": "{value}, {state}",
+  "aspectFillUnverified": "늘리기와 가득 채우기는 아직 실제 기기에서 검증되지 않아 사용할 수 없습니다.",
+  "aspectModeUnverified": "{mode} (미검증)",
+  "hwdecActual": "실제 디코딩: {value}",
+  "hwdecSoftware": "소프트웨어 디코딩",
+  "decodeStatusNone": "동영상 없음",
+  "hwdecFallbackHint": "하드웨어 디코딩이 켜져 있지만 이 동영상은 소프트웨어 디코딩을 사용합니다.",
+  "deinterlaceStatus": "디인터레이스: {value}",
+  "deinterlaceActiveWord": "적용 중",
+  "deinterlaceInactiveWord": "미적용",
+  "deinterlaceMismatchHint": "디인터레이스가 켜져 있지만 현재 적용되지 않습니다."
 }

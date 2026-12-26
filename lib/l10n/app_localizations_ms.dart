@@ -757,4 +757,43 @@ class AppLocalizationsMs extends AppLocalizations {
   String videoValueSemantic(String value, String state) {
     return '$value, $state';
   }
+
+  @override
+  String get aspectFillUnverified =>
+      'Regang dan Pangkas Isi belum diuji pada peranti ini dan belum boleh digunakan.';
+
+  @override
+  String aspectModeUnverified(String mode) {
+    return '$mode (belum disahkan)';
+  }
+
+  @override
+  String hwdecActual(String value) {
+    return 'Penyahkodan sebenar: $value';
+  }
+
+  @override
+  String get hwdecSoftware => 'penyahkodan perisian';
+
+  @override
+  String get decodeStatusNone => 'tiada video';
+
+  @override
+  String get hwdecFallbackHint =>
+      'Penyahkodan perkakasan dihidupkan, tetapi video ini menggunakan penyahkodan perisian.';
+
+  @override
+  String deinterlaceStatus(String value) {
+    return 'Deinterlace: $value';
+  }
+
+  @override
+  String get deinterlaceActiveWord => 'aktif';
+
+  @override
+  String get deinterlaceInactiveWord => 'tidak aktif';
+
+  @override
+  String get deinterlaceMismatchHint =>
+      'Deinterlace dihidupkan tetapi tidak aktif buat masa ini.';
 }

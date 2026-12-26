@@ -249,5 +249,15 @@
   "videoValueNeutral": "trung tính",
   "videoValueAbove": "trên trung tính",
   "videoValueBelow": "dưới trung tính",
-  "videoValueSemantic": "{value}, {state}"
+  "videoValueSemantic": "{value}, {state}",
+  "aspectFillUnverified": "Kéo giãn và Cắt để lấp đầy chưa được kiểm chứng trên thiết bị thực nên tạm thời không dùng được.",
+  "aspectModeUnverified": "{mode} (chưa kiểm chứng)",
+  "hwdecActual": "Giải mã thực tế: {value}",
+  "hwdecSoftware": "giải mã bằng phần mềm",
+  "decodeStatusNone": "không có video",
+  "hwdecFallbackHint": "Giải mã bằng phần cứng đã bật nhưng video này đang được giải mã bằng phần mềm.",
+  "deinterlaceStatus": "Khử xen kẽ: {value}",
+  "deinterlaceActiveWord": "đang hoạt động",
+  "deinterlaceInactiveWord": "không hoạt động",
+  "deinterlaceMismatchHint": "Đã bật khử xen kẽ nhưng tính năng này hiện không hoạt động."
 }

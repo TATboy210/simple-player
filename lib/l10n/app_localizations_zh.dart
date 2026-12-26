@@ -747,4 +747,40 @@ class AppLocalizationsZh extends AppLocalizations {
   String videoValueSemantic(String value, String state) {
     return '$value，$state';
   }
+
+  @override
+  String get aspectFillUnverified => '拉伸与裁剪填充尚未在实机验证，暂不可用。';
+
+  @override
+  String aspectModeUnverified(String mode) {
+    return '$mode（未验证）';
+  }
+
+  @override
+  String hwdecActual(String value) {
+    return '实际解码：$value';
+  }
+
+  @override
+  String get hwdecSoftware => '软件解码';
+
+  @override
+  String get decodeStatusNone => '暂无视频';
+
+  @override
+  String get hwdecFallbackHint => '已开启硬件解码，但当前视频使用软件解码。';
+
+  @override
+  String deinterlaceStatus(String value) {
+    return '去隔行：$value';
+  }
+
+  @override
+  String get deinterlaceActiveWord => '生效中';
+
+  @override
+  String get deinterlaceInactiveWord => '未生效';
+
+  @override
+  String get deinterlaceMismatchHint => '去隔行已开启，但当前未生效。';
 }

@@ -249,5 +249,15 @@
   "videoValueNeutral": "neutro",
   "videoValueAbove": "por encima de neutro",
   "videoValueBelow": "por debajo de neutro",
-  "videoValueSemantic": "{value}, {state}"
+  "videoValueSemantic": "{value}, {state}",
+  "aspectFillUnverified": "Estirar y Recortar para llenar aún no se han probado en este dispositivo y no están disponibles.",
+  "aspectModeUnverified": "{mode} (sin verificar)",
+  "hwdecActual": "Decodificación en uso: {value}",
+  "hwdecSoftware": "decodificación por software",
+  "decodeStatusNone": "sin video",
+  "hwdecFallbackHint": "La decodificación por hardware está activada, pero este video se decodifica por software.",
+  "deinterlaceStatus": "Desentrelazado: {value}",
+  "deinterlaceActiveWord": "activo",
+  "deinterlaceInactiveWord": "inactivo",
+  "deinterlaceMismatchHint": "El desentrelazado está habilitado, pero no se está aplicando."
 }

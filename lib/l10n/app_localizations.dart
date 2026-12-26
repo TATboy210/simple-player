@@ -1510,6 +1510,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{value}, {state}'**
   String videoValueSemantic(String value, String state);
+
+  /// Why stretch and crop fill are currently unavailable
+  ///
+  /// In en, this message translates to:
+  /// **'Stretch and crop fill are not yet verified on this device and are unavailable.'**
+  String get aspectFillUnverified;
+
+  /// Label for an unverified aspect ratio saved by an earlier version
+  ///
+  /// In en, this message translates to:
+  /// **'{mode} (unverified)'**
+  String aspectModeUnverified(String mode);
+
+  /// Decoder actually used for the current video
+  ///
+  /// In en, this message translates to:
+  /// **'Actual decoding: {value}'**
+  String hwdecActual(String value);
+
+  /// Software decoding value in the decoder status
+  ///
+  /// In en, this message translates to:
+  /// **'software decoding'**
+  String get hwdecSoftware;
+
+  /// Status when there is no video
+  ///
+  /// In en, this message translates to:
+  /// **'no video'**
+  String get decodeStatusNone;
+
+  /// Hardware decoding was requested but is not in use
+  ///
+  /// In en, this message translates to:
+  /// **'Hardware decoding is on, but this video is using software decoding.'**
+  String get hwdecFallbackHint;
+
+  /// Actual deinterlacing status for the current video
+  ///
+  /// In en, this message translates to:
+  /// **'Deinterlacing: {value}'**
+  String deinterlaceStatus(String value);
+
+  /// Deinterlacing is being applied
+  ///
+  /// In en, this message translates to:
+  /// **'active'**
+  String get deinterlaceActiveWord;
+
+  /// Deinterlacing is not being applied
+  ///
+  /// In en, this message translates to:
+  /// **'not active'**
+  String get deinterlaceInactiveWord;
+
+  /// Deinterlacing was requested but is not in use
+  ///
+  /// In en, this message translates to:
+  /// **'Deinterlacing is on, but not currently active.'**
+  String get deinterlaceMismatchHint;
 }
 
 class _AppLocalizationsDelegate

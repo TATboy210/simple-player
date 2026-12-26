@@ -760,4 +760,43 @@ class AppLocalizationsEs extends AppLocalizations {
   String videoValueSemantic(String value, String state) {
     return '$value, $state';
   }
+
+  @override
+  String get aspectFillUnverified =>
+      'Estirar y Recortar para llenar aún no se han probado en este dispositivo y no están disponibles.';
+
+  @override
+  String aspectModeUnverified(String mode) {
+    return '$mode (sin verificar)';
+  }
+
+  @override
+  String hwdecActual(String value) {
+    return 'Decodificación en uso: $value';
+  }
+
+  @override
+  String get hwdecSoftware => 'decodificación por software';
+
+  @override
+  String get decodeStatusNone => 'sin video';
+
+  @override
+  String get hwdecFallbackHint =>
+      'La decodificación por hardware está activada, pero este video se decodifica por software.';
+
+  @override
+  String deinterlaceStatus(String value) {
+    return 'Desentrelazado: $value';
+  }
+
+  @override
+  String get deinterlaceActiveWord => 'activo';
+
+  @override
+  String get deinterlaceInactiveWord => 'inactivo';
+
+  @override
+  String get deinterlaceMismatchHint =>
+      'El desentrelazado está habilitado, pero no se está aplicando.';
 }

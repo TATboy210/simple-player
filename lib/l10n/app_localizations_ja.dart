@@ -749,4 +749,40 @@ class AppLocalizationsJa extends AppLocalizations {
   String videoValueSemantic(String value, String state) {
     return '$value、$state';
   }
+
+  @override
+  String get aspectFillUnverified => '引き伸ばしと切り抜き填充は実機で未検証のため、現在は利用できません。';
+
+  @override
+  String aspectModeUnverified(String mode) {
+    return '$mode（未検証）';
+  }
+
+  @override
+  String hwdecActual(String value) {
+    return '実際のデコード：$value';
+  }
+
+  @override
+  String get hwdecSoftware => 'ソフトウェアデコード';
+
+  @override
+  String get decodeStatusNone => '動画なし';
+
+  @override
+  String get hwdecFallbackHint => 'ハードウェアデコードは有効ですが、この動画ではソフトウェアデコードを使用しています。';
+
+  @override
+  String deinterlaceStatus(String value) {
+    return 'インターレース解除：$value';
+  }
+
+  @override
+  String get deinterlaceActiveWord => '適用中';
+
+  @override
+  String get deinterlaceInactiveWord => '未適用';
+
+  @override
+  String get deinterlaceMismatchHint => 'インターレース解除は有効ですが、現在は適用されていません。';
 }
