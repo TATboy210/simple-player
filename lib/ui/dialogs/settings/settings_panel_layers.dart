@@ -177,6 +177,7 @@ class _ContentLayer extends StatelessWidget {
     required this.generalEligible,
     required this.rowsFocusNode,
     required this.audioRowsFocusNode,
+    required this.videoRowsFocusNode,
     required this.scrollFor,
     required this.onScrolled,
   });
@@ -186,6 +187,7 @@ class _ContentLayer extends StatelessWidget {
   final ValueNotifier<bool> generalEligible;
   final FocusNode rowsFocusNode;
   final FocusNode audioRowsFocusNode;
+  final FocusNode videoRowsFocusNode;
   final ScrollController Function(String section) scrollFor;
   final ValueChanged<double> onScrolled;
 
@@ -216,6 +218,7 @@ class _ContentLayer extends StatelessWidget {
                   generalEligible: generalEligible,
                   rowsFocusNode: rowsFocusNode,
                   audioRowsFocusNode: audioRowsFocusNode,
+                  videoRowsFocusNode: videoRowsFocusNode,
                   scrollFor: scrollFor,
                 ),
               ),
@@ -263,6 +266,7 @@ class _TabContent extends StatelessWidget {
     required this.generalEligible,
     required this.rowsFocusNode,
     required this.audioRowsFocusNode,
+    required this.videoRowsFocusNode,
     required this.scrollFor,
   });
 
@@ -271,6 +275,7 @@ class _TabContent extends StatelessWidget {
   final ValueNotifier<bool> generalEligible;
   final FocusNode rowsFocusNode;
   final FocusNode audioRowsFocusNode;
+  final FocusNode videoRowsFocusNode;
   final ScrollController Function(String section) scrollFor;
 
   @override
@@ -296,6 +301,7 @@ class _TabContent extends StatelessWidget {
           // isAvailable('video', services) 即 videoProcessing 非空.
           videoProcessing: videoProcessing!,
           settings: settings,
+          rowsFocusNode: videoRowsFocusNode,
           scrollController: scrollFor('video'),
         ),
       _SettingsTab.video => const _VideoProcessingUnavailableNotice(),

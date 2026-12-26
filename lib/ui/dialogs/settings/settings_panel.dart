@@ -449,6 +449,7 @@ class _SettingsPanelState extends State<SettingsPanel>
       generalEligible: _generalEligible,
       rowsFocusNode: _rowsFocusNode,
       audioRowsFocusNode: _audioRowsFocusNode,
+      videoRowsFocusNode: _videoRowsFocusNode,
       scrollFor: _scrollFor,
       onScrolled: _onContentScrolled,
     ),

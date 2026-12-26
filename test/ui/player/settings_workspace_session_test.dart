@@ -140,4 +140,40 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'video section without services shows the notice and keeps the session',
+    (tester) async {
+      final session = SettingsPanelSession()..navigate('video', true);
+      addTearDown(session.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          localizationsDelegates: l10nDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Center(
+            child: SizedBox(
+              width: 400,
+              height: 330,
+              child: SettingsPanel(
+                visible: true,
+                onClose: () {},
+                session: session,
+              ),
+            ),
+          ),
+        ),
+      );
+      // 定时 pump（分区标签有跑马灯文字，不用 pumpAndSettle）。
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+
+      // 会话恢复不校验可用性：停在 video 就进 video，内容区给说明；
+      // 会话既不回落也不被回写。
+      expect(find.text('画面处理不可用'), findsOneWidget);
+      expect(session.value.section, 'video');
+      expect(session.value.isContent, isTrue);
+    },
+  );
 }

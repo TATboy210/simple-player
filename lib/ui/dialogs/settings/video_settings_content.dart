@@ -12,6 +12,8 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+// services: LogicalKeyboardKey / KeyEventResult (material.dart 不完整导出).
+import 'package:flutter/services.dart';
 
 import '../../../kernel/models/aspect_ratio_mode.dart';
 import '../../../kernel/services/app_settings_service.dart';
@@ -30,6 +32,7 @@ class VideoSettingsContent extends StatefulWidget {
     super.key,
     required this.videoProcessing,
     this.settings,
+    this.rowsFocusNode,
     this.scrollController,
   });
 
@@ -40,6 +43,10 @@ class VideoSettingsContent extends StatefulWidget {
 
   /// 硬解开关通道 — null 时硬解行隐藏（纯视频处理仍可用）.
   final AppSettingsService? settings;
+
+  /// 行导航焦点节点 — 面板注入（↑↓ 在页内控件间移动、Enter/Space 交给焦点
+  /// 所在控件）；null 时不挂键盘行导航（组件级直 pump 测试退路）.
+  final FocusNode? rowsFocusNode;
 
   @override
   State<VideoSettingsContent> createState() => _VideoSettingsContentState();
@@ -52,10 +59,32 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
   late VideoFieldView<AspectRatioMode> _aspectRatioMode;
   late VideoFieldView<bool> _deinterlaceEnabled;
 
+  /// 每行一个作用域节点 — 不可聚焦，只给行导航定位用（「焦点在哪一行」与
+  /// 「把焦点移到某一行的第一个控件」）；行序与 build 里的行序一致.
+  final List<FocusNode> _rowScopes = [
+    for (var i = 0; i < 8; i++) FocusNode(debugLabel: 'video-row-$i'),
+  ];
+
+  /// 可导航的行索引 — 四个滑条、旋转、比例、去隔行，加随 settings 显隐的硬解
+  /// 行；复位按钮不在行导航内（方向键走不到，Tab 遍历仍可达）.
+  List<int> get _activeRows => [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    if (widget.settings != null) 7,
+  ];
+
   @override
   void initState() {
     super.initState();
     _bindFieldViews();
+    // ↓↑ 必须先于行内控件被消费（滑条自己吃方向键），故走早绑定处理器；
+    // 只在焦点位于本页内时接管，其余按键一律 ignored.
+    FocusManager.instance.addEarlyKeyEventHandler(_earlyRowsKey);
   }
 
   @override
@@ -89,80 +118,203 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
 
   @override
   void dispose() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_earlyRowsKey);
+    for (final node in _rowScopes) {
+      node.dispose();
+    }
     _disposeFieldViews();
     super.dispose();
   }
 
+  /// 早绑定按键 — 焦点在本页内时 ↓↑ 只在行间移动（不交给控件，也不调用
+  /// 遍历组的 nextFocus/previousFocus），其余按键一律 ignored.
+  KeyEventResult _earlyRowsKey(KeyEvent event) {
+    final rows = widget.rowsFocusNode;
+    if (rows == null || event is! KeyDownEvent) return KeyEventResult.ignored;
+    final focus = FocusManager.instance.primaryFocus;
+    if (focus == null || !(identical(focus, rows) || _contains(rows, focus))) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _moveRow(1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _moveRow(-1);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  /// 行节点按键 — 自身持有焦点时 Enter/Space 把焦点移到第一个控件；焦点在
+  /// 控件上时不拦截（交给焦点所在控件）.
+  KeyEventResult _handleRowsKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    final isActivate =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.space;
+    if (!isActivate || !node.hasPrimaryFocus) return KeyEventResult.ignored;
+    _focusRow(_activeRows.first);
+    return KeyEventResult.handled;
+  }
+
+  /// ↓↑ 行间移动 — 首尾回绕；焦点不在任何行内（停在行节点上）时 ↓ 进首行、
+  /// ↑ 进末行.
+  void _moveRow(int direction) {
+    final rows = _activeRows;
+    final current = _rowIndexOf(FocusManager.instance.primaryFocus);
+    if (current == null) {
+      _focusRow(direction > 0 ? rows.first : rows.last);
+      return;
+    }
+    final position = rows.indexOf(current);
+    _focusRow(rows[(position + direction + rows.length) % rows.length]);
+  }
+
+  /// 焦点所在的行索引；不在本页任何行内时为 null.
+  int? _rowIndexOf(FocusNode? focus) {
+    if (focus == null) return null;
+    for (var i = 0; i < _rowScopes.length; i++) {
+      if (_contains(_rowScopes[i], focus)) return i;
+    }
+    return null;
+  }
+
+  /// 把焦点移到某一行的第一个控件.
+  void _focusRow(int index) => _firstControl(_rowScopes[index])?.requestFocus();
+
+  /// 子树里是否含 [target]（按 children 前序走）.
+  bool _contains(FocusNode root, FocusNode target) {
+    for (final child in root.children) {
+      if (identical(child, target) || _contains(child, target)) return true;
+    }
+    return false;
+  }
+
+  /// 子树里第一个可聚焦的节点（前序）.
+  FocusNode? _firstControl(FocusNode root) {
+    for (final child in root.children) {
+      if (child.canRequestFocus) return child;
+      final nested = _firstControl(child);
+      if (nested != null) return nested;
+    }
+    return null;
+  }
+
+  /// 行作用域 — 不可聚焦的 Focus，只给行导航定位用；不参与语义树
+  /// （includeSemantics: false — 行内控件的语义节点保持原样）.
+  Widget _row(int index, Widget child) => Focus(
+    focusNode: _rowScopes[index],
+    canRequestFocus: false,
+    includeSemantics: false,
+    child: child,
+  );
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsets.all(Tokens.spLg),
-      child: SingleChildScrollView(
-        controller: widget.scrollController,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: Tokens.spXs,
-          children: [
-            VideoBoundSlider(
-              label: l10n.brightness,
-              service: widget.videoProcessing,
-              read: (s) => s.brightness,
-              write: (v) => widget.videoProcessing.updateBrightness(v),
-            ),
-            VideoBoundSlider(
-              label: l10n.contrast,
-              service: widget.videoProcessing,
-              read: (s) => s.contrast,
-              write: (v) => widget.videoProcessing.updateContrast(v),
-            ),
-            VideoBoundSlider(
-              label: l10n.saturation,
-              service: widget.videoProcessing,
-              read: (s) => s.saturation,
-              write: (v) => widget.videoProcessing.updateSaturation(v),
-            ),
-            VideoBoundSlider(
-              label: l10n.hue,
-              service: widget.videoProcessing,
-              read: (s) => s.hue,
-              write: (v) => widget.videoProcessing.updateHue(v),
-            ),
-            const SizedBox(height: Tokens.spSm),
-            ValueListenableBuilder<int>(
-              valueListenable: _rotation,
-              builder: (context, rotation, _) =>
-                  _buildRotationRow(l10n, rotation),
-            ),
-            ValueListenableBuilder<AspectRatioMode>(
-              valueListenable: _aspectRatioMode,
-              builder: (context, mode, _) => _buildAspectRatioRow(l10n, mode),
-            ),
-            ValueListenableBuilder<bool>(
-              valueListenable: _deinterlaceEnabled,
-              builder: (context, enabled, _) => _buildSwitchRow(
-                label: l10n.enableDeinterlace,
-                value: enabled,
-                onChanged: (v) => widget.videoProcessing.updateDeinterlace(v),
-              ),
-            ),
-            if (widget.settings case final settings?)
-              _buildHardwareDecodingRow(l10n, settings),
-            const SizedBox(height: Tokens.spSm),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: () => widget.videoProcessing.resetAll(),
-                child: Text(
-                  l10n.resetAll,
-                  style: const TextStyle(
-                    color: Tokens.textSecondary,
-                    fontSize: Tokens.fontCaption,
+    return FocusTraversalGroup(
+      child: Focus(
+        focusNode: widget.rowsFocusNode,
+        skipTraversal: true,
+        // 不给整页加语义节点：控件自己的语义（滑条值、开关状态）保持原样。
+        includeSemantics: false,
+        onKeyEvent: _handleRowsKeyEvent,
+        child: Padding(
+          padding: const EdgeInsets.all(Tokens.spLg),
+          child: SingleChildScrollView(
+            controller: widget.scrollController,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: Tokens.spXs,
+              children: [
+                _row(
+                  0,
+                  VideoBoundSlider(
+                    label: l10n.brightness,
+                    service: widget.videoProcessing,
+                    read: (s) => s.brightness,
+                    write: (v) => widget.videoProcessing.updateBrightness(v),
                   ),
                 ),
-              ),
+                _row(
+                  1,
+                  VideoBoundSlider(
+                    label: l10n.contrast,
+                    service: widget.videoProcessing,
+                    read: (s) => s.contrast,
+                    write: (v) => widget.videoProcessing.updateContrast(v),
+                  ),
+                ),
+                _row(
+                  2,
+                  VideoBoundSlider(
+                    label: l10n.saturation,
+                    service: widget.videoProcessing,
+                    read: (s) => s.saturation,
+                    write: (v) => widget.videoProcessing.updateSaturation(v),
+                  ),
+                ),
+                _row(
+                  3,
+                  VideoBoundSlider(
+                    label: l10n.hue,
+                    service: widget.videoProcessing,
+                    read: (s) => s.hue,
+                    write: (v) => widget.videoProcessing.updateHue(v),
+                  ),
+                ),
+                const SizedBox(height: Tokens.spSm),
+                _row(
+                  4,
+                  ValueListenableBuilder<int>(
+                    valueListenable: _rotation,
+                    builder: (context, rotation, _) =>
+                        _buildRotationRow(l10n, rotation),
+                  ),
+                ),
+                _row(
+                  5,
+                  ValueListenableBuilder<AspectRatioMode>(
+                    valueListenable: _aspectRatioMode,
+                    builder: (context, mode, _) =>
+                        _buildAspectRatioRow(l10n, mode),
+                  ),
+                ),
+                _row(
+                  6,
+                  ValueListenableBuilder<bool>(
+                    valueListenable: _deinterlaceEnabled,
+                    builder: (context, enabled, _) => _buildSwitchRow(
+                      label: l10n.enableDeinterlace,
+                      value: enabled,
+                      onChanged: (v) =>
+                          widget.videoProcessing.updateDeinterlace(v),
+                    ),
+                  ),
+                ),
+                if (widget.settings case final settings?)
+                  _row(7, _buildHardwareDecodingRow(l10n, settings)),
+                const SizedBox(height: Tokens.spSm),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () => widget.videoProcessing.resetAll(),
+                    child: Text(
+                      l10n.resetAll,
+                      style: const TextStyle(
+                        color: Tokens.textSecondary,
+                        fontSize: Tokens.fontCaption,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
