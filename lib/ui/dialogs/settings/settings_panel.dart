@@ -492,7 +492,7 @@ class _SettingsPanelState extends State<SettingsPanel>
       ],
     );
 
-    // 宽窗口下面板矩形由工作区公式撑到 960px+；内容层约束到可读宽度并
+    // 宽窗口下面板矩形保持窗口中间三分之一（下限 280）；内容层约束到可读宽度并
     // 居中，避免「标签—控件」被拉散、滑块变成超长跑道。面板矩形本身
     // 不动，只有内容排版收窄 (MD3 max-measure)。
     return Align(

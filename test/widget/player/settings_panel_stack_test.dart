@@ -24,10 +24,9 @@ import '../../helpers/l10n_delegates.dart' show l10nDelegates;
 /// 与 lifecycle 测试同尺寸: 槽位居中后四周仍有面板外区域可点.
 const Size surface = Size(1280, 720);
 
-/// 两个间隔先扣除；右三分之一超出固定列表280的余量交给中列。
+/// 两个间隔先扣除；中列取可分配宽的三分之一 (下限 280), 不再吞并右列盈余。
 double expectedPanelWidth() =>
-    (surface.width - 2 * Tokens.controlBarMarginH - 2 * Tokens.spMd) * 2 / 3 -
-    PlaylistPanel.panelWidth;
+    (surface.width - 2 * Tokens.controlBarMarginH - 2 * Tokens.spMd) / 3;
 
 void main() {
   /// [playlistVisible] 非 null 时同时装配播放列表 (coordinator 内部创建,

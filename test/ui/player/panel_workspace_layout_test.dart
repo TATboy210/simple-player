@@ -20,15 +20,33 @@ void main() {
     );
   });
 
-  test('right-third surplus transfers to center at wider sizes', () {
-    for (final width in [1280.0, 1920.0]) {
+  test('center keeps its middle third at wider sizes', () {
+    for (final width in [1280.0, 1920.0, 2560.0]) {
       final layout = PanelWorkspaceLayout.calculate(Size(width, 720));
       final distributable = width - 36 - 24;
-      expect(layout.left.width, closeTo(distributable / 3, 0.001));
-      // center 吞掉右 1/3 盈余后恰余 280 给右列 (隐含, 不再直测矩形)。
-      expect(layout.center.width, closeTo(distributable * 2 / 3 - 280, 0.001));
+      // 中列恒为可分配宽的三分之一 (下限 280 之上), 不再吞并右列盈余。
+      expect(layout.center.width, closeTo(distributable / 3, 0.001));
+      // 左列拿剩余: 可分配宽扣除中列与右列播放列表预留 280。
+      expect(layout.left.width, closeTo(distributable * 2 / 3 - 280, 0.001));
+      // 不变式: 左 + 中 + 右列预留 280 = 可分配宽, 任一宽度都成立。
+      expect(
+        layout.left.width + layout.center.width + Tokens.workspaceTaskMinWidth,
+        closeTo(distributable, 0.001),
+      );
     }
   });
+
+  test(
+    'center clamps to the playlist-width floor when a third is too narrow',
+    () {
+      final layout = PanelWorkspaceLayout.calculate(const Size(870, 720));
+      // 810 可分配宽 (870 − margin 18×2 − gap 12×2): 三分之一 270 不足下限 280,
+      // 中列触底 280, 左列拿剩余 250, 不变式仍成立。
+      expect(layout.center.width, 280);
+      expect(layout.left.width, 250);
+      expect(layout.left.width + layout.center.width + 280, 810);
+    },
+  );
 
   test('narrow and short fallback has nonnegative bounded rectangles', () {
     for (final size in [Size.zero, const Size(20, 10), const Size(300, 100)]) {

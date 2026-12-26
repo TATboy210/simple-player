@@ -16,7 +16,11 @@ class PanelWorkspaceLayout {
   ///
   /// 右列槽位不再输出 Rect — 播放列表由 player_video_controls 静态定位
   /// (right: Tokens.controlBarMarginH), 宽度即 PlaylistPanel.panelWidth
-  /// (= Tokens.workspaceTaskMinWidth); rightWidth 局部变量仍作中列推导上界。
+  /// (= Tokens.workspaceTaskMinWidth); 右列预留与它同出一个常量。
+  /// 可分配宽 (窗口宽扣两侧边距与列间距) 左中右三等分: 中列取三分之一,
+  /// 下限 Tokens.workspaceTaskMinWidth, 上界为扣掉右列预留后剩下的宽度
+  /// (极小窗口下中列让位); 左列再拿扣掉中列后的剩余。中列不越入右列
+  /// 播放列表的预留区域。
   static PanelWorkspaceLayout calculate(Size size) {
     final margin = math.min(Tokens.controlBarMarginH, size.width / 2);
     final innerWidth = math.max(0.0, size.width - margin * 2);
@@ -27,7 +31,7 @@ class PanelWorkspaceLayout {
     // Preserve two equal 280 columns at the supported minimum; left yields first.
     final centerWidth = math.min(
       remaining,
-      math.max(Tokens.workspaceTaskMinWidth, width * 2 / 3 - rightWidth),
+      math.max(Tokens.workspaceTaskMinWidth, width / 3),
     );
     final leftWidth = remaining - centerWidth;
     final top = math.min(Tokens.spMd, size.height);
