@@ -357,4 +357,45 @@ void main() {
 
     await drainVideoWrites(tester);
   });
+
+  testWidgets('服务实例替换 — 视频芯片的灰显随新服务更新，内容区跟着换', (tester) async {
+    // 先挂无服务的 bundle：芯片灰显。
+    await tester.pumpWidget(host());
+    await settle(tester);
+    final chip = find.byKey(const ValueKey('settings-tab-video'));
+    expect(
+      tester
+          .widget<Opacity>(
+            find.ancestor(of: chip, matching: find.byType(Opacity)).first,
+          )
+          .opacity,
+      Tokens.settingsTabDisabledOpacity,
+    );
+
+    // 换入带服务的 bundle：标签层缓存与内容层缓存都失效 → 芯片不再灰显。
+    await tester.pumpWidget(
+      host(
+        services: SettingsServicesBundle(
+          videoProcessing: videoProcessing,
+          settings: settings,
+        ),
+      ),
+    );
+    await settle(tester);
+    expect(
+      tester
+          .widget<Opacity>(
+            find.ancestor(of: chip, matching: find.byType(Opacity)).first,
+          )
+          .opacity,
+      1.0,
+    );
+
+    // 内容区跟着换到新服务的视频页。
+    await tester.tap(chip, warnIfMissed: false);
+    await settle(tester);
+    expect(find.byType(VideoSettingsContent), findsOneWidget);
+
+    await drainVideoWrites(tester);
+  });
 }

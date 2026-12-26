@@ -24,7 +24,11 @@ import 'package:simple_player_flutter/kernel/services/app_settings_service.dart'
 import 'package:simple_player_flutter/kernel/services/video_processing_service.dart';
 import 'package:simple_player_flutter/l10n/app_localizations.dart';
 import 'package:simple_player_flutter/ui/dialogs/settings/about_content.dart';
+import 'package:simple_player_flutter/ui/dialogs/settings/audio_settings_content.dart';
+import 'package:simple_player_flutter/ui/dialogs/settings/general_settings_content.dart';
 import 'package:simple_player_flutter/ui/dialogs/settings/settings_panel.dart';
+import 'package:simple_player_flutter/ui/dialogs/settings/video_settings_content.dart';
+import 'package:simple_player_flutter/ui/shared/setting_slider_row.dart';
 import 'package:simple_player_flutter/ui/shared/spin_control.dart';
 import 'package:simple_player_flutter/ui/theme/tokens.dart';
 
@@ -136,6 +140,94 @@ int _lineCount(RenderParagraph paragraph) {
   return lines.length;
 }
 
+/// 分区名 → 该分区内容组件类型（「导航确实打开了每一页」的断言目标）。
+Type _contentTypeOf(String section) => switch (section) {
+  'general' => GeneralSettingsContent,
+  'video' => VideoSettingsContent,
+  'audio' => AudioSettingsContent,
+  _ => AboutContent,
+};
+
+/// [inner] 是否完整落在 [outer] 内（留 0.5 px 容差）。
+bool _inside(Rect inner, Rect outer) =>
+    inner.left >= outer.left - 0.5 &&
+    inner.right <= outer.right + 0.5 &&
+    inner.top >= outer.top - 0.5 &&
+    inner.bottom <= outer.bottom + 0.5;
+
+/// 文本按自己的约束重排一遍后的尺寸 — 被裁切的部分就体现在这里：RenderParagraph
+/// 的 size 被约束钳住（getRect 量不到），折行后真正需要的高度仍在 painter 里。
+Size _naturalSize(RenderParagraph paragraph) {
+  final constraints = paragraph.constraints;
+  final painter = TextPainter(
+    text: paragraph.text,
+    textDirection: paragraph.textDirection,
+    textAlign: paragraph.textAlign,
+    textScaler: paragraph.textScaler,
+  )..layout(minWidth: constraints.minWidth, maxWidth: constraints.maxWidth);
+  final size = painter.size;
+  painter.dispose();
+  return size;
+}
+
+/// 数值未被裁切 — 面板里每个 SpinControl 的数值文本与每个滑条读数文本的
+/// RenderParagraph 尺寸不超过父级裁切框，且落在所在行的矩形内（被 ClipRect
+/// 裁掉的文本不产生溢出报告，只有几何断言看得见）。
+void expectValuesNotClipped(WidgetTester tester, String stage) {
+  final spins = find.byType(SpinControl);
+  for (var i = 0; i < spins.evaluate().length; i++) {
+    final spin = spins.at(i);
+    final clip = find.descendant(of: spin, matching: find.byType(ClipRect));
+    final clipRect = tester.getRect(clip.first);
+    final texts = find.descendant(of: spin, matching: find.byType(Text));
+    for (var j = 0; j < texts.evaluate().length; j++) {
+      final text = texts.at(j);
+      final natural = _naturalSize(tester.renderObject<RenderParagraph>(text));
+      expect(
+        natural.width,
+        lessThanOrEqualTo(clipRect.width + 0.5),
+        reason: '$stage: SpinControl 数值被裁切（宽 $natural > 裁切框 $clipRect）',
+      );
+      expect(
+        natural.height,
+        lessThanOrEqualTo(clipRect.height + 0.5),
+        reason: '$stage: SpinControl 数值被裁切（高 $natural > 裁切框 $clipRect）',
+      );
+      expect(
+        _inside(tester.getRect(text), clipRect),
+        isTrue,
+        reason: '$stage: SpinControl 数值不在裁切框 $clipRect 内',
+      );
+    }
+  }
+  final rows = find.byType(SettingSliderRow);
+  for (var i = 0; i < rows.evaluate().length; i++) {
+    final row = rows.at(i);
+    final rowRect = tester.getRect(row);
+    final readout = find.descendant(
+      of: find.descendant(
+        of: row,
+        matching: find.byType(ValueListenableBuilder<double>),
+      ),
+      matching: find.byType(Text),
+    );
+    for (var j = 0; j < readout.evaluate().length; j++) {
+      final text = readout.at(j);
+      final natural = _naturalSize(tester.renderObject<RenderParagraph>(text));
+      expect(
+        natural.height,
+        lessThanOrEqualTo(rowRect.height + 0.5),
+        reason: '$stage: 滑条读数被裁切（高 $natural > 行 $rowRect）',
+      );
+      expect(
+        _inside(tester.getRect(text), rowRect),
+        isTrue,
+        reason: '$stage: 滑条读数不在行 $rowRect 内',
+      );
+    }
+  }
+}
+
 void main() {
   setUpAll(() async {
     KernelLoggerImpl.resetForTesting();
@@ -175,8 +267,19 @@ void main() {
           expect(found, isEmpty, reason: '$language at $stage: $found');
         }
 
+        /// 导航确实打开了目标页 + 页面里的数值没有被裁切（deferred-items 第 23 条）。
+        void expectPage(String stage, String section) {
+          expect(
+            find.byType(_contentTypeOf(section)),
+            findsOneWidget,
+            reason: '$language at $stage: 导航没有打开 $section 页',
+          );
+          expectValuesNotClipped(tester, '$language at $stage');
+        }
+
         // 默认分区是关于页 — 版本徽标必须完整落在面板矩形内。
         await step('L1-default', LogicalKeyboardKey.arrowRight);
+        expectPage('L1-default', 'about');
         final badge = find.text('v$kAppVersion');
         expect(badge, findsOneWidget, reason: 'the about page is not open');
         final badgeRect = tester.getRect(badge);
@@ -187,10 +290,14 @@ void main() {
           reason: 'version badge $badgeRect leaves the panel $panel',
         );
         // 回分区层，再逐个 ↑ 上一个分区重复；到顶后 ↑ 是空操作。
+        // 键盘按 sections 顺序移动（不按可用性过滤）：关于 → 音频 → 视频 →
+        // 通用 → 通用（到顶即停）。
         await step('L0-default', LogicalKeyboardKey.arrowLeft);
+        const walk = <String>['audio', 'video', 'general', 'general'];
         for (var up = 1; up <= 4; up++) {
           await step('L0-up$up', LogicalKeyboardKey.arrowUp);
           await step('L1-up$up', LogicalKeyboardKey.arrowRight);
+          expectPage('L1-up$up', walk[up - 1]);
           await step('L0-up$up', LogicalKeyboardKey.arrowLeft);
         }
       });

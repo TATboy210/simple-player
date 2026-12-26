@@ -26,8 +26,8 @@ part 'settings_panel_layers.dart';
 part 'settings_panel_motion.dart';
 part 'settings_panel_tabs.dart';
 
-/// 设置页可注入的服务集合 — null 成员时对应分区灰显（向后兼容：
-/// 既有测试零注入仍可用，video/audio 维持占位）。
+/// 设置页可注入的服务集合 — null 成员时对应分区灰显但仍可进入（内容区给
+/// 说明；向后兼容：既有测试零注入仍可用）。
 ///
 /// Explicit bundle over InheritedWidget/单例: 单点消费过重, 全局单例与
 /// PlayerServices 生命周期所有权冲突。
