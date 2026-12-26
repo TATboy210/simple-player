@@ -115,13 +115,11 @@ mixin _MpvKitEffects on _MpvKitState {
   @override
   void setAspectRatio(double ratio) {
     if (_disposed) return;
-    final property = MpvPropertyMapper.mapAspectRatio(ratio);
-    if (property == null) {
-      // stretch/cropFill 单属性不可表达 — 诚实降级, 保持原状不伪造.
-      _unsupported('setAspectRatio.$ratio');
-      return;
+    // 三条属性相互独立，按映射顺序逐条写入 file-scoped 缓存与 mpv；
+    // 任意一条写入失败都会由 _applyMpvProperty 记入 lastError。
+    for (final property in MpvPropertyMapper.mapAspectRatio(ratio)) {
+      _applyMpvProperty(property);
     }
-    _applyMpvProperty(property);
   }
 
   @override

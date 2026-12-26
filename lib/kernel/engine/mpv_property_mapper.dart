@@ -65,37 +65,52 @@ abstract final class MpvPropertyMapper {
   static MpvProperty mapHardwareDecoding(bool enabled) =>
       (key: 'hwdec', value: enabled ? 'auto' : 'no');
 
-  /// 宽高比 → mpv `video-aspect-override`.
+  /// 宽高比 → mpv 三条有序属性（`video-aspect-override`、`keepaspect`、`panscan`）.
   ///
   /// 引擎 facet 传的是 mdk 常量浮点 ([AspectRatioMode.mdkValue]) — 先还原
-  /// 枚举再映射. `stretch` / `cropFill` 无法用单属性表达 → 返回 null
-  /// (调用方诚实降级记日志, 保持原状, 不伪造).
-  static MpvProperty? mapAspectRatio(double mdkRatio) {
+  /// 枚举再映射. 这三条是互相独立的 mpv 选项：只写其中一条会残留旧模式的
+  /// 状态（例如先选拉伸或裁剪填充再切回原始，不清 `keepaspect` / `panscan`
+  /// 会让画面继续变形或裁切；反之进入拉伸或裁剪填充不清 `video-aspect-override`
+  /// 会保留旧固定比例，见研究探针 C6 / D5）. 调用方必须按列表顺序逐条写入；
+  /// 未知 mdk 常量返回空列表.
+  static List<MpvProperty> mapAspectRatio(double mdkRatio) {
     for (final mode in AspectRatioMode.values) {
       if (mode.mdkValue == mdkRatio) {
         return switch (mode) {
-          AspectRatioMode.keepOriginal => (
-            key: 'video-aspect-override',
-            value: 'no',
-          ),
-          AspectRatioMode.ratio4_3 => (
-            key: 'video-aspect-override',
-            value: '4:3',
-          ),
-          AspectRatioMode.ratio16_9 => (
-            key: 'video-aspect-override',
-            value: '16:9',
-          ),
-          AspectRatioMode.ratio21_9 => (
-            key: 'video-aspect-override',
-            value: '21:9',
-          ),
-          // 单属性不可表达 — 显式不支持.
-          AspectRatioMode.stretch || AspectRatioMode.cropFill => null,
+          AspectRatioMode.keepOriginal => const [
+            (key: 'video-aspect-override', value: 'no'),
+            (key: 'keepaspect', value: 'yes'),
+            (key: 'panscan', value: '0'),
+          ],
+          AspectRatioMode.ratio4_3 => const [
+            (key: 'video-aspect-override', value: '4:3'),
+            (key: 'keepaspect', value: 'yes'),
+            (key: 'panscan', value: '0'),
+          ],
+          AspectRatioMode.ratio16_9 => const [
+            (key: 'video-aspect-override', value: '16:9'),
+            (key: 'keepaspect', value: 'yes'),
+            (key: 'panscan', value: '0'),
+          ],
+          AspectRatioMode.ratio21_9 => const [
+            (key: 'video-aspect-override', value: '21:9'),
+            (key: 'keepaspect', value: 'yes'),
+            (key: 'panscan', value: '0'),
+          ],
+          AspectRatioMode.stretch => const [
+            (key: 'video-aspect-override', value: 'no'),
+            (key: 'keepaspect', value: 'no'),
+            (key: 'panscan', value: '0'),
+          ],
+          AspectRatioMode.cropFill => const [
+            (key: 'video-aspect-override', value: 'no'),
+            (key: 'keepaspect', value: 'yes'),
+            (key: 'panscan', value: '1'),
+          ],
         };
       }
     }
-    return null; // 未知 mdk 常量 — 防御.
+    return const <MpvProperty>[]; // 未知 mdk 常量 — 防御.
   }
 
   /// -1..1 (0 = 中性) → mpv -100..100 整数字符串.

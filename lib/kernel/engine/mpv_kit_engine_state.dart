@@ -133,7 +133,6 @@ abstract class _MpvKitState implements MediaEngine, SeekIntent {
   final ListQueue<String> _shuffleHistory = ListQueue<String>();
   final Random _rng = Random();
 
-  final Set<String> _warnedUnsupported = <String>{};
   final OpenFailureCircuitBreaker _openFailureBreaker =
       OpenFailureCircuitBreaker();
 
@@ -217,13 +216,6 @@ abstract class _MpvKitState implements MediaEngine, SeekIntent {
   void _log(String message) {
     if (!KernelLoggerImpl.isInitialized) return;
     KernelLoggerImpl.I.i(message);
-  }
-
-  /// 诚实降级的一次性告警 — 同名只记一次, 防刷屏.
-  void _unsupported(String name) {
-    if (!_warnedUnsupported.add(name)) return;
-    if (!KernelLoggerImpl.isInitialized) return;
-    KernelLoggerImpl.I.w('$name: mpv_kit 后端未实现, 已 stub');
   }
 
   /// 把感知刻度音量 [u] (0~1) 下发给 mpv, 并记入回声识别窗口.

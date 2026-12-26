@@ -84,45 +84,58 @@ void main() {
   });
 
   group('mapAspectRatio', () {
-    test('keepOriginal → no', () {
-      final p = MpvPropertyMapper.mapAspectRatio(
+    test('原始比例写齐三条有序属性且首条清除覆盖', () {
+      final props = MpvPropertyMapper.mapAspectRatio(
         AspectRatioMode.keepOriginal.mdkValue,
       );
-      expect(p, isNotNull);
-      expect(p!.value, 'no');
+      expect(props, const [
+        (key: 'video-aspect-override', value: 'no'),
+        (key: 'keepaspect', value: 'yes'),
+        (key: 'panscan', value: '0'),
+      ]);
     });
 
-    test('标准比率 → mpv 比率语法', () {
-      expect(
-        MpvPropertyMapper.mapAspectRatio(AspectRatioMode.ratio4_3.mdkValue)!
-            .value,
-        '4:3',
-      );
-      expect(
-        MpvPropertyMapper.mapAspectRatio(AspectRatioMode.ratio16_9.mdkValue)!
-            .value,
-        '16:9',
-      );
-      expect(
-        MpvPropertyMapper.mapAspectRatio(AspectRatioMode.ratio21_9.mdkValue)!
-            .value,
-        '21:9',
-      );
+    test('三种固定比例写齐三条有序属性且首条为对应比值', () {
+      final cases = <(AspectRatioMode, String)>[
+        (AspectRatioMode.ratio4_3, '4:3'),
+        (AspectRatioMode.ratio16_9, '16:9'),
+        (AspectRatioMode.ratio21_9, '21:9'),
+      ];
+      for (final (mode, ratio) in cases) {
+        final props = MpvPropertyMapper.mapAspectRatio(mode.mdkValue);
+        expect(props.first, (key: 'video-aspect-override', value: ratio));
+        expect(props, [
+          (key: 'video-aspect-override', value: ratio),
+          (key: 'keepaspect', value: 'yes'),
+          (key: 'panscan', value: '0'),
+        ]);
+      }
     });
 
-    test('stretch/cropFill — 单属性不可表达, 返回 null (诚实降级)', () {
-      expect(
-        MpvPropertyMapper.mapAspectRatio(AspectRatioMode.stretch.mdkValue),
-        isNull,
+    test('拉伸写齐三条有序属性：清覆盖、关 keepaspect、清 panscan', () {
+      final props = MpvPropertyMapper.mapAspectRatio(
+        AspectRatioMode.stretch.mdkValue,
       );
-      expect(
-        MpvPropertyMapper.mapAspectRatio(AspectRatioMode.cropFill.mdkValue),
-        isNull,
-      );
+      expect(props, const [
+        (key: 'video-aspect-override', value: 'no'),
+        (key: 'keepaspect', value: 'no'),
+        (key: 'panscan', value: '0'),
+      ]);
     });
 
-    test('未知 mdk 常量 — 防御返回 null', () {
-      expect(MpvPropertyMapper.mapAspectRatio(2.718281828), isNull);
+    test('裁剪填充写齐三条有序属性：清覆盖、开 keepaspect、panscan 设 1', () {
+      final props = MpvPropertyMapper.mapAspectRatio(
+        AspectRatioMode.cropFill.mdkValue,
+      );
+      expect(props, const [
+        (key: 'video-aspect-override', value: 'no'),
+        (key: 'keepaspect', value: 'yes'),
+        (key: 'panscan', value: '1'),
+      ]);
+    });
+
+    test('未知 mdk 常量防御返回空列表', () {
+      expect(MpvPropertyMapper.mapAspectRatio(2.718281828), isEmpty);
     });
   });
 
