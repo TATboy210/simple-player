@@ -240,6 +240,10 @@ extension _MpvKitBridge on _MpvKitState {
     _duration.value = 0;
     _tracks = const [];
     _mediaInfo = const MediaInfo();
+    // 观察流收到一次「不可用」后 mpv 不再推送后续的「不可用」(02-04 实测),
+    // 媒体卸载时主动清空, 否则回流值停在陈旧的上一片状态.
+    _hwdecCurrent.value = null;
+    _deinterlaceActive.value = null;
   }
 
   void _rebuildMediaInfo() {

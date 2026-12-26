@@ -449,6 +449,25 @@ void main() {
       );
     });
 
+    test('切换硬解 6 次后 stop：两个 notifier 均为 null', () async {
+      await openPaused(landscape);
+      await untilValue(engine.hwdecCurrent, (v) => v == 'no');
+      for (var i = 0; i < 6; i++) {
+        engine.setHardwareDecoding(i.isEven);
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      expect(engine.hwdecCurrent.value, 'no');
+
+      // 切换过硬解后 mpv 不再为同一订阅推送「不可用」——媒体卸载时引擎主动清空
+      // 两个回流值, 否则 notifier 会停在陈旧的 no（属性实际已不可用）。
+      await engine.stop();
+      expect(await untilValue(engine.hwdecCurrent, (v) => v == null), isNull);
+      expect(
+        await untilValue(engine.deinterlaceActive, (v) => v == null),
+        isNull,
+      );
+    });
+
     test('dispose 后已释放：两个回流 notifier 的 addListener 抛 StateError', () async {
       await openPaused(landscape);
       engine.dispose();
