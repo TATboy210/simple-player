@@ -5,6 +5,10 @@
 /// 数据通道: 滑条经 [VideoProcessingService] (diff 同步引擎), 硬解经
 /// [AppSettingsService] (引擎 + 落盘)。引擎侧经 mpv 属性落地, 状态
 /// file-scoped 自动跨文件重放 — UI 无感知。
+///
+/// 订阅按字段划分: 页面 build 只拼列, 不订阅整份状态。四个调色行由
+/// [_BoundSlider] 直接监听服务; 旋转、比例、去隔行各订阅自己字段的
+/// [VideoFieldView] (派生值相等不通知)。改亮度时其余行不重建。
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -17,6 +21,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../shared/setting_slider_row.dart';
 import '../../shared/spin_control.dart';
 import '../../theme/tokens.dart';
+import 'video_field_view.dart';
 
 /// 「视频」分区内容.
 // ignore: avoid-unnecessary-stateful-widgets — 同 general 保守保留.
@@ -41,6 +46,53 @@ class VideoSettingsContent extends StatefulWidget {
 }
 
 class _VideoSettingsContentState extends State<VideoSettingsContent> {
+  /// 旋转、比例、去隔行各自订阅的字段视图；别的字段变化时派生值相等，
+  /// 这三行不重建。
+  late VideoFieldView<int> _rotation;
+  late VideoFieldView<AspectRatioMode> _aspectRatioMode;
+  late VideoFieldView<bool> _deinterlaceEnabled;
+
+  @override
+  void initState() {
+    super.initState();
+    _bindFieldViews();
+  }
+
+  @override
+  void didUpdateWidget(VideoSettingsContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.videoProcessing, widget.videoProcessing)) {
+      // 服务重绑: 旧视图连同对旧服务的订阅一起释放, 新视图从新服务起步。
+      _disposeFieldViews();
+      _bindFieldViews();
+    }
+  }
+
+  void _bindFieldViews() {
+    final state = widget.videoProcessing.state;
+    _rotation = VideoFieldView<int>(state, (s) => s.rotation);
+    _aspectRatioMode = VideoFieldView<AspectRatioMode>(
+      state,
+      (s) => s.aspectRatioMode,
+    );
+    _deinterlaceEnabled = VideoFieldView<bool>(
+      state,
+      (s) => s.deinterlaceEnabled,
+    );
+  }
+
+  void _disposeFieldViews() {
+    _rotation.dispose();
+    _aspectRatioMode.dispose();
+    _deinterlaceEnabled.dispose();
+  }
+
+  @override
+  void dispose() {
+    _disposeFieldViews();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -48,71 +100,78 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
       padding: const EdgeInsets.all(Tokens.spLg),
       child: SingleChildScrollView(
         controller: widget.scrollController,
-        child: ValueListenableBuilder<VideoProcessingState>(
-          valueListenable: widget.videoProcessing.state,
-          builder: (context, state, _) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: Tokens.spXs,
-            children: [
-              _BoundSlider(
-                label: l10n.brightness,
-                service: widget.videoProcessing,
-                read: (s) => s.brightness,
-                write: (v) => widget.videoProcessing.updateBrightness(v),
-              ),
-              _BoundSlider(
-                label: l10n.contrast,
-                service: widget.videoProcessing,
-                read: (s) => s.contrast,
-                write: (v) => widget.videoProcessing.updateContrast(v),
-              ),
-              _BoundSlider(
-                label: l10n.saturation,
-                service: widget.videoProcessing,
-                read: (s) => s.saturation,
-                write: (v) => widget.videoProcessing.updateSaturation(v),
-              ),
-              _BoundSlider(
-                label: l10n.hue,
-                service: widget.videoProcessing,
-                read: (s) => s.hue,
-                write: (v) => widget.videoProcessing.updateHue(v),
-              ),
-              const SizedBox(height: Tokens.spSm),
-              _buildRotationRow(l10n, state),
-              _buildAspectRatioRow(l10n, state),
-              _buildSwitchRow(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: Tokens.spXs,
+          children: [
+            _BoundSlider(
+              label: l10n.brightness,
+              service: widget.videoProcessing,
+              read: (s) => s.brightness,
+              write: (v) => widget.videoProcessing.updateBrightness(v),
+            ),
+            _BoundSlider(
+              label: l10n.contrast,
+              service: widget.videoProcessing,
+              read: (s) => s.contrast,
+              write: (v) => widget.videoProcessing.updateContrast(v),
+            ),
+            _BoundSlider(
+              label: l10n.saturation,
+              service: widget.videoProcessing,
+              read: (s) => s.saturation,
+              write: (v) => widget.videoProcessing.updateSaturation(v),
+            ),
+            _BoundSlider(
+              label: l10n.hue,
+              service: widget.videoProcessing,
+              read: (s) => s.hue,
+              write: (v) => widget.videoProcessing.updateHue(v),
+            ),
+            const SizedBox(height: Tokens.spSm),
+            ValueListenableBuilder<int>(
+              valueListenable: _rotation,
+              builder: (context, rotation, _) =>
+                  _buildRotationRow(l10n, rotation),
+            ),
+            ValueListenableBuilder<AspectRatioMode>(
+              valueListenable: _aspectRatioMode,
+              builder: (context, mode, _) => _buildAspectRatioRow(l10n, mode),
+            ),
+            ValueListenableBuilder<bool>(
+              valueListenable: _deinterlaceEnabled,
+              builder: (context, enabled, _) => _buildSwitchRow(
                 label: l10n.enableDeinterlace,
-                value: state.deinterlaceEnabled,
+                value: enabled,
                 onChanged: (v) => widget.videoProcessing.updateDeinterlace(v),
               ),
-              if (widget.settings case final settings?)
-                _buildHardwareDecodingRow(l10n, settings),
-              const SizedBox(height: Tokens.spSm),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => widget.videoProcessing.resetAll(),
-                  child: Text(
-                    l10n.resetAll,
-                    style: const TextStyle(
-                      color: Tokens.textSecondary,
-                      fontSize: Tokens.fontCaption,
-                    ),
+            ),
+            if (widget.settings case final settings?)
+              _buildHardwareDecodingRow(l10n, settings),
+            const SizedBox(height: Tokens.spSm),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => widget.videoProcessing.resetAll(),
+                child: Text(
+                  l10n.resetAll,
+                  style: const TextStyle(
+                    color: Tokens.textSecondary,
+                    fontSize: Tokens.fontCaption,
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 
   /// 旋转行 — 0/90/180/270 四段 SpinControl (mpv video-rotate).
-  Widget _buildRotationRow(AppLocalizations l10n, VideoProcessingState state) {
+  Widget _buildRotationRow(AppLocalizations l10n, int rotation) {
     const degrees = <int>[0, 90, 180, 270];
-    final index = degrees.indexOf(state.rotation).clamp(0, degrees.length - 1);
+    final index = degrees.indexOf(rotation).clamp(0, degrees.length - 1);
     return _SettingNavRow(
       label: l10n.rotation,
       child: SpinControl(
@@ -124,14 +183,9 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
   }
 
   /// 宽高比行 — 六模式 SpinControl (stretch/cropFill 引擎侧诚实降级).
-  Widget _buildAspectRatioRow(
-    AppLocalizations l10n,
-    VideoProcessingState state,
-  ) {
+  Widget _buildAspectRatioRow(AppLocalizations l10n, AspectRatioMode mode) {
     final modes = AspectRatioMode.values;
-    final index = modes
-        .indexOf(state.aspectRatioMode)
-        .clamp(0, modes.length - 1);
+    final index = modes.indexOf(mode).clamp(0, modes.length - 1);
     return _SettingNavRow(
       label: l10n.aspectRatio,
       child: SpinControl(
@@ -219,6 +273,18 @@ class _BoundSliderState extends State<_BoundSlider> {
     _notifier.addListener(_writeToService);
   }
 
+  @override
+  void didUpdateWidget(_BoundSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.service, widget.service)) {
+      // 服务重绑: 解绑旧服务、绑新服务, 读数取新服务的当前值。缺了它监听
+      // 会留在旧服务上, 换服务后行不再跟随 (探针 B7)。
+      oldWidget.service.state.removeListener(_syncFromService);
+      widget.service.state.addListener(_syncFromService);
+      _syncFromService();
+    }
+  }
+
   /// service → 本地 (重置/持久回放等外部状态变化).
   void _syncFromService() {
     final value = widget.read(widget.service.state.value);
@@ -243,8 +309,31 @@ class _BoundSliderState extends State<_BoundSlider> {
       notifier: _notifier,
       min: -1.0,
       max: 1.0,
+      // 键盘与读屏的增减落在整数百分之一格上 (细调 1、Shift 粗调 10);
+      // 读屏值带符号, 视觉读数不走这里。
+      keyboardStepper: _hundredthsStep,
+      semanticLabel: widget.label,
+      semanticValueBuilder: _signedHundredths,
     );
   }
+}
+
+/// 键盘 / 读屏增减的步进 — 落在整数百分之一格上: 先把当前值四舍五入到
+/// 格点, 再按方向走一步 (Shift 粗调 10 格), 钳在 -100..100。
+///
+/// 逐次累加会漂移 (连按十次 0.1 得 0.9999999999999999), 回到中性会留下
+/// 残值; 先取整再走一步就不会。
+double _hundredthsStep(double value, int direction, bool coarse) =>
+    ((value * 100).round() + direction * (coarse ? 10 : 1)).clamp(-100, 100) /
+    100;
+
+/// 读屏值 — 带符号的整数百分之一 (+37 / 0 / -50)。
+///
+/// 这里只给出带符号数值; 状态词由后续计划在本闭包里追加。视觉读数仍是
+/// 37 / 0 / -50, 正数不带加号。
+String _signedHundredths(double value) {
+  final hundredths = (value * 100).round();
+  return hundredths > 0 ? '+$hundredths' : '$hundredths';
 }
 
 /// 设置导航行骨架 — label + 右侧控件 (本地复刻 general 的 _SettingsRow,
