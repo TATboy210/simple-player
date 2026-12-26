@@ -1,12 +1,10 @@
-/// 「引擎换片信号接进设置服务包」接线的回归锁（VID-03 / 02-06）。
+/// 引擎换片与解码状态接进设置服务包的回归锁。
 ///
 /// 组合根 `lib/features/player/player_feature.dart` 的 `_buildPlayerScreen`
 /// 把 `SettingsServicesBundle` 构造一次并缓存 —— 它不在任何测试进程内执行，
-/// 去掉那一行 `queueRevision:` 没有任何行为用例会红。
+/// 去掉某个可选参数没有任何行为用例会红。
 ///
-/// 这把锁把组合根当纯文本审读：`SettingsServicesBundle(` 的实参里出现
-/// `queueRevision:`，且取值来自引擎（`engine.queueRevision`）。匹配容忍空白
-/// 与换行、不绑行号；注释与字符串内容不参与计数。
+/// 检查构造实参是否来自引擎的同名属性，忽略注释和字符串。
 library;
 
 import 'dart:io';
@@ -64,9 +62,8 @@ String balancedArguments(String source, int start) {
 void main() {
   const path = 'lib/features/player/player_feature.dart';
 
-  test(
-    'the composition root passes the engine queue revision to the bundle',
-    () {
+  for (final field in ['queueRevision', 'hwdecCurrent', 'deinterlaceActive']) {
+    test('the composition root passes engine.$field to the bundle', () {
       final source = File(path).readAsStringSync();
       final text = stripCommentsAndStrings(source);
 
@@ -74,11 +71,16 @@ void main() {
       var index = text.indexOf(call);
       expect(index, isNonNegative, reason: '$path 里没有 $call 构造（接线锁失效）');
 
+      final binding = RegExp(
+        '\\b$field'
+        r'\s*:\s*_services\.engine\.'
+        '$field'
+        r'\s*(?:,|$)',
+      );
       var wired = false;
       while (index >= 0) {
         final args = balancedArguments(text, index + call.length);
-        if (args.contains('queueRevision:') &&
-            args.contains('engine.queueRevision')) {
+        if (binding.hasMatch(args)) {
           wired = true;
         }
         index = text.indexOf(call, index + call.length);
@@ -87,8 +89,8 @@ void main() {
       expect(
         wired,
         isTrue,
-        reason: 'SettingsServicesBundle( 的实参里没有来自引擎的 queueRevision:',
+        reason: 'SettingsServicesBundle( 的实参里没有来自引擎的 $field:',
       );
-    },
-  );
+    });
+  }
 }

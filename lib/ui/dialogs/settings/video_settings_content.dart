@@ -37,6 +37,8 @@ class VideoSettingsContent extends StatefulWidget {
     this.rowsFocusNode,
     this.scrollController,
     this.queueRevision,
+    this.hwdecCurrent,
+    this.deinterlaceActive,
   });
 
   /// 当前 route 独立附着的滚动控制器。
@@ -54,6 +56,12 @@ class VideoSettingsContent extends StatefulWidget {
   /// 换片信号（引擎的 queueRevision）— 到达时让四行的待发值过期，不写任何值。
   /// null 时不接换片信号（组件级直 pump 测试退路）.
   final ValueListenable<int>? queueRevision;
+
+  /// 实际解码方式，no 表示软解，null 表示属性不可用。
+  final ValueListenable<String?>? hwdecCurrent;
+
+  /// 去隔行是否实际生效，null 表示属性不可用。
+  final ValueListenable<bool?>? deinterlaceActive;
 
   @override
   State<VideoSettingsContent> createState() => _VideoSettingsContentState();

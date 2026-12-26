@@ -38,6 +38,8 @@ class SettingsServicesBundle {
     this.videoProcessing,
     this.settings,
     this.queueRevision,
+    this.hwdecCurrent,
+    this.deinterlaceActive,
   });
 
   /// 视频处理服务 — video 分区的数据源与写入通道.
@@ -49,6 +51,10 @@ class SettingsServicesBundle {
   /// 引擎的队列代数（换片信号）— 视频页据此让四行的待发值过期；null 时
   /// 视频页不接换片信号（既有调用点不用改）.
   final ValueListenable<int>? queueRevision;
+
+  /// 引擎报告的实际解码方式和去隔行状态，属性不可用时值为 null。
+  final ValueListenable<String?>? hwdecCurrent;
+  final ValueListenable<bool?>? deinterlaceActive;
 }
 
 /// 设置面板 — 停靠于控制层 Stack 中列的两级玻璃面板。

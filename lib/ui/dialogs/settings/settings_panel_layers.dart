@@ -305,6 +305,8 @@ class _TabContent extends StatelessWidget {
           scrollController: scrollFor('video'),
           // 换片信号由面板层统一转发（每行不各订引擎流）.
           queueRevision: services?.queueRevision,
+          hwdecCurrent: services?.hwdecCurrent,
+          deinterlaceActive: services?.deinterlaceActive,
         ),
       _SettingsTab.video => const _VideoProcessingUnavailableNotice(),
       _SettingsTab.audio when settings != null => AudioSettingsContent(
