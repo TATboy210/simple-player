@@ -268,7 +268,7 @@ class _TabContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 局部非空绑定 + guard 分支取代 `!` — 缺服务的分区回落空视图.
+    // 局部非空绑定 + guard 分支 — 缺服务的分区回落空视图 / 说明视图.
     final videoProcessing = services?.videoProcessing;
     final settings = services?.settings;
     return switch (tab) {
@@ -281,17 +281,45 @@ class _TabContent extends StatelessWidget {
           scrollController: scrollFor('general'),
         ),
       ),
-      _SettingsTab.video when videoProcessing != null => VideoSettingsContent(
-        videoProcessing: videoProcessing,
-        settings: settings,
-        scrollController: scrollFor('video'),
-      ),
+      // 内容区显示什么只由唯一的可用性判定出处决定；缺视频服务时给一句说明
+      // 而不是空白（鼠标、键盘、会话恢复三条路径都落到这里）.
+      _SettingsTab.video
+          when SettingsTabAvailability.isAvailable('video', services) =>
+        VideoSettingsContent(
+          // isAvailable('video', services) 即 videoProcessing 非空.
+          videoProcessing: videoProcessing!,
+          settings: settings,
+          scrollController: scrollFor('video'),
+        ),
+      _SettingsTab.video => const _VideoProcessingUnavailableNotice(),
       _SettingsTab.audio when settings != null => AudioSettingsContent(
         rowsFocusNode: audioRowsFocusNode,
         scrollController: scrollFor('audio'),
       ),
-      _SettingsTab.video || _SettingsTab.audio => const SizedBox.shrink(),
+      _SettingsTab.audio => const SizedBox.shrink(),
       _SettingsTab.about => AboutContent(scrollController: scrollFor('about')),
     };
+  }
+}
+
+/// 视频分区缺服务时的说明 — 内容区显示一句可理解的说明而不是空白.
+///
+/// 只读既有本地化文案（不新增文案键）；不加额外 Semantics，读屏读这一句即可，
+/// 不制造重复播报。
+class _VideoProcessingUnavailableNotice extends StatelessWidget {
+  const _VideoProcessingUnavailableNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(Tokens.spLg),
+      child: Text(
+        AppLocalizations.of(context).videoProcessingUnavailable,
+        style: const TextStyle(
+          color: Tokens.textSecondary,
+          fontSize: Tokens.fontCaption,
+        ),
+      ),
+    );
   }
 }

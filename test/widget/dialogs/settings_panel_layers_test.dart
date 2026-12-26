@@ -9,6 +9,7 @@ import 'package:simple_player_flutter/ui/dialogs/settings/audio_settings_content
 import 'package:simple_player_flutter/ui/dialogs/settings/error_feedback_settings.dart';
 import 'package:simple_player_flutter/ui/dialogs/settings/general_settings_content.dart';
 import 'package:simple_player_flutter/ui/dialogs/settings/settings_panel.dart';
+import 'package:simple_player_flutter/ui/dialogs/settings/settings_panel_session.dart';
 import 'package:simple_player_flutter/ui/dialogs/settings/video_settings_content.dart';
 
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
@@ -20,7 +21,10 @@ void main() {
     KernelLoggerImpl.init();
   });
 
-  Widget subject({SettingsServicesBundle? services}) => MaterialApp(
+  Widget subject({
+    SettingsServicesBundle? services,
+    SettingsPanelSession? session,
+  }) => MaterialApp(
     locale: const Locale('zh'),
     localizationsDelegates: l10nDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
@@ -33,6 +37,7 @@ void main() {
             visible: true,
             onClose: () {},
             services: services,
+            session: session,
           ),
         ),
       ),
@@ -96,5 +101,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(AboutContent), findsOneWidget);
+  });
+
+  testWidgets('会话指向 video 且无服务：内容区显示画面处理不可用，不是空白', (tester) async {
+    final session = SettingsPanelSession()..navigate('video', true);
+    addTearDown(session.dispose);
+
+    await tester.pumpWidget(subject(session: session));
+    await tester.pumpAndSettle();
+
+    expect(find.text('画面处理不可用'), findsOneWidget);
+    expect(find.byType(VideoSettingsContent), findsNothing);
+    expect(find.byType(Text), findsWidgets);
   });
 }

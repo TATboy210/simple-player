@@ -14,6 +14,7 @@ import '../../shared/secondary_surface_visibility.dart';
 import '../../theme/tokens.dart';
 import 'about_content.dart';
 import 'settings_panel_session.dart';
+import 'settings_tab_availability.dart';
 import '../../player/workspace_focus_scope.dart';
 import 'audio_settings_content.dart';
 import 'general_settings_content.dart';
