@@ -347,6 +347,8 @@ class PlaylistCoordinator {
     // 切曲/换队列/删正在播跳转: 给"上一次正在播"的条目记断点.
     final previous = transition.previousPlayingPath;
     if (previous != null && transition.playingChanged) {
+      // 换曲出口与关窗出口同口径 — 见 [_applyPendingSeekIntent].
+      _applyPendingSeekIntent();
       _updateBreakpoint(previous);
       // 新曲目开始 — 重置粘性取材, 防上曲残留污染新曲断点
       // (死文件场景: 新曲 position/duration 从不推进, 若不重置会
@@ -422,21 +424,29 @@ class PlaylistCoordinator {
   /// 正常切曲/节流已覆盖大部分场景, 本方法消除"最后一次切曲后的节流窗口
   /// 内强杀进程"的断点缝隙. 已 dispose 或未在播放时仅落盘当前快照, 不抛.
   ///
-  /// **未确认 seek 意图优先** (UAT ② 回归): 拖动后立刻关窗时, mpv 的
-  /// time-pos 回流尚未确认目标, 镜像仍是拖动前旧值 — 引擎 [SeekIntent]
-  /// 能力提供的目标是用户最新意图, 直接覆盖采样值 (能力未实现时行为不变).
+  /// **未确认 seek 意图优先** (UAT ② 回归): 拖动后 mpv 的 time-pos
+  /// 回流尚未确认目标, 镜像仍是拖动前旧值 — 引擎 [SeekIntent] 能力提供
+  /// 的目标是用户最新意图, 直接覆盖采样值 (能力未实现时行为不变).
   Future<void> flushForExit() async {
     if (_disposed) return;
     final current = _observer.playingPath;
     if (current != null) {
-      final target = switch (_engine) {
-        SeekIntent p => p.lastSeekTargetMs,
-        _ => null,
-      };
-      if (target != null) _sampler.samplePosition(target);
+      _applyPendingSeekIntent();
       _updateBreakpoint(current); // 内部自守 _isBreakpointAllowed
     }
     await _save();
+  }
+
+  /// 未确认 seek 意图覆盖采样值 — 关窗落盘 ([flushForExit]) 与换曲落盘
+  /// ([_onQueueRevision]) 共用: 手动换曲时引擎 bump queueRevision 先于 mpv
+  /// 事件到达, 此刻意图仍挂着且属于上一曲; 滞后的镜像不得落成上一曲断点.
+  /// 意图 null (已确认 / 已换片 / 失败 / 超龄 / 能力未实现) 时采样值不变.
+  void _applyPendingSeekIntent() {
+    final target = switch (_engine) {
+      SeekIntent p => p.lastSeekTargetMs,
+      _ => null,
+    };
+    if (target != null) _sampler.sampleSeekTarget(target);
   }
 
   /// 落盘当前逻辑队列 + 模式 + 排序状态（切曲/移除/追加/模式变化时触发;

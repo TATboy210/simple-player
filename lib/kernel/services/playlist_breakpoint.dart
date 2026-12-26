@@ -87,6 +87,12 @@ class BreakpointSampler {
     if (liveMs > 0) _positionMs = liveMs;
   }
 
+  /// 未确认 seek 意图直写 — 不做粘性过滤: 目标 0 表示「拖回开头」, 断点按
+  /// 从头清空 (粘性会把拖动前的旧位置留成断点).
+  void sampleSeekTarget(int targetMs) {
+    _positionMs = targetMs;
+  }
+
   /// 采样 duration — 仅 >0 才覆盖 (粘性).
   void sampleDuration(int liveMs) {
     if (liveMs > 0) _durationMs = liveMs;

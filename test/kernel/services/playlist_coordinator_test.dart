@@ -970,6 +970,49 @@ void main() {
       final loaded = await store.load();
       expect(loaded!.items.single.positionMs, 440000);
     });
+
+    test('拖动 seek 后立刻换曲 — 上一曲断点取未确认的 seek 意图而非滞后的镜像'
+        ' (换曲出口与关窗出口同一口径)', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'playlist_flush_test',
+      );
+      addTearDown(() => _deleteTempDir(tempDir));
+      final store = PlaylistStore(resolveDirectory: () async => tempDir);
+      final withStore = PlaylistCoordinator(engine: engine, store: store);
+      addTearDown(withStore.dispose);
+
+      await engine.openPlaylist(['a.mp4', 'b.mp4'], startIndex: 0);
+      engine.position.value = 4125;
+      engine.lastSeekTargetMs = 440000;
+      // 手动换曲: 引擎 bump queueRevision 时 mpv 事件未到, 意图仍挂着且
+      // 属于上一曲 (真实引擎到 start-file 才清; fake 不会自动清).
+      await engine.jumpTo(1);
+      engine.lastSeekTargetMs = null;
+      // 等在途落盘排空 (fake 不清意图, 不能直接 flush — 会把意图写给 b).
+      await withStore.flushForExit();
+
+      final loaded = await store.load();
+      expect(loaded!.items.first.positionMs, 440000);
+      expect(loaded.items.last.positionMs, isNull); // 新曲不继承上一曲意图
+    });
+
+    test('拖回开头后立即关窗 — 意图为 0 时清空断点而非保留拖动前位置', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'playlist_flush_test',
+      );
+      addTearDown(() => _deleteTempDir(tempDir));
+      final store = PlaylistStore(resolveDirectory: () async => tempDir);
+      final withStore = PlaylistCoordinator(engine: engine, store: store);
+      addTearDown(withStore.dispose);
+
+      await engine.openPlaylist(['sintel.mkv'], startIndex: 0);
+      engine.position.value = 4125;
+      engine.lastSeekTargetMs = 0;
+      await withStore.flushForExit();
+
+      final loaded = await store.load();
+      expect(loaded!.items.single.positionMs, isNull);
+    });
   });
 
   group('PlaylistStore', () {
