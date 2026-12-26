@@ -14,6 +14,7 @@
 //   setHardwareDecoding；页面有「重置画面不会更改硬件解码」说明；整组复位
 //   按钮的读屏名称带项目名且经 Tab 可达。
 // - 复位按钮的读屏名称带项目名，值带符号数值与当前状态词。
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -25,6 +26,8 @@ import 'package:simple_player_flutter/kernel/persistence/settings_store.dart';
 import 'package:simple_player_flutter/kernel/services/app_settings_service.dart';
 import 'package:simple_player_flutter/kernel/services/video_processing_service.dart';
 import 'package:simple_player_flutter/l10n/app_localizations.dart';
+import 'package:simple_player_flutter/ui/dialogs/settings/settings_panel.dart';
+import 'package:simple_player_flutter/ui/dialogs/settings/settings_panel_session.dart';
 import 'package:simple_player_flutter/ui/dialogs/settings/video_settings_content.dart';
 import 'package:simple_player_flutter/ui/shared/glass_container.dart';
 import 'package:simple_player_flutter/ui/shared/plain_slider.dart';
@@ -88,8 +91,8 @@ void main() {
   Future<void> drainVideoWrites(WidgetTester tester) =>
       tester.pump(const Duration(milliseconds: 600));
 
-  /// 挂上视频页（生产内容区大小 400×330）。
-  Widget host() => MaterialApp(
+  /// 挂上视频页（生产内容区大小 400×330）；[queueRevision] 是换片信号。
+  Widget host({ValueListenable<int>? queueRevision}) => MaterialApp(
     locale: const Locale('zh'),
     localizationsDelegates: l10nDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
@@ -101,6 +104,32 @@ void main() {
           child: VideoSettingsContent(
             videoProcessing: videoProcessing,
             settings: settings,
+            queueRevision: queueRevision,
+          ),
+        ),
+      ),
+    ),
+  );
+
+  /// 挂上面板（生产槽位几何 400×330）— 切页用例照 02-05 的装配装。
+  Widget panelHost({SettingsPanelSession? session}) => MaterialApp(
+    locale: const Locale('zh'),
+    localizationsDelegates: l10nDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: Scaffold(
+      body: Center(
+        child: SizedBox(
+          width: 400,
+          height: 330,
+          child: SettingsPanel(
+            visible: true,
+            onClose: () {},
+            services: SettingsServicesBundle(
+              videoProcessing: videoProcessing,
+              settings: settings,
+              queueRevision: engine.queueRevision,
+            ),
+            session: session,
           ),
         ),
       ),
@@ -335,5 +364,79 @@ void main() {
         await drainVideoWrites(tester);
       },
     );
+  });
+
+  group('pending values around page changes', () {
+    testWidgets('a file change expires the pending keyboard step', (
+      tester,
+    ) async {
+      await tester.pumpWidget(host(queueRevision: engine.queueRevision));
+      await settle(tester);
+      await focusSlider(tester, 0);
+      // 第一步立即提交（0.01），第二步落在 50 ms 窗口里成为待发值。
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      expect(videoProcessing.state.value.brightness, closeTo(0.01, 1e-9));
+
+      // 换片信号到达：待发值过期，不写任何值。
+      engine.queueRevision.value++;
+      await tester.pump(const Duration(milliseconds: 60));
+
+      expect(videoProcessing.state.value.brightness, closeTo(0.01, 1e-9));
+      await drainVideoWrites(tester);
+    });
+
+    testWidgets('unmounting the page commits the last pending value', (
+      tester,
+    ) async {
+      await tester.pumpWidget(host());
+      await settle(tester);
+      await focusSlider(tester, 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+
+      // 50 ms 窗口内卸载视频页：行在 dispose 里先提交末值。
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(videoProcessing.state.value.brightness, closeTo(0.02, 1e-9));
+      expect(tester.takeException(), isNull);
+      await drainVideoWrites(tester);
+    });
+
+    testWidgets('leaving the page for the tags commits the last value', (
+      tester,
+    ) async {
+      final session = SettingsPanelSession();
+      addTearDown(session.dispose);
+      await tester.pumpWidget(panelHost(session: session));
+      await settle(tester);
+      session.navigate('video', true);
+      await settle(tester);
+      expect(find.byType(VideoSettingsContent), findsOneWidget);
+
+      // 进入内容层后按一次 ↓：面板把焦点下沉到视频行节点；把它记下来，
+      // 步进后再还回去，← 才会回到标签层（焦点在滑条上时 ← 由滑条自己消费）。
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await settle(tester);
+      final rowsNode = FocusManager.instance.primaryFocus!;
+      expect(rowsNode.debugLabel, 'SettingsPanelVideoRows');
+      await focusSlider(tester, 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+
+      rowsNode.requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // 切页不作废：服务值等于第二次步进的值，其后没有写入。
+      expect(videoProcessing.state.value.brightness, closeTo(0.02, 1e-9));
+      final writes = videoProcessing.brightnessWrites;
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(videoProcessing.brightnessWrites, writes);
+      expect(tester.takeException(), isNull);
+      await drainVideoWrites(tester);
+    });
   });
 }

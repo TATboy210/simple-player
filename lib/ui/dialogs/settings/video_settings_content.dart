@@ -14,6 +14,8 @@ library;
 import 'package:material_ui/material_ui.dart';
 // services: LogicalKeyboardKey / KeyEventResult (material.dart 不完整导出).
 import 'package:flutter/services.dart';
+// foundation: ValueListenable（material_ui 不导出）.
+import 'package:flutter/foundation.dart' show ValueListenable;
 
 import '../../../kernel/models/aspect_ratio_mode.dart';
 import '../../../kernel/services/app_settings_service.dart';
@@ -34,6 +36,7 @@ class VideoSettingsContent extends StatefulWidget {
     this.settings,
     this.rowsFocusNode,
     this.scrollController,
+    this.queueRevision,
   });
 
   /// 当前 route 独立附着的滚动控制器。
@@ -47,6 +50,10 @@ class VideoSettingsContent extends StatefulWidget {
   /// 行导航焦点节点 — 面板注入（↑↓ 在页内控件间移动、Enter/Space 交给焦点
   /// 所在控件）；null 时不挂键盘行导航（组件级直 pump 测试退路）.
   final FocusNode? rowsFocusNode;
+
+  /// 换片信号（引擎的 queueRevision）— 到达时让四行的待发值过期，不写任何值。
+  /// null 时不接换片信号（组件级直 pump 测试退路）.
+  final ValueListenable<int>? queueRevision;
 
   @override
   State<VideoSettingsContent> createState() => _VideoSettingsContentState();
@@ -74,6 +81,13 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
   /// 整组复位按钮的焦点节点 — 按钮恒在焦点序列里（Tab 可达、可点），但
   /// 不进视频页 ↓ 的行导航停靠序列。
   final FocusNode _resetAllFocusNode = FocusNode(debugLabel: 'video-reset-all');
+
+  /// 每行的失效信号 — 复位纪元加换片信号（换片信号为 null 时只传纪元）。
+  /// 换片只让待发值过期，不写任何值：mpv 默认跨文件保留运行时写入的属性。
+  List<Listenable> get _rowInvalidateSignals => [
+    _resetEpoch,
+    ?widget.queueRevision,
+  ];
 
   /// 可导航的行索引 — 四个滑条、旋转、比例、去隔行，加随 settings 显隐的硬解
   /// 行；复位按钮不在行导航内（方向键走不到，Tab 遍历仍可达）.
@@ -259,7 +273,7 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                     read: (s) => s.brightness,
                     write: (v) => widget.videoProcessing.updateBrightness(v),
                     resetEpoch: _resetEpoch,
-                    invalidateSignals: [_resetEpoch],
+                    invalidateSignals: _rowInvalidateSignals,
                   ),
                 ),
                 _row(
@@ -270,7 +284,7 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                     read: (s) => s.contrast,
                     write: (v) => widget.videoProcessing.updateContrast(v),
                     resetEpoch: _resetEpoch,
-                    invalidateSignals: [_resetEpoch],
+                    invalidateSignals: _rowInvalidateSignals,
                   ),
                 ),
                 _row(
@@ -281,7 +295,7 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                     read: (s) => s.saturation,
                     write: (v) => widget.videoProcessing.updateSaturation(v),
                     resetEpoch: _resetEpoch,
-                    invalidateSignals: [_resetEpoch],
+                    invalidateSignals: _rowInvalidateSignals,
                   ),
                 ),
                 _row(
@@ -292,7 +306,7 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                     read: (s) => s.hue,
                     write: (v) => widget.videoProcessing.updateHue(v),
                     resetEpoch: _resetEpoch,
-                    invalidateSignals: [_resetEpoch],
+                    invalidateSignals: _rowInvalidateSignals,
                   ),
                 ),
                 const SizedBox(height: Tokens.spSm),

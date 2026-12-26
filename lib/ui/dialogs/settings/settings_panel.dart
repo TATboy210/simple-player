@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 // services: LogicalKeyboardKey / KeyEventResult (material.dart 不完整导出).
 import 'package:flutter/services.dart';
+// foundation: ValueListenable（material_ui 不导出）.
+import 'package:flutter/foundation.dart' show ValueListenable;
 
 import '../../../kernel/services/app_settings_service.dart';
 import '../../../kernel/services/video_processing_service.dart';
@@ -32,13 +34,21 @@ part 'settings_panel_tabs.dart';
 /// Explicit bundle over InheritedWidget/单例: 单点消费过重, 全局单例与
 /// PlayerServices 生命周期所有权冲突。
 class SettingsServicesBundle {
-  const SettingsServicesBundle({this.videoProcessing, this.settings});
+  const SettingsServicesBundle({
+    this.videoProcessing,
+    this.settings,
+    this.queueRevision,
+  });
 
   /// 视频处理服务 — video 分区的数据源与写入通道.
   final VideoProcessingService? videoProcessing;
 
   /// 应用偏好编排服务 — audio 分区写入通道 + general 断点开关.
   final AppSettingsService? settings;
+
+  /// 引擎的队列代数（换片信号）— 视频页据此让四行的待发值过期；null 时
+  /// 视频页不接换片信号（既有调用点不用改）.
+  final ValueListenable<int>? queueRevision;
 }
 
 /// 设置面板 — 停靠于控制层 Stack 中列的两级玻璃面板。

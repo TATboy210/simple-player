@@ -452,6 +452,8 @@ class _PlayerFeatureState extends State<PlayerFeature> {
       settingsServices: _settingsBundle ??= SettingsServicesBundle(
         videoProcessing: _services.videoProcessing,
         settings: _services.settings,
+        // 换片信号（队列代数，单通知点）— 视频页据此让待发值过期.
+        queueRevision: _services.engine.queueRevision,
       ),
       customBindings: _customBindings,
       windowService: _services.windowService,
