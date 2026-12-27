@@ -408,7 +408,8 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
       label: l10n.rotation,
       child: SpinControl(
         allowMultiline: true,
-        options: [for (final d in degrees) '$d'],
+        adjustmentLabel: l10n.rotation,
+        options: [for (final d in degrees) '$d°'],
         currentIndex: index,
         onChanged: (i) => widget.videoProcessing.updateRotation(degrees[i]),
       ),
@@ -435,9 +436,9 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
       child: SpinControl(
         allowMultiline: true,
         options: [for (final m in modes) m.name],
+        adjustmentLabel: l10n.aspectRatio,
         currentIndex: modes.indexOf(mode),
         formatValue: label,
-        semanticFormatterCallback: label,
         onChanged: (i) {
           final next = modes[i];
           if (_selectableAspects.contains(next)) {

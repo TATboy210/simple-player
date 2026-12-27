@@ -45,6 +45,9 @@ class SpinControl extends StatefulWidget {
   /// 长译文或放大的文字可以撑高控件。其它紧凑行保留固定高度。
   final bool allowMultiline;
 
+  /// 提供行名时，读屏把步进器作为一个可增减控件。
+  final String? adjustmentLabel;
+
   /// 用于测试定位的可选 Key
   final Key? focusKey;
 
@@ -57,6 +60,7 @@ class SpinControl extends StatefulWidget {
     this.semanticFormatterCallback,
     this.announceValueChanges = false,
     this.allowMultiline = false,
+    this.adjustmentLabel,
     this.focusKey,
   });
 
@@ -139,38 +143,68 @@ class _SpinControlState extends State<SpinControl> {
       key: widget.focusKey,
       onFocusChange: (focused) => setState(() => _focused = focused),
       onKeyEvent: _handleKeyEvent,
-      child: Container(
-        constraints: widget.allowMultiline
-            ? const BoxConstraints(minHeight: 36)
-            : const BoxConstraints.tightFor(height: 36),
-        decoration: BoxDecoration(
-          // 聚焦边框 — 非聚焦时同宽透明边框防止布局跳动
-          border: Border.all(
-            color: _focused ? Tokens.borderHighlight : Colors.transparent,
-            width: 2,
+      child: _withAdjustmentSemantics(_buildControl(context, value)),
+    );
+  }
+
+  Widget _withAdjustmentSemantics(Widget control) {
+    final label = widget.adjustmentLabel;
+    if (label == null || widget.options.isEmpty) return control;
+    final format = widget.semanticFormatterCallback ?? widget.formatValue;
+    String read(int index) {
+      final raw = widget.options[index];
+      return format?.call(raw) ?? raw;
+    }
+
+    final index = widget.currentIndex;
+    return Semantics(
+      container: true,
+      excludeSemantics: true,
+      focusable: true,
+      focused: _focused,
+      liveRegion: widget.announceValueChanges,
+      label: label,
+      value: read(index),
+      decreasedValue: _atLeftBoundary ? null : read(index - 1),
+      increasedValue: _atRightBoundary ? null : read(index + 1),
+      onDecrease: _atLeftBoundary ? null : _moveLeft,
+      onIncrease: _atRightBoundary ? null : _moveRight,
+      child: control,
+    );
+  }
+
+  Widget _buildControl(BuildContext context, Widget value) {
+    return Container(
+      constraints: widget.allowMultiline
+          ? const BoxConstraints(minHeight: 36)
+          : const BoxConstraints.tightFor(height: 36),
+      decoration: BoxDecoration(
+        // 聚焦边框 — 非聚焦时同宽透明边框防止布局跳动
+        border: Border.all(
+          color: _focused ? Tokens.borderHighlight : Colors.transparent,
+          width: 2,
+        ),
+        borderRadius: BorderRadius.circular(Tokens.radiusSm),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // 左箭头
+          _buildArrowButton(
+            icon: Icons.chevron_left,
+            color: _leftArrowColor,
+            onTap: _atLeftBoundary ? null : _moveLeft,
           ),
-          borderRadius: BorderRadius.circular(Tokens.radiusSm),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // 左箭头
-            _buildArrowButton(
-              icon: Icons.chevron_left,
-              color: _leftArrowColor,
-              onTap: _moveLeft,
-            ),
-            // 值显示区域 — ClipRect + AnimatedSwitcher 水平滑入/滑出（D-06/D-07）
-            // 固定宽度 100px，避免在 SettingRow 的 Row 中收到无界约束
-            _buildValueArea(context, value),
-            // 右箭头
-            _buildArrowButton(
-              icon: Icons.chevron_right,
-              color: _rightArrowColor,
-              onTap: _moveRight,
-            ),
-          ],
-        ),
+          // 值显示区域 — ClipRect + AnimatedSwitcher 水平滑入/滑出（D-06/D-07）
+          // 固定宽度 100px，避免在 SettingRow 的 Row 中收到无界约束
+          _buildValueArea(context, value),
+          // 右箭头
+          _buildArrowButton(
+            icon: Icons.chevron_right,
+            color: _rightArrowColor,
+            onTap: _atRightBoundary ? null : _moveRight,
+          ),
+        ],
       ),
     );
   }
@@ -191,6 +225,7 @@ class _SpinControlState extends State<SpinControl> {
               ),
       ),
     );
+    if (widget.adjustmentLabel != null) return area;
     final formatter = widget.semanticFormatterCallback;
     if (formatter == null && !widget.announceValueChanges) return area;
     final raw = widget.options.isEmpty
@@ -225,14 +260,16 @@ class _SpinControlState extends State<SpinControl> {
   Widget _buildArrowButton({
     required IconData icon,
     required Color color,
-    required VoidCallback onTap,
+    required VoidCallback? onTap,
   }) {
     return SizedBox(
       width: 32,
       height: 36,
       child: InkWell(
         onTap: onTap,
-        mouseCursor: SystemMouseCursors.click,
+        mouseCursor: onTap == null
+            ? SystemMouseCursors.basic
+            : SystemMouseCursors.click,
         borderRadius: BorderRadius.circular(Tokens.radiusBtn),
         child: Center(
           child: Icon(icon, size: Tokens.iconMd, color: color),

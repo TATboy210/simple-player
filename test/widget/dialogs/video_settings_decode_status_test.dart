@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsAction;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -328,6 +330,44 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
     }
 
+    testWidgets('旋转显示角度，读屏能增减且边界按钮不接受点击', (tester) async {
+      await mount(tester);
+      final rotation = find.byType(SpinControl).first;
+      await tester.ensureVisible(rotation);
+      await tester.pump();
+      final spoken = find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.label == '旋转',
+      );
+      final buttons = find.descendant(
+        of: rotation,
+        matching: find.byType(InkWell),
+      );
+      expect(tester.widget<InkWell>(buttons.first).onTap, isNull);
+      final start = tester.getSemantics(spoken);
+      expect(start.value, '0°');
+      expect(start.getSemanticsData().increasedValue, '90°');
+      expect(
+        start.getSemanticsData().hasAction(SemanticsAction.decrease),
+        isFalse,
+      );
+      start.owner!.performAction(start.id, SemanticsAction.increase);
+      await tester.pump();
+      expect(service.state.value.rotation, 90);
+      final middle = tester.getSemantics(spoken);
+      expect(middle.value, '90°');
+      expect(middle.getSemanticsData().decreasedValue, '0°');
+      middle.owner!.performAction(middle.id, SemanticsAction.decrease);
+      await tester.pump();
+      expect(service.state.value.rotation, 0);
+      service.updateRotation(270);
+      await tester.pump();
+      expect(tester.widget<InkWell>(buttons.last).onTap, isNull);
+      final end = tester.getSemantics(spoken).getSemanticsData();
+      expect(end.value, '270°');
+      expect(end.hasAction(SemanticsAction.increase), isFalse);
+      expect(end.decreasedValue, '180°');
+    });
+
     testWidgets('只列四个选项，原始向右进入 4:3，说明常驻', (tester) async {
       await mount(tester);
       final control = tester.widget<SpinControl>(spin);
@@ -371,7 +411,11 @@ void main() {
           (w) => w is Semantics && w.properties.value == label,
         );
         expect(spoken, findsOneWidget);
-        expect(tester.getSemantics(spoken).getSemanticsData().value, label);
+        final data = tester.getSemantics(spoken).getSemanticsData();
+        expect(data.label, '宽高比');
+        expect(data.value, label);
+        expect(data.increasedValue, '原始');
+        expect(data.hasAction(SemanticsAction.decrease), isFalse);
         expect(note, findsOneWidget);
         await press(tester, LogicalKeyboardKey.arrowLeft);
         expect(service.writes, isEmpty);

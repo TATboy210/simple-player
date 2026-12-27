@@ -208,7 +208,7 @@ void main() {
       expect(counter.of(Switch), 0);
       expect(counter.of(VideoSettingsContent), 0);
       expect(
-        find.descendant(of: spins.first, matching: find.text('90')),
+        find.descendant(of: spins.first, matching: find.text('90°')),
         findsOneWidget,
         reason: 'the rotation spin control does not show the new value',
       );
@@ -281,7 +281,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byType(SpinControl).first,
-            matching: find.text('90'),
+            matching: find.text('90°'),
           ),
           findsOneWidget,
           reason: 'the rotation row still reads the old service',
