@@ -483,6 +483,7 @@ void main() {
       rowsNode.requestFocus();
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      expect(videoProcessing.state.value.brightness, closeTo(0.02, 1e-9));
       await tester.pump(const Duration(milliseconds: 300));
 
       // 切页不作废：服务值等于第二次步进的值，其后没有写入。

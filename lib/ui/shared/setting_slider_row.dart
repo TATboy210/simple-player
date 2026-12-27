@@ -36,6 +36,9 @@ class SettingSliderRow extends StatefulWidget {
   /// 触发来源的监听，待发值却必须过期。
   final List<Listenable> invalidateSignals;
 
+  /// 离开页面或退出时同步提交尚未过期的最新输入。
+  final Listenable? commitSignal;
+
   /// 透传给 [PlainSlider]；不传即通用滑条的既有行为（区间 5% 步长、
   /// 百分比语义、无标签）。
   final double Function(double value, int direction, bool coarse)?
@@ -64,6 +67,7 @@ class SettingSliderRow extends StatefulWidget {
     this.semanticLabel,
     this.trailing,
     this.sliderFocusNode,
+    this.commitSignal,
   });
 
   @override
@@ -88,6 +92,7 @@ class _SettingSliderRowState extends State<SettingSliderRow> {
     _scheduler = _createScheduler();
     widget.notifier.addListener(_syncFromSource);
     _listenToSignals(widget.invalidateSignals);
+    widget.commitSignal?.addListener(_commitPending);
   }
 
   SliderCommitScheduler _createScheduler() => SliderCommitScheduler(
@@ -131,6 +136,10 @@ class _SettingSliderRowState extends State<SettingSliderRow> {
     // 信号源可能随重建或换源而变：先解绑旧表再绑新表，同一个信号不重复挂。
     _unlistenFromSignals(oldWidget.invalidateSignals);
     _listenToSignals(widget.invalidateSignals);
+    if (!identical(widget.commitSignal, oldWidget.commitSignal)) {
+      oldWidget.commitSignal?.removeListener(_commitPending);
+      widget.commitSignal?.addListener(_commitPending);
+    }
   }
 
   /// 来源通知：自己提交的回声不动待发状态；复位或外部新值优先，读数
@@ -160,6 +169,10 @@ class _SettingSliderRowState extends State<SettingSliderRow> {
   // 松手与指针取消共用 onChangeEnd：把窗口里的末值立即补齐。
   void _finish(double value) {
     if (!_dragging) return;
+    _commitPending();
+  }
+
+  void _commitPending() {
     _dragging = false;
     _scheduler.finish();
   }
@@ -171,6 +184,7 @@ class _SettingSliderRowState extends State<SettingSliderRow> {
       ..finish()
       ..dispose();
     _unlistenFromSignals(widget.invalidateSignals);
+    widget.commitSignal?.removeListener(_commitPending);
     widget.notifier.removeListener(_syncFromSource);
     _display.dispose();
     super.dispose();

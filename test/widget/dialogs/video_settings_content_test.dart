@@ -215,6 +215,21 @@ void main() {
       await drainVideoWrites(tester);
     });
 
+    testWidgets('第 49 ms 关窗会在快照前提交最新步进，重新加载仍为末值', (tester) async {
+      await settings.initialize();
+      await tester.pumpWidget(host());
+      await settle(tester);
+      final slider = tester.widget<PlainSlider>(find.byType(PlainSlider).first);
+      slider.onChanged!(.01);
+      slider.onChanged!(.02);
+      await tester.pump(const Duration(milliseconds: 49));
+      expect(videoProcessing.state.value.brightness, .01);
+      await settings.flushForExit();
+      final reloaded = await AppSettingsStore().load();
+      await drainVideoWrites(tester);
+      expect(reloaded.video.brightness, .02);
+    });
+
     testWidgets('换绑到亮度相同的新服务时废弃旧服务待发值', (tester) async {
       final otherEngine = FakeEngine();
       final other = VideoProcessingService(otherEngine);

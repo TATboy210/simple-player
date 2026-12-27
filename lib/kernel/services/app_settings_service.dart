@@ -247,6 +247,8 @@ class AppSettingsService {
   /// Normal window close terminates the process without waiting for dispose.
   Future<void> flushForExit() async {
     if (_disposed) return;
+    // 同步接收滑条尚未送到服务的末值，再提交现有的持久化队列。
+    videoProcessing.commitPendingEdits();
     _submitPending();
     if (!await store.flushForExit()) {
       _log.w('AppSettingsService: some preferences could not be saved');

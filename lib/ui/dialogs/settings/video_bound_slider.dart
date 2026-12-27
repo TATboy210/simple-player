@@ -125,6 +125,7 @@ class _VideoBoundSliderState extends State<VideoBoundSlider> {
     return SettingSliderRow(
       label: widget.label,
       sliderFocusNode: widget.sliderFocusNode,
+      commitSignal: widget.service.commitRequests,
       notifier: _notifier,
       min: -1.0,
       max: 1.0,

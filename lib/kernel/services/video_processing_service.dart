@@ -31,6 +31,14 @@ class VideoProcessingService {
   final MediaEngine _engine;
   bool _disposed = false;
 
+  // 退出快照和离开视频页必须同步收齐末值，不等待下一次预览定时器。
+  final _commitRequests = ValueNotifier<int>(0);
+  Listenable get commitRequests => _commitRequests;
+
+  void commitPendingEdits() {
+    if (!_disposed) _commitRequests.value++;
+  }
+
   /// 上一次同步到引擎的状态 — 用于 diff 比较
   late VideoProcessingState _previousState;
 
@@ -96,6 +104,7 @@ class VideoProcessingService {
     if (_disposed) return;
     _disposed = true;
     state.removeListener(_syncEngine);
+    _commitRequests.dispose();
     state.dispose();
   }
 

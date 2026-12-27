@@ -281,6 +281,9 @@ class _SettingsPanelState extends State<SettingsPanel>
       _syncSession();
     }
     if (oldWidget.visible != widget.visible) {
+      if (!widget.visible) {
+        widget.services?.videoProcessing?.commitPendingEdits();
+      }
       widget.visible
           ? _motion.fadeController.forward()
           : _motion.fadeController.reverse();
@@ -344,6 +347,9 @@ class _SettingsPanelState extends State<SettingsPanel>
   /// L1 → L0（← / Esc）— 焦点回面板级（tag 层 ↑↓ 恢复可用）.
   @override
   void _backToTags() {
+    if (_selected == _SettingsTab.video) {
+      widget.services?.videoProcessing?.commitPendingEdits();
+    }
     setState(() => _level = _PanelLevel.tags);
     _motion.layerController.reverse();
     _recordNavigation();
