@@ -1,11 +1,7 @@
 // 视频页复位与失效锁 — 02-06（VID-03 / VID-02）。
 //
-// 装配照 video_settings_content_test.dart：SharedPreferences 桩、FakeEngine、
-// VideoProcessingService、AppSettingsService、l10nDelegates；等待一律用定时
-// pump，不 pumpAndSettle。
-//
-// 锁的是什么（把复位按钮摘掉、把复位纪元去掉、把「已是 0 不重复写入」去掉、
-// 把读屏状态词去掉时变红）：
+// 沿用 video_settings_content_test.dart 的装配，定时 pump 验证写入时序。
+// 覆盖连续调色、单项与整组复位、读屏反馈和换片。
 // - 四个调色行各有一个带项目名的单项复位按钮：该项回中性，其余三项不变，
 //   引擎只多一次该字段写 0；已是 0 时不产生写入。
 // - 单项与整组复位都先让待发值过期再写（探针 B4 翻转：待发值落在 50 ms
@@ -35,6 +31,17 @@ import 'package:simple_player_flutter/ui/shared/plain_slider.dart';
 import '../../helpers/fake_engine.dart';
 import '../../helpers/l10n_delegates.dart' show l10nDelegates;
 
+/// 记录完整调用序列，避免只检查终值时漏掉中途的过期写入。
+class _RecordingEngine extends FakeEngine {
+  final effectWrites = <(VideoEffectType, double)>[];
+
+  @override
+  void setVideoEffect(VideoEffectType effect, double value) {
+    effectWrites.add((effect, value));
+    super.setVideoEffect(effect, value);
+  }
+}
+
 /// 计数写入的视频处理服务 — 页面每调一次 updateBrightness 记一笔。
 ///
 /// 状态值相等时服务层不会通知引擎（`VideoProcessingState` 重写了 ==），
@@ -59,13 +66,13 @@ void main() {
     KernelLoggerImpl.init();
   });
 
-  late FakeEngine engine;
+  late _RecordingEngine engine;
   late _CountingVideoProcessingService videoProcessing;
   late AppSettingsService settings;
 
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    engine = FakeEngine();
+    engine = _RecordingEngine();
     videoProcessing = _CountingVideoProcessingService(engine);
     settings = AppSettingsService(
       engine: engine,
@@ -204,6 +211,50 @@ void main() {
     );
   });
 
+  testWidgets(
+    '100 drag updates reach the engine in order until a file change',
+    (tester) async {
+      await tester.pumpWidget(host(queueRevision: engine.queueRevision));
+      await settle(tester);
+      final sliders = find.byType(PlainSlider);
+      final brightness = tester.widget<PlainSlider>(sliders.first);
+      final expected = [(VideoEffectType.brightness, 0.01)];
+      brightness.onChangeStart!(0);
+
+      // 每 5 ms 输入一次。每个窗口第 49 ms 仍无新写入，第 50 ms 只送最新值。
+      for (var i = 1; i <= 100; i++) {
+        brightness.onChanged!(i / 100);
+        if (i == 1) expect(engine.effectWrites, expected);
+        final lastInWindow = i % 10 == 0;
+        await tester.pump(Duration(milliseconds: lastInWindow ? 4 : 5));
+        if (!lastInWindow) continue;
+        expect(engine.effectWrites, expected);
+        if (i == 100) break;
+        await tester.pump(const Duration(milliseconds: 1));
+        expected.add((VideoEffectType.brightness, i / 100));
+        expect(engine.effectWrites, expected);
+      }
+      // 最后一个窗口提前 1 ms 松手，不推帧就应补齐末值。
+      brightness.onChangeEnd!(1);
+      expected.add((VideoEffectType.brightness, 1.0));
+      expect(engine.effectWrites, expected);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(engine.effectWrites, expected);
+
+      // 换片先于第二次拖动的松手。迟到的松手和定时器都不能补写 -0.8。
+      final contrast = tester.widget<PlainSlider>(sliders.at(1));
+      contrast.onChangeStart!(0);
+      contrast.onChanged!(-0.2);
+      contrast.onChanged!(-0.8);
+      expected.add((VideoEffectType.contrast, -0.2));
+      expect(engine.effectWrites, expected);
+      engine.queueRevision.value++;
+      contrast.onChangeEnd!(-0.8);
+      await drainVideoWrites(tester);
+      expect(engine.effectWrites, expected);
+    },
+  );
+
   group('per-row reset', () {
     testWidgets(
       'a row reset returns that row to neutral and leaves the others alone',
@@ -239,6 +290,10 @@ void main() {
       expect(videoProcessing.state.value.brightness, 0.0);
       expect(engine.lastVideoEffectValue, 0.0);
       await drainVideoWrites(tester);
+      expect(engine.effectWrites, [
+        (VideoEffectType.brightness, -0.01),
+        (VideoEffectType.brightness, 0.0),
+      ]);
     });
 
     testWidgets('a row reset at the neutral value issues no write', (
