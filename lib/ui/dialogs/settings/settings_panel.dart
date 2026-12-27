@@ -191,12 +191,20 @@ class _SettingsPanelState extends State<SettingsPanel>
     final level = state.isContent ? _PanelLevel.content : _PanelLevel.tags;
     _followSharedScroll(state.scrollOffsets);
     if (_selected == selected && _level == level) return;
+    // 共享会话也能直接切换内容。先收齐末值，不等隐藏后的定时器。
+    _finishVideoEdits();
     setState(() {
       if (_selected != selected) _invalidateLayerCaches();
       _selected = selected;
       _level = level;
     });
     _motion.layerController.value = state.isContent ? 1 : 0;
+  }
+
+  void _finishVideoEdits() {
+    if (_selected == _SettingsTab.video && _level == _PanelLevel.content) {
+      widget.services?.videoProcessing?.commitPendingEdits();
+    }
   }
 
   /// 分区名 → 枚举；未知名回落 about（与旧会话数据兼容）.
@@ -281,9 +289,7 @@ class _SettingsPanelState extends State<SettingsPanel>
       _syncSession();
     }
     if (oldWidget.visible != widget.visible) {
-      if (!widget.visible) {
-        widget.services?.videoProcessing?.commitPendingEdits();
-      }
+      if (!widget.visible) _finishVideoEdits();
       widget.visible
           ? _motion.fadeController.forward()
           : _motion.fadeController.reverse();
@@ -347,9 +353,7 @@ class _SettingsPanelState extends State<SettingsPanel>
   /// L1 → L0（← / Esc）— 焦点回面板级（tag 层 ↑↓ 恢复可用）.
   @override
   void _backToTags() {
-    if (_selected == _SettingsTab.video) {
-      widget.services?.videoProcessing?.commitPendingEdits();
-    }
+    _finishVideoEdits();
     setState(() => _level = _PanelLevel.tags);
     _motion.layerController.reverse();
     _recordNavigation();
