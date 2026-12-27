@@ -29,6 +29,7 @@ class PlainSlider extends StatefulWidget {
     this.max = 1.0,
     this.onChangeStart,
     this.onChangeEnd,
+    this.canContinueDrag,
     this.focusNode,
     this.activeColor = Tokens.accent,
     this.inactiveColor = Tokens.bgHover,
@@ -52,6 +53,10 @@ class PlainSlider extends StatefulWidget {
   final ValueChanged<double>? onChanged;
   final ValueChanged<double>? onChangeStart;
   final ValueChanged<double>? onChangeEnd;
+
+  /// 拖动时宿主换片或复位，旧指针后续的移动不应成为新一轮输入。
+  /// 只约束指针事件，键盘与读屏步进仍可独立使用。
+  final bool Function()? canContinueDrag;
   final FocusNode? focusNode;
   final Color activeColor;
   final Color inactiveColor;
@@ -175,6 +180,11 @@ class _PlainSliderState extends State<PlainSlider> {
 
   void _update(Offset local, double width) {
     if (!_dragging) return;
+    if (widget.canContinueDrag?.call() == false) {
+      _dragging = false;
+      _repaint.tick();
+      return;
+    }
     _lastValue = _valueAt(local.dx, width);
     widget.onChanged?.call(_lastValue);
   }

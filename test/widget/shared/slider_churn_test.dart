@@ -285,6 +285,53 @@ void main() {
     },
   );
 
+  testWidgets('外部恢复上次提交值时读数也要恢复', (tester) async {
+    final setting = ValueNotifier(0.0);
+    addTearDown(setting.dispose);
+    await tester.pumpWidget(
+      host(SettingSliderRow(label: 'Brightness', notifier: setting)),
+    );
+    tester.widget<PlainSlider>(slider).onChanged!(.4);
+    setting.value = 0;
+    setting.value = .4;
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(tester.widget<PlainSlider>(slider).value, .4);
+    expect(find.text('40'), findsOneWidget);
+  });
+
+  testWidgets('换片前按住的指针不能继续写入，重新按下仍可调节', (tester) async {
+    final setting = ValueNotifier(0.0);
+    final revision = ValueNotifier(0);
+    addTearDown(setting.dispose);
+    addTearDown(revision.dispose);
+    await tester.pumpWidget(
+      host(
+        SettingSliderRow(
+          label: 'Brightness',
+          notifier: setting,
+          invalidateSignals: [revision],
+        ),
+      ),
+    );
+    final box = tester.getRect(slider);
+    final drag = await tester.startGesture(
+      box.centerLeft + const Offset(16, 0),
+    );
+    await drag.moveTo(box.center);
+    await tester.pump();
+    final expected = setting.value;
+    expect(expected, isNot(0));
+    revision.value++;
+    await drag.moveTo(box.centerRight - const Offset(18, 0));
+    await drag.moveTo(box.centerRight - const Offset(10, 0));
+    await drag.up();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(setting.value, expected);
+    await tester.tapAt(box.centerRight - const Offset(10, 0));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(setting.value, isNot(expected));
+  });
+
   testWidgets(
     'setting invalidate signals drop the pending value and adopt the source',
     (tester) async {

@@ -215,6 +215,27 @@ void main() {
       await drainVideoWrites(tester);
     });
 
+    testWidgets('换绑到亮度相同的新服务时废弃旧服务待发值', (tester) async {
+      final otherEngine = FakeEngine();
+      final other = VideoProcessingService(otherEngine);
+      addTearDown(otherEngine.dispose);
+      addTearDown(other.dispose);
+      other.updateBrightness(.01);
+      await tester.pumpWidget(host());
+      await settle(tester);
+      final slider = tester.widget<PlainSlider>(find.byType(PlainSlider).first);
+      slider.onChanged!(.01);
+      slider.onChanged!(.02);
+      expect(videoProcessing.state.value.brightness, .01);
+      await tester.pumpWidget(host(service: other));
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(other.state.value.brightness, .01);
+      expect(readoutOf(tester, rows.first), '1');
+      expect(engine.setVideoEffectCallCount, 1);
+      expect(otherEngine.setVideoEffectCallCount, 1);
+      await drainVideoWrites(tester);
+    });
+
     testWidgets(
       'rows follow the new service after the service instance is swapped',
       (tester) async {

@@ -73,6 +73,7 @@ class SettingSliderRow extends StatefulWidget {
 class _SettingSliderRowState extends State<SettingSliderRow> {
   bool _hovered = false;
   bool _dragging = false;
+  double? _writing;
   late final _display = ValueNotifier<double>(widget.notifier.value);
 
   /// 提交时序的唯一所有者；换源时整个换掉，旧回调随之过期。
@@ -89,8 +90,17 @@ class _SettingSliderRowState extends State<SettingSliderRow> {
     _listenToSignals(widget.invalidateSignals);
   }
 
-  SliderCommitScheduler _createScheduler() =>
-      SliderCommitScheduler(commit: (value) => widget.notifier.value = value);
+  SliderCommitScheduler _createScheduler() => SliderCommitScheduler(
+    commit: (value) {
+      // 只在同步写入期间忽略本次回声，后续外部恢复相同数值仍要更新读数。
+      _writing = value;
+      try {
+        widget.notifier.value = value;
+      } finally {
+        _writing = null;
+      }
+    },
+  );
 
   void _listenToSignals(List<Listenable> signals) {
     for (final signal in signals) {
@@ -126,7 +136,7 @@ class _SettingSliderRowState extends State<SettingSliderRow> {
   /// 来源通知：自己提交的回声不动待发状态；复位或外部新值优先，读数
   /// 跟随来源，过时的待发值不得回写。
   void _syncFromSource() {
-    if (widget.notifier.value == _scheduler.lastCommitted) return;
+    if (widget.notifier.value == _writing) return;
     _onInvalidated();
   }
 
@@ -241,6 +251,7 @@ class _SettingSliderRowState extends State<SettingSliderRow> {
     semanticValueBuilder: widget.semanticValueBuilder,
     semanticLabel: widget.semanticLabel,
     onChangeStart: (_) => _dragging = true,
+    canContinueDrag: () => _dragging,
     onChanged: _change,
     onChangeEnd: _finish,
   );

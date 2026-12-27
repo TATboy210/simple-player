@@ -58,7 +58,7 @@ final class SliderCommitScheduler {
 
   /// 最近一次提交的值，尚未提交过为 null。
   ///
-  /// 行用它区分自己的回声（来源值等于它）与复位、外部新值（不等于）。
+  /// 这是历史值。来源同步时只在当前写入期间识别回声。
   double? get lastCommitted => _lastCommitted;
 
   /// 输入一个值。

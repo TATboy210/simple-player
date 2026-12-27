@@ -46,7 +46,7 @@ class VideoBoundSlider extends StatefulWidget {
 }
 
 class _VideoBoundSliderState extends State<VideoBoundSlider> {
-  late final ValueNotifier<double> _notifier;
+  late ValueNotifier<double> _notifier;
 
   /// 单项复位按钮的焦点节点 — 按钮恒在焦点序列里（Tab 可达、可点），但
   /// 不进视频页 ↓ 的行导航停靠序列（行导航按行索引移动，停在行内第一个控件）。
@@ -57,20 +57,28 @@ class _VideoBoundSliderState extends State<VideoBoundSlider> {
   @override
   void initState() {
     super.initState();
+    _bind();
+  }
+
+  void _bind() {
     _notifier = ValueNotifier<double>(widget.read(widget.service.state.value));
     widget.service.state.addListener(_syncFromService);
     _notifier.addListener(_writeToService);
+  }
+
+  void _unbind(VideoProcessingService service) {
+    service.state.removeListener(_syncFromService);
+    _notifier.removeListener(_writeToService);
+    _notifier.dispose();
   }
 
   @override
   void didUpdateWidget(VideoBoundSlider oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.service, widget.service)) {
-      // 服务重绑: 解绑旧服务、绑新服务, 读数取新服务的当前值。缺了它监听
-      // 会留在旧服务上, 换服务后行不再跟随 (探针 B7)。
-      oldWidget.service.state.removeListener(_syncFromService);
-      widget.service.state.addListener(_syncFromService);
-      _syncFromService();
+      // 新服务使用独立的值源。即使读数相同，行也能识别换绑并丢弃旧提交。
+      _unbind(oldWidget.service);
+      _bind();
     }
   }
 
@@ -85,9 +93,7 @@ class _VideoBoundSliderState extends State<VideoBoundSlider> {
 
   @override
   void dispose() {
-    widget.service.state.removeListener(_syncFromService);
-    _notifier.removeListener(_writeToService);
-    _notifier.dispose();
+    _unbind(widget.service);
     _resetFocusNode.dispose();
     super.dispose();
   }
