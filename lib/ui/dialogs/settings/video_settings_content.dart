@@ -407,6 +407,7 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
     return VideoSettingNavRow(
       label: l10n.rotation,
       child: SpinControl(
+        allowMultiline: true,
         options: [for (final d in degrees) '$d'],
         currentIndex: index,
         onChanged: (i) => widget.videoProcessing.updateRotation(degrees[i]),
@@ -432,6 +433,7 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
     return VideoSettingNavRow(
       label: l10n.aspectRatio,
       child: SpinControl(
+        allowMultiline: true,
         options: [for (final m in modes) m.name],
         currentIndex: modes.indexOf(mode),
         formatValue: label,

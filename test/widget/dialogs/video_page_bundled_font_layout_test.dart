@@ -24,6 +24,24 @@ import '../../helpers/l10n_delegates.dart' show l10nDelegates;
 const _panelSize = Size(280, 330);
 const _frame = Duration(milliseconds: 16);
 
+/// 外框在面板内并不保证多行文字完整，逐行检查实际字形范围。
+void _expectFullLabel(WidgetTester tester, Finder label, double scale) {
+  final p = tester.renderObject<RenderParagraph>(label);
+  final text = p.text.toPlainText();
+  expect(p.textScaler.scale(14), closeTo(14 * scale, 0.1));
+  expect(p.didExceedMaxLines, isFalse, reason: text);
+  // 自动换行处的尾随空格可能超出段落宽度，它没有可见字形。
+  for (final word in RegExp(r'\S+').allMatches(text)) {
+    final boxes = p.getBoxesForSelection(
+      TextSelection(baseOffset: word.start, extentOffset: word.end),
+    );
+    expect(boxes, isNotEmpty);
+    for (final box in boxes) {
+      _expectInside(box.toRect(), Offset.zero & p.size, '$text ×$scale');
+    }
+  }
+}
+
 double _sampleWidth(String? family) {
   final painter = TextPainter(
     text: TextSpan(
@@ -129,6 +147,8 @@ void main() {
           deinterlaceActive: engine.deinterlaceActive,
         ),
       );
+      final zoom = ValueNotifier(1.0);
+      addTearDown(zoom.dispose);
       await _mount(
         tester,
         MaterialApp(
@@ -139,7 +159,15 @@ void main() {
             brightness: Brightness.dark,
             fontFamily: Tokens.fontFamily,
           ),
-          builder: (_, child) => MediaQuery.withNoTextScaling(child: child!),
+          builder: (context, child) => ValueListenableBuilder<double>(
+            valueListenable: zoom,
+            builder: (context, scale, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            child: child,
+          ),
           home: Scaffold(
             body: Center(
               child: SizedBox.fromSize(size: _panelSize, child: panel),
@@ -215,6 +243,20 @@ void main() {
       _expectInside(tester.getRect(note), viewport, l10n.resetVideoNote);
       _expectInside(tester.getRect(reset), viewport, l10n.resetAll);
       expect(tester.widget<Text>(note).style?.fontSize, Tokens.fontCaption);
+      for (final scale in [1.0, 1.5]) {
+        zoom.value = scale;
+        for (final (mode, name) in [
+          (AspectRatioMode.stretch, l10n.aspectRatioStretch),
+          (AspectRatioMode.cropFill, l10n.aspectRatioCropFill),
+        ]) {
+          video.updateAspectRatio(mode);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 400));
+          final label = inside(find.text(l10n.aspectModeUnverified(name)));
+          await reveal(label);
+          _expectFullLabel(tester, label, scale);
+        }
+      }
       expect(tester.takeException(), isNull);
     });
   }

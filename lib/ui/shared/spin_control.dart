@@ -42,6 +42,9 @@ class SpinControl extends StatefulWidget {
   /// 别处的复位）也能听到新值。默认关闭。
   final bool announceValueChanges;
 
+  /// 长译文或放大的文字可以撑高控件。其它紧凑行保留固定高度。
+  final bool allowMultiline;
+
   /// 用于测试定位的可选 Key
   final Key? focusKey;
 
@@ -53,6 +56,7 @@ class SpinControl extends StatefulWidget {
     this.formatValue,
     this.semanticFormatterCallback,
     this.announceValueChanges = false,
+    this.allowMultiline = false,
     this.focusKey,
   });
 
@@ -136,7 +140,9 @@ class _SpinControlState extends State<SpinControl> {
       onFocusChange: (focused) => setState(() => _focused = focused),
       onKeyEvent: _handleKeyEvent,
       child: Container(
-        height: 36,
+        constraints: widget.allowMultiline
+            ? const BoxConstraints(minHeight: 36)
+            : const BoxConstraints.tightFor(height: 36),
         decoration: BoxDecoration(
           // 聚焦边框 — 非聚焦时同宽透明边框防止布局跳动
           border: Border.all(
