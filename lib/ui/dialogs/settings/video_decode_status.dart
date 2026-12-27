@@ -10,18 +10,21 @@ class HwdecActualStatus extends StatelessWidget {
     super.key,
     required this.preferred,
     required this.current,
+    required this.videoPresent,
   });
 
   final ValueListenable<bool> preferred;
   final ValueListenable<String?> current;
+  final ValueListenable<bool> videoPresent;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([preferred, current]),
+    listenable: Listenable.merge([preferred, current, videoPresent]),
     builder: (context, _) {
       final l10n = AppLocalizations.of(context);
       final decoder = current.value;
       final name = switch (decoder) {
+        null when videoPresent.value => l10n.unknown,
         null => l10n.decodeStatusNone,
         'no' => l10n.hwdecSoftware,
         _ => decoder,
@@ -42,18 +45,21 @@ class DeinterlaceActualStatus extends StatelessWidget {
     super.key,
     required this.preferred,
     required this.active,
+    required this.videoPresent,
   });
 
   final ValueListenable<bool> preferred;
   final ValueListenable<bool?> active;
+  final ValueListenable<bool> videoPresent;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([preferred, active]),
+    listenable: Listenable.merge([preferred, active, videoPresent]),
     builder: (context, _) {
       final l10n = AppLocalizations.of(context);
       final value = active.value;
       final state = switch (value) {
+        null when videoPresent.value => l10n.unknown,
         null => l10n.decodeStatusNone,
         true => l10n.deinterlaceActiveWord,
         false => l10n.deinterlaceInactiveWord,

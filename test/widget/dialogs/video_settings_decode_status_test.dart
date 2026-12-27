@@ -130,6 +130,21 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
     }
 
+    testWidgets('画面仍在但实际属性不可用时显示未知，卸载后才显示暂无视频', (tester) async {
+      await mount(tester);
+      engine.videoPresent.value = true;
+      await tester.pump();
+      expect(find.text('实际解码：未知'), findsOneWidget);
+      expect(find.text('去隔行：未知'), findsOneWidget);
+      expect(fallback, findsNothing);
+      expect(mismatch, findsNothing);
+
+      engine.videoPresent.value = false;
+      await tester.pump();
+      expect(find.text('实际解码：暂无视频'), findsOneWidget);
+      expect(find.text('去隔行：暂无视频'), findsOneWidget);
+    });
+
     testWidgets('硬解开启时显示回流方式和说明，换片清空后显示暂无视频', (tester) async {
       engine.hwdecCurrent.value = 'd3d11va';
       await mount(tester);

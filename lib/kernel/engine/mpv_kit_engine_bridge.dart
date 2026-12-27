@@ -52,6 +52,7 @@ extension _MpvKitBridge on _MpvKitState {
     _listen(p.videoParams.stream, (vp) {
       _rebuildMediaInfo();
       if (vp != null) _reapplyFileScopedProps();
+      _decode.refresh();
     });
     _listen(p.playlist.stream, (_) => _scheduleQueueFlush());
     _listen(p.mpv.observeProperty('playlist-playing-pos'), (v) {
@@ -59,26 +60,12 @@ extension _MpvKitBridge on _MpvKitState {
       if (v is int && v >= 0) _playingPos = v;
       _scheduleQueueFlush();
     });
-    // 实际硬解路径 (d3d11va/videotoolbox/vaapi/no) — "no" = CPU 软解, 是
-    // 其他机器卡顿的首要嫌疑; 每次变化落盘 environment.txt. 回流同时写
-    // notifier 供界面展示.
-    _listen(p.mpv.observeProperty('hwdec-current'), (v) {
-      // 推送不可用时同步复读一次: 写 hwdec 会让 mpv 重建解码器, 期间观察流
-      // 只推送一次「不可用」且此后直到换片都不再推送, 而属性此时实际可读
-      // (02-04 实测); 复读也不可用才算真正不可用.
-      final actual = v is String && v.isNotEmpty ? v : _readHwdecCurrent(p);
-      if (actual == null) {
-        _hwdecCurrent.value = null;
-        return;
-      }
-      RuntimeEnvironmentReport.I.record('decode.hwdec', actual);
-      _hwdecCurrent.value = actual;
-    });
-    // 去隔行是否实际生效 — 只做展示; 属性不可用 (推送 null / 非预期类型)
-    // 一律写 null.
-    _listen(p.mpv.observeProperty('deinterlace-active'), (v) {
-      _deinterlaceActive.value = v is bool ? v : null;
-    });
+    // 硬解重建可能只推送一次「不可用」，实际属性已可读。两条流都重新取样。
+    _listen(p.mpv.observeProperty('hwdec-current'), (_) => _decode.refresh());
+    _listen(
+      p.mpv.observeProperty('deinterlace-active'),
+      (_) => _decode.refresh(),
+    );
     _listen(p.mpv.events, _onEvent);
     _listen(p.errors, _onPlaybackError);
     // 4K 排障: info 级才有 "Using hardware decoding" 等解码路径实锤.
@@ -86,36 +73,26 @@ extension _MpvKitBridge on _MpvKitState {
     _listen(p.logs, _onLog);
   }
 
-  /// 同步复读 mpv `hwdec-current` — 只接受非空 String, 其余 (不可用 / 读取
-  /// 失败) 一律 null.
-  ///
-  /// side effect: 无 (只读 mpv 属性; 不写属性、不拼命令).
-  String? _readHwdecCurrent(Player p) {
-    try {
-      final value = p.mpv.tryGetProperty('hwdec-current');
-      return value is String && value.isNotEmpty ? value : null;
-    } on MpvException {
-      // 读取失败按「不可用」处理 — 回流只做展示, 不得因此打断订阅.
-      return null;
-    }
-  }
-
   void _onEvent(MpvEventData e) {
     switch (e) {
       case StartFileEvent():
+        _decode.clear();
         _resumeStart.onStartFile();
         _clearSeekIntent(); // 上一文件的 seek 意图随换片作废
         _onPlaying(!_player.paused.value);
       case FileLoadedEvent():
         _openFailureBreaker.reset();
         _reapplyFileScopedProps();
+        _decode.fileLoaded();
       // 起播位置落定（seek 完成）后清除 start；见 ResumeStartGate 生命周期.
       case PlaybackRestartEvent():
         _clearResumeStartIfSettled();
       case EndFileEvent(reason: EndFileReason.eof):
+        _decode.clear();
         _clearResumeStartIfSettled();
         _onCompleted();
       case EndFileEvent():
+        _decode.clear();
         // 装载失败等非 eof 结束：不会再有 playback-restart，在此清除残留 start.
         _clearResumeStartIfSettled();
       default:
@@ -240,10 +217,7 @@ extension _MpvKitBridge on _MpvKitState {
     _duration.value = 0;
     _tracks = const [];
     _mediaInfo = const MediaInfo();
-    // 观察流收到一次「不可用」后 mpv 不再推送后续的「不可用」(02-04 实测),
-    // 媒体卸载时主动清空, 否则回流值停在陈旧的上一片状态.
-    _hwdecCurrent.value = null;
-    _deinterlaceActive.value = null;
+    _decode.clear();
   }
 
   void _rebuildMediaInfo() {

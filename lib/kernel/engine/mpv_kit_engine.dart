@@ -36,6 +36,7 @@ import 'open_result.dart';
 import 'playlist_move_planner.dart';
 import 'resume_start_gate.dart';
 import 'shuffle_policy.dart';
+import 'video_decode_readback.dart';
 import 'video_effect_type.dart';
 import 'volume_resync_gate.dart';
 
@@ -160,8 +161,6 @@ class MpvKitEngine extends _MpvKitState
       _isMuted,
       _lastError,
       _playbackSpeed,
-      _hwdecCurrent,
-      _deinterlaceActive,
       _queuePaths,
       _queueIndex,
       _queueRevision,
@@ -169,6 +168,7 @@ class MpvKitEngine extends _MpvKitState
     ]) {
       n.dispose();
     }
+    _decode.dispose();
     // Player.dispose 先跑 dispose hook (视频控制器先于 mpv 核心释放).
     unawaited(_player.dispose());
   }

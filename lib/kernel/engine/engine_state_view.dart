@@ -44,6 +44,9 @@ abstract class EngineStateView {
   /// 播放速度倍率
   ValueNotifier<double> get playbackSpeed;
 
+  /// 是否有当前视频画面，独立于两项解码属性能否读取。
+  ValueListenable<bool> get videoPresent;
+
   /// 实际解码方式 — mpv `hwdec-current`：no 表示软解，null 表示属性不可用
   ValueListenable<String?> get hwdecCurrent;
 

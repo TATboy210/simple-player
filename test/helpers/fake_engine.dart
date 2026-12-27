@@ -65,6 +65,9 @@ class FakeEngine implements MediaEngine, SubtitleConfig, SeekIntent {
   @override
   final ValueNotifier<double> playbackSpeed = ValueNotifier<double>(1.0);
 
+  @override
+  final ValueNotifier<bool> videoPresent = ValueNotifier(false);
+
   /// 实际解码方式回流 (mpv `hwdec-current`) — 不可用时为 null.
   @override
   final ValueNotifier<String?> hwdecCurrent = ValueNotifier<String?>(null);
@@ -791,6 +794,7 @@ class FakeEngine implements MediaEngine, SubtitleConfig, SeekIntent {
     isMuted.dispose();
     lastError.dispose();
     playbackSpeed.dispose();
+    videoPresent.dispose();
     hwdecCurrent.dispose();
     deinterlaceActive.dispose();
     queuePaths.dispose();

@@ -350,6 +350,7 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                 ),
                 if (widget.deinterlaceActive case final active?)
                   DeinterlaceActualStatus(
+                    videoPresent: widget.videoProcessing.videoPresent,
                     preferred: _deinterlaceEnabled,
                     active: active,
                   ),
@@ -358,6 +359,7 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                   VideoSettingNote(text: l10n.hardwareDecodingDesc),
                   if (widget.hwdecCurrent case final current?)
                     HwdecActualStatus(
+                      videoPresent: widget.videoProcessing.videoPresent,
                       preferred: settings.hardwareDecoding,
                       current: current,
                     ),

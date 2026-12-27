@@ -22,37 +22,6 @@ import '../../helpers/bundled_libmpv.dart';
 import '../../helpers/native_engine_helpers.dart';
 import '../../helpers/y4m_sample.dart';
 
-/// 收集属性观察流的前 [count] 个事件（流结束或超时即停止，不挂死）。
-Future<List<Object?>> _collectObserveEvents(
-  Stream<dynamic> stream, {
-  int count = 3,
-  Duration timeout = const Duration(milliseconds: 800),
-}) async {
-  final collected = <Object?>[];
-  final done = Completer<void>();
-  late final StreamSubscription<dynamic> sub;
-  sub = stream.listen(
-    (Object? event) {
-      collected.add(event);
-      if (collected.length >= count && !done.isCompleted) {
-        done.complete();
-      }
-    },
-    onError: (Object error) {
-      collected.add(error);
-      if (collected.length >= count && !done.isCompleted) {
-        done.complete();
-      }
-    },
-    onDone: () {
-      if (!done.isCompleted) done.complete();
-    },
-  );
-  await done.future.timeout(timeout, onTimeout: () {});
-  await sub.cancel();
-  return collected;
-}
-
 void main() {
   late Directory tmp;
   late File landscape;
@@ -61,12 +30,37 @@ void main() {
 
   Object? read(String name) => engine.player.mpv.tryGetProperty(name);
 
+  // 取新订阅最先收到的三条通知，保留超时前已收集的事件。
+  Future<List<Object?>> fresh(String name) async {
+    final events = <Object?>[];
+    final done = Completer<void>();
+    final sub = engine.player.mpv
+        .observeProperty(name)
+        .take(3)
+        .listen(
+          events.add,
+          onError: (Object error) => events.add(error),
+          onDone: done.complete,
+        );
+    await done.future.timeout(
+      const Duration(milliseconds: 600),
+      onTimeout: () {},
+    );
+    await sub.cancel();
+    return events;
+  }
+
   /// 装载 [file]，等解码器就绪并暂停，保持属性可读。
-  Future<void> openPaused(File file) async {
+  Future<void> openPaused(File file, {bool audioOnly = false}) async {
     expect(await engine.open(file.path), isA<OpenSuccess>());
     engine.play();
     await untilValue(engine.state, (s) => s == MediaState.playing);
-    bool ready() => engine.player.videoParams.value != null;
+    bool ready() =>
+        read('path') == file.path &&
+        (audioOnly
+            ? read('audio-params/samplerate') == 8000
+            : read('video-params/w') != null &&
+                  engine.player.videoParams.value != null);
     for (var i = 0; i < 100 && !ready(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
@@ -276,16 +270,8 @@ void main() {
   group('属性不可用与可用值钉值（02-04 桥接依据）', () {
     test('无媒体、装载 Y4M 暂停、stop 回到无媒体三态的 observeProperty 精确类型与值', () async {
       // 状态 1：无媒体 — 两条属性均不可用，observeProperty 立即推送单个 null。
-      final idleDeint = await _collectObserveEvents(
-        engine.player.mpv.observeProperty('deinterlace-active'),
-        count: 3,
-        timeout: const Duration(milliseconds: 600),
-      );
-      final idleHwdec = await _collectObserveEvents(
-        engine.player.mpv.observeProperty('hwdec-current'),
-        count: 3,
-        timeout: const Duration(milliseconds: 600),
-      );
+      final idleDeint = await fresh('deinterlace-active');
+      final idleHwdec = await fresh('hwdec-current');
       expect(idleDeint, <Object?>[null]);
       expect(idleHwdec, <Object?>[null]);
       expect(read('deinterlace-active'), isNull);
@@ -329,16 +315,8 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 50));
       }
 
-      final pausedFreshDeint = await _collectObserveEvents(
-        engine.player.mpv.observeProperty('deinterlace-active'),
-        count: 3,
-        timeout: const Duration(milliseconds: 600),
-      );
-      final pausedFreshHwdec = await _collectObserveEvents(
-        engine.player.mpv.observeProperty('hwdec-current'),
-        count: 3,
-        timeout: const Duration(milliseconds: 600),
-      );
+      final pausedFreshDeint = await fresh('deinterlace-active');
+      final pausedFreshHwdec = await fresh('hwdec-current');
 
       expect(acrossOpenDeint, <Object?>[null, false]);
       expect(pausedFreshDeint, <Object?>[false]);
@@ -364,16 +342,8 @@ void main() {
 
       final afterStopDeintDelta = acrossOpenDeint.sublist(beforeStopDeintLen);
       final afterStopHwdecDelta = acrossOpenHwdec.sublist(beforeStopHwdecLen);
-      final afterStopFreshDeint = await _collectObserveEvents(
-        engine.player.mpv.observeProperty('deinterlace-active'),
-        count: 3,
-        timeout: const Duration(milliseconds: 600),
-      );
-      final afterStopFreshHwdec = await _collectObserveEvents(
-        engine.player.mpv.observeProperty('hwdec-current'),
-        count: 3,
-        timeout: const Duration(milliseconds: 600),
-      );
+      final afterStopFreshDeint = await fresh('deinterlace-active');
+      final afterStopFreshHwdec = await fresh('hwdec-current');
 
       expect(afterStopDeintDelta, <Object?>[null]);
       expect(afterStopFreshDeint, <Object?>[null]);
@@ -421,6 +391,29 @@ void main() {
       expect(engine.lastError.value, isNull);
     });
 
+    test('视频切纯音频再切回，新片回流与实际属性一致', () async {
+      await openPaused(landscape);
+      await untilValue(engine.hwdecCurrent, (v) => v == 'no');
+      await untilValue(engine.deinterlaceActive, (v) => v == false);
+
+      await openPaused(wavFile(tmp, 'silent.wav', ms: 4000), audioOnly: true);
+      expect(read('video-params/w'), isNull);
+      expect(read('hwdec-current'), isNull);
+      expect(read('deinterlace-active'), isNull);
+      await untilValue(engine.hwdecCurrent, (v) => v == null);
+      await untilValue(engine.deinterlaceActive, (v) => v == null);
+      expect(engine.videoPresent.value, isFalse);
+
+      await openPaused(portrait);
+      expect(read('video-params/w'), 48);
+      await untilValue(engine.hwdecCurrent, (v) => v == 'no');
+      await untilValue(engine.deinterlaceActive, (v) => v == false);
+      expect(engine.videoPresent.value, isTrue);
+      expect(engine.hwdecCurrent.value, read('hwdec-current'));
+      expect(engine.deinterlaceActive.value, read('deinterlace-active'));
+      expect(engine.lastError.value, isNull);
+    });
+
     test('换片后两个回流值与偏好一致', () async {
       await openPaused(landscape);
       await untilValue(engine.hwdecCurrent, (v) => v == 'no');
@@ -429,8 +422,18 @@ void main() {
         ..setDeinterlace(true);
       await untilValue(engine.deinterlaceActive, (v) => v == true);
 
+      final decoders = <String?>[];
+      final filters = <bool?>[];
+      engine.hwdecCurrent.addListener(
+        () => decoders.add(engine.hwdecCurrent.value),
+      );
+      engine.deinterlaceActive.addListener(
+        () => filters.add(engine.deinterlaceActive.value),
+      );
       await openPaused(portrait);
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(read('video-params/w'), 48);
+      expect(decoders, contains(null));
+      expect(filters, contains(null));
       expect(await untilValue(engine.hwdecCurrent, (v) => v == 'no'), 'no');
       expect(
         await untilValue(engine.deinterlaceActive, (v) => v == true),

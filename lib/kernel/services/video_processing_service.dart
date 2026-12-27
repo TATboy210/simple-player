@@ -29,6 +29,7 @@ class VideoProcessingService {
   }
 
   final MediaEngine _engine;
+  ValueListenable<bool> get videoPresent => _engine.videoPresent;
   bool _disposed = false;
 
   // 退出快照和离开视频页必须同步收齐末值，不等待下一次预览定时器。
