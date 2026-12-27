@@ -51,6 +51,16 @@ mixin _PanelKeyHandling on State<SettingsPanel> {
   KeyEventResult _handleKeyEvent(FocusNode _, KeyEvent event) {
     // 防线：焦点滞留隐藏面板时绝不吞键（宿主负责归还焦点，此处兜底）.
     if (!widget.visible) return KeyEventResult.ignored;
+    // 滑条先处理左右连调，视频页其余重复键不能冒泡成跳播或暂停。
+    if (event is KeyRepeatEvent && _selected == _SettingsTab.video) {
+      final key = event.logicalKey;
+      if (_isVerticalArrow(key) ||
+          _isActivateKey(key) ||
+          key == LogicalKeyboardKey.arrowLeft ||
+          key == LogicalKeyboardKey.arrowRight) {
+        return KeyEventResult.handled;
+      }
+    }
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
     return _level == _PanelLevel.tags

@@ -23,9 +23,11 @@ class VideoBoundSlider extends StatefulWidget {
     required this.write,
     required this.resetEpoch,
     required this.invalidateSignals,
+    this.sliderFocusNode,
   });
 
   final String label;
+  final FocusNode? sliderFocusNode;
   final VideoProcessingService service;
   final double Function(VideoProcessingState) read;
   final ValueChanged<double> write;
@@ -116,6 +118,7 @@ class _VideoBoundSliderState extends State<VideoBoundSlider> {
     final resetLabel = l10n.resetVideoField(widget.label);
     return SettingSliderRow(
       label: widget.label,
+      sliderFocusNode: widget.sliderFocusNode,
       notifier: _notifier,
       min: -1.0,
       max: 1.0,

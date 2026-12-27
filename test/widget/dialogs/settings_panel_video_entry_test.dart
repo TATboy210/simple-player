@@ -1,12 +1,8 @@
 // 视频页入口锁 — VID-01：鼠标可达的一条端到端路径（进入视频页，拖亮度，
 // 引擎写入，读数回读）、三条路径共用的可用性判定与视频页行导航键盘旅程。
 //
-// 装配照 settings_panel_test.dart 的 bundle 注入组：SharedPreferences 桩、
-// FakeEngine、VideoProcessingService、AppSettingsService、l10nDelegates；
-// 等待一律用定时 pump，不 pumpAndSettle（分区标签有跑马灯文字）。
-//
-// 锁的是什么（把视频入口关回去、把可用性判定的出处改掉、把滑条写入链路
-// 断开、把行导航节点摘掉、让会话回落到别的分区时变红）：
+// 沿用 settings_panel_test.dart 的服务装配，定时 pump 避开标签跑马灯。
+// 同时验证窄屏和常规宽度的焦点归属，重复键不泄漏到外层播放器。
 // - 注入服务时点击视频芯片进入 VideoSettingsContent；亮度 0.37 落到引擎
 //   （setVideoEffect(brightness, 0.37)）、读数回读 37、松手后服务状态 0.37。
 // - 无服务时芯片保持灰显外观但仍可进入，内容区显示「画面处理不可用」。
@@ -71,10 +67,12 @@ void main() {
   Future<void> drainVideoWrites(WidgetTester tester) =>
       tester.pump(const Duration(milliseconds: 600));
 
-  /// 生产槽位几何（面板 400×330）。
+  /// 覆盖常规与最窄槽位。记录冒泡到播放器宿主的按键。
   Widget host({
     SettingsServicesBundle? services,
     SettingsPanelSession? session,
+    double width = 400,
+    List<LogicalKeyboardKey>? escaped,
   }) => MaterialApp(
     locale: const Locale('zh'),
     localizationsDelegates: l10nDelegates,
@@ -82,13 +80,20 @@ void main() {
     home: Scaffold(
       body: Center(
         child: SizedBox(
-          width: 400,
+          width: width,
           height: 330,
-          child: SettingsPanel(
-            visible: true,
-            onClose: () {},
-            services: services,
-            session: session,
+          child: Focus(
+            canRequestFocus: false,
+            onKeyEvent: (_, event) {
+              if (event is! KeyUpEvent) escaped?.add(event.logicalKey);
+              return KeyEventResult.ignored;
+            },
+            child: SettingsPanel(
+              visible: true,
+              onClose: () {},
+              services: services,
+              session: session,
+            ),
           ),
         ),
       ),
@@ -355,6 +360,98 @@ void main() {
     expect(videoProcessing.state.value.brightness, closeTo(0.01, 1e-9));
     expect(engine.lastVideoEffectValue, closeTo(0.01, 1e-9));
 
+    await drainVideoWrites(tester);
+  });
+
+  Future<void> openVideo(
+    WidgetTester tester,
+    List<LogicalKeyboardKey> escaped, {
+    double width = 400,
+  }) async {
+    await tester.pumpWidget(
+      host(
+        width: width,
+        escaped: escaped,
+        services: SettingsServicesBundle(
+          videoProcessing: videoProcessing,
+          settings: settings,
+        ),
+      ),
+    );
+    await settle(tester);
+    await tester.tap(
+      find.byKey(const ValueKey('settings-tab-video')),
+      warnIfMissed: false,
+    );
+    await settle(tester);
+  }
+
+  testWidgets('280 宽下方向键直达滑条并滚入视口', (tester) async {
+    await openVideo(tester, [], width: 280);
+    for (var i = 0; i < 4; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await settle(tester);
+      final target = find.byType(PlainSlider).at(i);
+      expect(focusInside(target), isTrue, reason: '滑条 $i');
+      expect(target.hitTestable(), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await settle(tester);
+      expect(engine.lastVideoEffectValue, closeTo(.01, 1e-9));
+    }
+    expect(engine.setVideoEffectCallCount, 4);
+    await drainVideoWrites(tester);
+  });
+
+  testWidgets('长按上下导航不改色，滑条左右可连调，旋转重复键不传给播放器', (tester) async {
+    final escaped = <LogicalKeyboardKey>[];
+    await openVideo(tester, escaped);
+    Future<void> repeat(LogicalKeyboardKey key) async {
+      await tester.sendKeyDownEvent(key);
+      await tester.pump();
+      await tester.sendKeyRepeatEvent(key);
+      await tester.sendKeyUpEvent(key);
+      await settle(tester);
+    }
+
+    await repeat(LogicalKeyboardKey.arrowDown);
+    expect(engine.setVideoEffectCallCount, 0);
+    await repeat(LogicalKeyboardKey.arrowRight);
+    expect(videoProcessing.state.value.brightness, closeTo(.02, 1e-9));
+    for (var i = 0; i < 4; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+    }
+    expect(focusInside(find.byType(SpinControl).first), isTrue);
+    await repeat(LogicalKeyboardKey.arrowRight);
+    expect(escaped, isEmpty);
+    await drainVideoWrites(tester);
+  });
+
+  testWidgets('面板内可用空格与回车切换去隔行、硬解并整组复位', (tester) async {
+    final escaped = <LogicalKeyboardKey>[];
+    await openVideo(tester, escaped);
+    for (var i = 0; i < 7; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+    }
+    expect(focusInside(find.byType(Switch).first), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await settle(tester);
+    expect(videoProcessing.state.value.deinterlaceEnabled, isTrue);
+    final original = settings.hardwareDecoding.value;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
+    await settle(tester);
+    expect(settings.hardwareDecoding.value, !original);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(focusInside(find.byType(TextButton)), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(videoProcessing.state.value.deinterlaceEnabled, isFalse);
+    expect(settings.hardwareDecoding.value, !original);
+    expect(escaped.where((key) => key != LogicalKeyboardKey.tab), isEmpty);
     await drainVideoWrites(tester);
   });
 

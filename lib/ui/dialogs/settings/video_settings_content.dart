@@ -81,6 +81,12 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
     for (var i = 0; i < 8; i++) FocusNode(debugLabel: 'video-row-$i'),
   ];
 
+  // 窄屏下复位按钮排在滑条前面，方向键仍应直接聚焦调节控件。
+  final _sliders = List.generate(
+    4,
+    (i) => FocusNode(debugLabel: 'video-slider-$i'),
+  );
+
   /// 复位纪元 — 单项与整组复位先加一，四行的待发值一起过期。
   ///
   /// 复位必须主动让旧回调过期：服务状态值相等时 ValueNotifier 不通知，
@@ -100,16 +106,7 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
 
   /// 可导航的行索引 — 四个滑条、旋转、比例、去隔行，加随 settings 显隐的硬解
   /// 行；复位按钮不在行导航内（方向键走不到，Tab 遍历仍可达）.
-  List<int> get _activeRows => [
-    0,
-    1,
-    2,
-    3,
-    4,
-    5,
-    6,
-    if (widget.settings != null) 7,
-  ];
+  int get _rowCount => widget.settings == null ? 7 : 8;
 
   @override
   void initState() {
@@ -152,7 +149,7 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
   @override
   void dispose() {
     FocusManager.instance.removeEarlyKeyEventHandler(_earlyRowsKey);
-    for (final node in _rowScopes) {
+    for (final node in [..._rowScopes, ..._sliders]) {
       node.dispose();
     }
     _resetAllFocusNode.dispose();
@@ -173,21 +170,19 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
   /// 遍历组的 nextFocus/previousFocus），其余按键一律 ignored.
   KeyEventResult _earlyRowsKey(KeyEvent event) {
     final rows = widget.rowsFocusNode;
-    if (rows == null || event is! KeyDownEvent) return KeyEventResult.ignored;
-    final focus = FocusManager.instance.primaryFocus;
-    if (focus == null || !(identical(focus, rows) || _contains(rows, focus))) {
+    if (rows == null || !rows.hasFocus || event is KeyUpEvent) {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.arrowDown) {
-      _moveRow(1);
-      return KeyEventResult.handled;
+    if (key != LogicalKeyboardKey.arrowDown &&
+        key != LogicalKeyboardKey.arrowUp) {
+      return KeyEventResult.ignored;
     }
-    if (key == LogicalKeyboardKey.arrowUp) {
-      _moveRow(-1);
-      return KeyEventResult.handled;
+    // 一次按下只移动一行。拦下重复事件，避免滑条误当成数值增减。
+    if (event is KeyDownEvent) {
+      _moveRow(key == LogicalKeyboardKey.arrowDown ? 1 : -1);
     }
-    return KeyEventResult.ignored;
+    return KeyEventResult.handled;
   }
 
   /// 行节点按键 — 自身持有焦点时 Enter/Space 把焦点移到第一个控件；焦点在
@@ -200,41 +195,29 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
         key == LogicalKeyboardKey.numpadEnter ||
         key == LogicalKeyboardKey.space;
     if (!isActivate || !node.hasPrimaryFocus) return KeyEventResult.ignored;
-    _focusRow(_activeRows.first);
+    _focusRow(0);
     return KeyEventResult.handled;
   }
 
   /// ↓↑ 行间移动 — 首尾回绕；焦点不在任何行内（停在行节点上）时 ↓ 进首行、
   /// ↑ 进末行.
   void _moveRow(int direction) {
-    final rows = _activeRows;
-    final current = _rowIndexOf(FocusManager.instance.primaryFocus);
-    if (current == null) {
-      _focusRow(direction > 0 ? rows.first : rows.last);
-      return;
-    }
-    final position = rows.indexOf(current);
-    _focusRow(rows[(position + direction + rows.length) % rows.length]);
+    final current = _rowScopes.indexWhere((node) => node.hasFocus);
+    final start = current < 0 && direction < 0 ? 0 : current;
+    _focusRow((start + direction) % _rowCount);
   }
 
-  /// 焦点所在的行索引；不在本页任何行内时为 null.
-  int? _rowIndexOf(FocusNode? focus) {
-    if (focus == null) return null;
-    for (var i = 0; i < _rowScopes.length; i++) {
-      if (_contains(_rowScopes[i], focus)) return i;
+  /// 使用 Flutter 的焦点遍历回调，同时把调节控件滚入可视区域。
+  void _focusRow(int index) {
+    final node = index < _sliders.length
+        ? _sliders[index]
+        : _firstControl(_rowScopes[index]);
+    if (node?.context != null) {
+      FocusTraversalPolicy.defaultTraversalRequestFocusCallback(
+        node!,
+        alignment: 0.5,
+      );
     }
-    return null;
-  }
-
-  /// 把焦点移到某一行的第一个控件.
-  void _focusRow(int index) => _firstControl(_rowScopes[index])?.requestFocus();
-
-  /// 子树里是否含 [target]（按 children 前序走）.
-  bool _contains(FocusNode root, FocusNode target) {
-    for (final child in root.children) {
-      if (identical(child, target) || _contains(child, target)) return true;
-    }
-    return false;
   }
 
   /// 子树里第一个可聚焦的节点（前序）.
@@ -257,7 +240,20 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Shortcuts(
+    // 在面板拦截播放快捷键之前，就地分发开关和按钮的激活意图。
+    shortcuts: const {
+      SingleActivator(LogicalKeyboardKey.space, includeRepeats: false):
+          ActivateIntent(),
+      SingleActivator(LogicalKeyboardKey.enter, includeRepeats: false):
+          ActivateIntent(),
+      SingleActivator(LogicalKeyboardKey.numpadEnter, includeRepeats: false):
+          ActivateIntent(),
+    },
+    child: _buildRows(context),
+  );
+
+  Widget _buildRows(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return FocusTraversalGroup(
       child: Focus(
@@ -278,6 +274,7 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                   0,
                   VideoBoundSlider(
                     label: l10n.brightness,
+                    sliderFocusNode: _sliders[0],
                     service: widget.videoProcessing,
                     read: (s) => s.brightness,
                     write: (v) => widget.videoProcessing.updateBrightness(v),
@@ -289,6 +286,7 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                   1,
                   VideoBoundSlider(
                     label: l10n.contrast,
+                    sliderFocusNode: _sliders[1],
                     service: widget.videoProcessing,
                     read: (s) => s.contrast,
                     write: (v) => widget.videoProcessing.updateContrast(v),
@@ -300,6 +298,7 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                   2,
                   VideoBoundSlider(
                     label: l10n.saturation,
+                    sliderFocusNode: _sliders[2],
                     service: widget.videoProcessing,
                     read: (s) => s.saturation,
                     write: (v) => widget.videoProcessing.updateSaturation(v),
@@ -311,6 +310,7 @@ class _VideoSettingsContentState extends State<VideoSettingsContent> {
                   3,
                   VideoBoundSlider(
                     label: l10n.hue,
+                    sliderFocusNode: _sliders[3],
                     service: widget.videoProcessing,
                     read: (s) => s.hue,
                     write: (v) => widget.videoProcessing.updateHue(v),

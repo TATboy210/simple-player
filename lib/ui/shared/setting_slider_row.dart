@@ -47,6 +47,9 @@ class SettingSliderRow extends StatefulWidget {
   /// 两行时跟随读数留在上行。不传时不占位，行的高宽与引入本槽位之前一致。
   final Widget? trailing;
 
+  /// 行导航可直接聚焦滑条，避免双行布局中先遇到尾部按钮。
+  final FocusNode? sliderFocusNode;
+
   const SettingSliderRow({
     super.key,
     required this.label,
@@ -60,6 +63,7 @@ class SettingSliderRow extends StatefulWidget {
     this.semanticValueBuilder,
     this.semanticLabel,
     this.trailing,
+    this.sliderFocusNode,
   });
 
   @override
@@ -225,6 +229,7 @@ class _SettingSliderRowState extends State<SettingSliderRow> {
 
   Widget get _slider => PlainSlider(
     key: ObjectKey(widget.notifier),
+    focusNode: widget.sliderFocusNode,
     trackHeight: 4,
     thumbRadius: 7,
     overlayRadius: 14,
